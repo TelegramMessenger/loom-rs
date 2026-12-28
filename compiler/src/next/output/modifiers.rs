@@ -521,6 +521,9 @@ impl<'a> Writer<'a> {
                     None if word.is_empty() => PropValue::Constant(Value::Bool(true)),
                     None => PropValue::Constant(Value::string(word)),
                 };
+                if key == PropKey::TakesFocus {
+                    props.push(Prop::new(PropKey::Focusable, value.clone()));
+                }
                 props.push(Prop::new(key, value));
             }
         }

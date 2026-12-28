@@ -811,7 +811,9 @@ impl Pointing {
         let top = self.first(|h| says(h) == Some(false) || control(scene, h.item, false));
         let app_s = |h: &Hit| match kind(scene, h.item) {
             Some(Kind::Field) => true,
-            Some(Kind::Content) => says(h) == Some(true),
+            Some(Kind::Content) => {
+                says(h) == Some(true) || scene.items.is_truthy(scene.document, h.item, PropKey::Focusable)
+            }
             _ => false,
         };
         !self.hits.is_empty() && !self.hits.first().is_some_and(app_s) && top.is_none_or(|h| says(&h) != Some(false))

@@ -198,6 +198,7 @@ Rect 0
 == the document of Rectangle().focusable(false)
 at most 1 nodes, 0 exprs, 0 code, 0 actions, 5 states
 Rect 0
+    Focusable Bool(false)
     TakesFocus Bool(false)
 
 == the document of Rectangle().cursor(.hand)

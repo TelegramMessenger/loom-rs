@@ -4251,6 +4251,10 @@ impl Items {
         Value::Null
     }
 
+    pub fn is_truthy(&self, document: &Document, item: u32, key: PropKey) -> bool {
+        self.value_of(document, item, key).is_some_and(|v| v.is_truthy())
+    }
+
     pub fn value_of(&self, document: &Document, item: u32, key: PropKey) -> Option<Value> {
         let it = &self.items[item as usize];
         if it.role == Role::Row {

@@ -283,7 +283,24 @@ There is no key `Crtl`. Write `"Ctrl+F"`, or `"Mod+F"` for Cmd on a Mac
 .focusable(bool = true)
 ```
 
-Whether Tab stops at a [`Surface` or a `Port`](drawing.md). Buttons, controls and views with `.onTap` are stops already, and a list is one stop, in which the arrow keys go from row to row. On other views it does nothing.
+Whether Tab stops here. Buttons, controls and views with `.onTap` are stops already, and a list is one stop, in which the arrow keys go from row to row. `.focusable()` makes a [`Surface` or a `Port`](drawing.md) a stop too, and does nothing on other views.
+
+With `.focusable(false)` Tab goes past the view, and a press on it leaves the keyboard where it is. So a button that clears a field doesn't end the typing. `ui.focus` and the arrow keys of a list still reach it. It says nothing about the views inside:
+
+<!--
+key Tab
+key Enter
+shows Saved
+-->
+```loom
+state text = "Open"
+
+VStack {
+    Button("Help").onTap { text = "Help" }.focusable(false)
+    Button("Save").onTap { text = "Saved" }
+    Text(text)
+}
+```
 
 ### `.onFocus`
 

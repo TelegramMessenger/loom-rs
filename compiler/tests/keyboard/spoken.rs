@@ -727,6 +727,7 @@ pub fn says_about(random: &mut Random, n: usize) -> String {
             r#".reveal(leading: [["id": "l{n}", "title": "L"]], trailing: [["id": "t{n}", "title": "T"]]) {{ log.append("swipe {n} \(action)") }}"#
         ),
         19 => ".takesFocus(false)".into(),
+        20 => format!(".focusable(s{s} == 1)"),
         14 => format!(r#".accessibility(role: s{s} == 1 ? "groupWithChildren" : "button")"#),
         15 => format!(r#".accessibility(role: s{s} == 1 ? "tabGroup" : "group")"#),
         12 => format!(".disabled(s{s} == 1)"),

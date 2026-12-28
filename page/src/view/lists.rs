@@ -186,7 +186,7 @@ impl View {
         if let Some(row) = self.lists.rows.iter().find(|r| r.list == (entry.item, entry.id))
             && let Some(kid) = self.entry_of(row.kid)
             && self.entry(kid)?.parent == list
-            && (row.holds || self.any_stop(kid).is_some())
+            && (row.holds || self.tab_stop_in(kid, false, true).is_some())
         {
             return Some(kid);
         }
@@ -194,24 +194,40 @@ impl View {
         let layout = &self.drawing.as_ref()?.2;
         let mut nearest = None;
         for kid in self.kids(list) {
-            let Some(stop) = self.any_stop(kid) else { continue };
+            let tabbed = self.tab_stop_in(kid, false, true);
+            let Some(stop) = tabbed.or_else(|| self.any_stop(kid)) else { continue };
+            let is_passed = tabbed.is_none();
             let selected = |item| {
                 let value = self.items.value_of(&self.document, item, PropKey::AccessibilitySelected);
                 value.is_some_and(|v| v.is_truthy())
             };
             let item = self.entry(kid)?.item;
             let chosen = |e| self.is_chosen_radio(e);
-            if selected(item) || selected(stop.item) || chosen(kid) || self.position(stop).is_some_and(chosen) {
+            let is_marked =
+                || selected(item) || selected(stop.item) || chosen(kid) || self.position(stop).is_some_and(chosen);
+            if !is_passed && is_marked() {
                 return Some(kid);
             }
             let place = layout.place_in_scroll(item, across);
             let hidden = place.map_or(0.0, |(start, length, room)| (-start).max(start + length - room).max(0.0));
             let hidden = if hidden <= 0.5 { 0.0 } else { hidden };
-            if nearest.is_none_or(|(_, least)| hidden < least) {
-                nearest = Some((kid, hidden));
+            if nearest.is_none_or(|(_, least)| (is_passed, hidden) < least) {
+                nearest = Some((kid, (is_passed, hidden)));
             }
         }
         nearest.map(|n| n.0)
+    }
+
+    fn tab_stop_in(&self, kid: u32, only_current: bool, first: bool) -> Option<Spot> {
+        let end = self.entry(kid)?.end;
+        let mut out = None;
+        self.walk_rows((kid, end), only_current, None, |_, spot| {
+            if self.is_in_tab_order(spot) {
+                out = Some(spot);
+            }
+            !first || out.is_none()
+        });
+        out
     }
 
     fn any_stop(&self, kid: u32) -> Option<Spot> {
@@ -225,6 +241,10 @@ impl View {
     }
 
     fn first_stop(&self, kid: u32) -> Option<Spot> {
+        self.tab_stop_in(kid, true, true).or_else(|| self.first_that_takes_focus(kid))
+    }
+
+    fn first_that_takes_focus(&self, kid: u32) -> Option<Spot> {
         let end = self.entry(kid)?.end;
         let mut out = None;
         self.walk((kid, end), |_, spot| {
@@ -271,7 +291,7 @@ impl View {
         for (list, kid) in around {
             let mut chosen = None;
             for k in self.kids(list) {
-                if self.first_stop(k).is_none() {
+                if self.tab_stop_in(k, true, true).is_none() {
                     continue;
                 }
                 chosen = Some(k);
@@ -297,8 +317,9 @@ impl View {
             if let Some(kid) = kid {
                 let mut inside = None;
                 self.walk((kid, self.entry(kid)?.end), |place, spot| {
-                    let is_next = place > (after, part);
-                    if is_next || inside.is_none() {
+                    let is_in_tab_order = self.is_in_tab_order(spot);
+                    let is_next = is_in_tab_order && place > (after, part);
+                    if is_next || inside.is_none_or(|i| is_in_tab_order && !self.is_in_tab_order(i)) {
                         inside = Some(spot);
                     }
                     !is_next
@@ -318,16 +339,6 @@ impl View {
             }
             before
         })
-    }
-
-    fn last_stop(&self, kid: u32) -> Option<Spot> {
-        let end = self.entry(kid)?.end;
-        let mut out = None;
-        self.walk((kid, end), |_, spot| {
-            out = Some(spot);
-            true
-        });
-        out
     }
 
     pub(super) fn within(&self, rows: u32, forward: bool) -> Option<Within> {
@@ -439,7 +450,7 @@ impl View {
                             return Some(Step::Unbuilt(rows, if forward { first } else { last - 1 }));
                         }
                         Part::Kid(k) => {
-                            if let Some(spot) = if forward { self.first_stop(k) } else { self.last_stop(k) } {
+                            if let Some(spot) = self.tab_stop_in(k, true, forward) {
                                 return Some(Step::To(spot));
                             }
                             if is_fresh && let Some(gap) = self.gap_within(k, forward) {

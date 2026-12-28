@@ -1,4 +1,4 @@
-use loom_page::pointer::{ALT, COMMAND, CONTROL, MAGNIFY, PHASE_CHANGED, SHIFT};
+use loom_page::pointer::{ALT, COMMAND, CONTROL, DOWN, FOCUSES, LEFT, MAGNIFY, PHASE_CHANGED, Pointer, SHIFT};
 use loom_page::{Instr, PropKey, PropValue, Value};
 
 use crate::kept::Kept;
@@ -600,4 +600,38 @@ fn a_field_with_the_id_of_another_hears_its_own_keys() {
     let mut page = shown("TextField($words).onKey(\"Escape\") { n = 5 }.id(\"after\")");
     assert!(page.key_in_field(0, "escape"));
     assert_eq!(state(&page, "n"), Value::Int(5));
+}
+
+#[test]
+fn a_view_that_is_not_focusable_is_passed_by_tab_and_leaves_the_keyboard_on_a_press() {
+    let buttons = |modifier: &str| {
+        let two = "Button(\"Two\").onTap { n = 2 }.frame(width: 100, height: 50)";
+        shown(&format!(
+            "VStack(spacing: 0, alignment: .leading) {{ {two}{modifier} Button(\"Three\").onTap {{ n = 3 }} }}"
+        ))
+    };
+    for (modifier, first, asks) in [("", 2, true), (".focusable(on)", 3, false), (".focusable(false)", 3, false)] {
+        let mut page = buttons(modifier);
+        page.key("tab", 0);
+        page.key("space", 0);
+        assert_eq!(state(&page, "n"), Value::Int(first), "{modifier}");
+        let press = Pointer { action: DOWN, button: LEFT, clicks: 1, x: 20.0, y: 20.0, ..Pointer::default() };
+        assert_eq!(page.view.pointer(&press).flags & FOCUSES != 0, asks, "{modifier}");
+    }
+    let mut page = buttons(".focusable(on)");
+    page.set("on", Value::Bool(true));
+    page.key("tab", 0);
+    page.key("space", 0);
+    assert_eq!(state(&page, "n"), Value::Int(2));
+}
+
+#[test]
+fn a_surface_is_a_stop_while_it_is_focusable() {
+    let mut page = shown("VStack { Surface(\"map\").focusable(on).frame(width: 100, height: 50) }");
+    let stops = |page: &Shown| page.view.stops().len();
+    assert_eq!(stops(&page), 0);
+    page.set("on", Value::Bool(true));
+    assert_eq!(stops(&page), 1);
+    assert_eq!(shown("VStack { Surface(\"map\").focusable() }").view.stops().len(), 1);
+    assert_eq!(shown("VStack { Surface(\"map\") Text(words).focusable() }").view.stops().len(), 0);
 }

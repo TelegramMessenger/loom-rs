@@ -31,6 +31,7 @@ pub const TAKES_FOCUS: u32 = 32;
 pub const IS_REVEALED: u32 = 64;
 pub const IS_RIGHT_TO_LEFT: u32 = 128;
 pub const IS_LANDING: u32 = 256;
+pub const TAB_PASSES: u32 = 512;
 
 pub const RUN_UNDERLINE: u32 = 1;
 pub const RUN_STRIKETHROUGH: u32 = 2;
@@ -646,6 +647,7 @@ const FIXES_ROW: u8 = 2;
 const HAS_WORDS: u8 = 4;
 const TAKES_OWN: u8 = 8;
 const IS_STOP: u8 = 16;
+const IS_PASSED: u8 = 64;
 const IS_GONE: u8 = 32;
 
 #[derive(Clone, Copy)]

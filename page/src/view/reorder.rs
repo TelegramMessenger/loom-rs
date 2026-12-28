@@ -239,18 +239,21 @@ impl View {
             let tops = &stops.tops;
             let entries = drawing.entries();
             let inside = |top: u32| &entries[top as usize..entries[top as usize].end as usize];
-            let takes =
-                |e: &Entry| (drawing.takes_focus_itself(e.item) || drawing.is_row_stop(e.item)) && !drawing.leaving(e);
-            let is_taken = |&top: &u32| {
-                let (own, others) = (&entries[top as usize], &inside(top)[1..]);
-                drawing.takes_focus_itself(own.item) || others.iter().any(takes)
+            let takes = |e: &Entry| {
+                let is_stop = drawing.takes_focus_itself(e.item) || drawing.is_row_stop(e.item);
+                is_stop && !drawing.tab_passes(e.item) && !drawing.leaving(e)
             };
-            let mut own = tops.iter().copied().filter(|&top| !drawing.is_quiet(entries[top as usize].item));
-            let first = own.next();
+            let is_taken = |&top: &u32| {
+                let (own, others) = (entries[top as usize].item, &inside(top)[1..]);
+                drawing.takes_focus_itself(own) && !drawing.tab_passes(own) || others.iter().any(takes)
+            };
+            let can_stop = |item| !drawing.is_quiet(item) && !drawing.takes_focus_itself(item);
+            let own = tops.iter().copied().filter(|&top| can_stop(entries[top as usize].item));
             let moves = layout.stacks_down(list) || layout.stack_across(list).is_some();
-            let stop = first.filter(|_| moves && !tops.iter().any(is_taken) && !items.is_fixed_now(&cx, list, row));
-            let says = |top: &u32| inside(*top).iter().any(|e| drawing.has_words(e.item));
-            let stop = stop.map(|first| if says(&first) { first } else { own.find(says).unwrap_or(first) });
+            let is_free = moves && !tops.iter().any(is_taken) && !items.is_fixed_now(&cx, list, row);
+            let says = |top: u32| inside(top).iter().any(|e| drawing.has_words(e.item));
+            let stop =
+                own.filter(|_| is_free).min_by_key(|&top| (drawing.tab_passes(entries[top as usize].item), !says(top)));
             for &top in tops {
                 drawing.set_row_stop(top, stop == Some(top), theme.screen_reader);
             }

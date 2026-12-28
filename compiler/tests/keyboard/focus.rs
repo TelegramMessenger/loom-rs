@@ -1,6 +1,6 @@
 use std::fmt::Write;
 
-use loom_page::drawing::{CHANGE_CONTENT, IS_DISABLED, IS_FOCUSED, TAKES_FOCUS};
+use loom_page::drawing::{CHANGE_CONTENT, IS_DISABLED, IS_FOCUSED, TAB_PASSES, TAKES_FOCUS};
 use loom_page::keys::{Key, Taken};
 use loom_page::pointer::{DOWN, FOCUSES, Pointer, UP};
 use loom_page::view::{To, WHOLE};
@@ -644,7 +644,6 @@ fn a_disabled_item_keeps_focus_only_while_it_could_have_it() {
 }
 
 #[test]
-#[should_panic(expected = "Tab passes it\n  left: [\"on\", \"off\"]")]
 fn tab_passes_a_view_that_is_not_focusable_and_a_press_on_it_leaves_the_keyboard() {
     let source = r#"component Page {
     VStack {
@@ -657,4 +656,178 @@ fn tab_passes_a_view_that_is_not_focusable_and_a_press_on_it_leaves_the_keyboard
     let flags = click(&mut page, "off");
     assert_eq!((flags & FOCUSES, page.focus()), (0, "on".into()), "a press leaves the keyboard where it was");
     assert_eq!(around(&mut page), ["on"], "Tab passes it");
+}
+
+fn focus_on(page: &mut Page, name: &str) {
+    let id = page.id(name);
+    page.view.focus(To::Item(id, WHOLE));
+    page.update();
+}
+
+#[test]
+fn what_tab_passes_is_reached_by_the_page_and_gives_tab_the_way_on() {
+    let source = r#"component Page(skips: bool = true) {
+    state log: [string] = []
+
+    VStack(spacing: 0) {
+        Button("One").onTap { }.id("one")
+        Button("Two").onTap { log.append("two") }.focusable(!skips).id("two")
+        Text { Span("terms").link("https://a.b") }.focusable(false).id("text")
+        VStack { Button("In").onTap { }.id("in") }.focusable(false)
+        Button("Last").onTap { ui.focus("two") }.focusable().id("last")
+    }
+}"#;
+    let mut page = Page::open(source, SIZE);
+    assert_eq!(around(&mut page), ["one", "in", "last"]);
+    page.key("shift+tab");
+    page.key("space");
+    assert_eq!(page.focus(), "two", "ui.focus reaches it");
+    page.key("space");
+    assert_eq!(page.get("log"), r#"["two"]"#);
+    page.key("tab");
+    assert_eq!(page.focus(), "in", "Tab goes on from it");
+    page.key("shift+tab");
+    assert_eq!(page.focus(), "one");
+    set(&mut page, "skips", "false");
+    assert_eq!(around(&mut page), ["one", "two", "in", "last"]);
+}
+
+#[test]
+fn the_arrows_reach_a_row_that_tab_passes() {
+    let source = r#"component Page(passed: [int] = [0, 1]) {
+    VStack(spacing: 0) {
+        Button("Before").onTap { }.id("before")
+        List(spacing: 0) {
+            for r in [0, 1, 2, 3] {
+                Button("Row").onTap { }.focusable(!passed.contains(r)).frame(height: 30).id("\(r)")
+            }
+        }
+        Button("After").onTap { }.id("after")
+    }
+}"#;
+    let mut page = Page::open(source, SIZE);
+    assert_eq!(around(&mut page), ["before", "2", "after"], "the list's stop is a row that Tab takes");
+    page.key("shift+tab");
+    page.key("shift+tab");
+    page.key("up");
+    assert_eq!(page.focus(), "1", "the arrows reach the others");
+    page.key("tab");
+    assert_eq!(page.focus(), "after");
+    page.key("shift+tab");
+    assert_eq!(page.focus(), "2");
+    set(&mut page, "passed", "[0, 1, 2, 3]");
+    assert_eq!(around(&mut page), ["before", "after"], "no row is left for Tab");
+    focus_on(&mut page, "3");
+    page.key("up");
+    assert_eq!(page.focus(), "2", "the arrows go on from one of them");
+}
+
+#[test]
+fn an_arrow_takes_the_stop_of_a_row_before_a_view_that_tab_passes() {
+    let source = r#"component Page {
+    ScrollView {
+        List(spacing: 0) {
+            for r in [0, 1, 2, 3, 4] {
+                HStack {
+                    Button("x").onTap { }.focusable(false).id("x\(r)")
+                    Button("open").onTap { }.id("open\(r)")
+                }.id("row\(r)")
+            }
+        }
+    }.frame(height: 200)
+}"#;
+    let mut page = Page::open(source, SIZE);
+    page.key("tab");
+    page.key("down");
+    assert_eq!(page.focus(), "open1");
+    for (asked, given) in [("row3", "open3"), ("x3", "x3")] {
+        focus_on(&mut page, asked);
+        assert_eq!(page.focus(), given, "{asked}");
+    }
+}
+
+#[test]
+fn tab_goes_on_from_a_click_in_a_row_that_it_passes() {
+    let source = r#"component Page {
+    VStack(spacing: 0) {
+        Button("Before").onTap { }.id("before")
+        ScrollView {
+            List(spacing: 0) {
+                for r in [0, 1, 2, 3, 4, 5, 6, 7] {
+                    HStack {
+                        Text("t").id("text\(r)")
+                        Button("x").onTap { }.focusable(r % 2 == 0).id("x\(r)")
+                    }
+                }
+            }
+        }.frame(height: 300)
+        Button("After").onTap { }.id("after")
+    }
+}"#;
+    for (key, to) in [("tab", "x4"), ("shift+tab", "before")] {
+        let mut page = Page::open(source, SIZE);
+        let flags = click(&mut page, "text3");
+        page.give_keyboard(flags);
+        page.key(key);
+        assert_eq!(page.focus(), to, "{key}");
+    }
+}
+
+#[test]
+fn the_focus_goes_past_a_view_that_tab_passes_when_the_view_with_it_goes_from_a_row() {
+    let row = r#"HStack {
+        if r != gone { Button("a").onTap { }.id("a\(r)") }
+        Button("b").onTap { }.focusable(false).id("b\(r)")
+        Button("c").onTap { }.id("c\(r)")
+    }"#;
+    for list in ["List(spacing: 0)", "VStack(spacing: 0)"] {
+        let source = format!("component Page(gone: int = -1) {{ {list} {{ for r in [0, 1, 2] {{ {row} }} }} }}");
+        let mut page = Page::open(&source, SIZE);
+        page.key("tab");
+        page.key("down");
+        while page.focus() != "a1" {
+            page.key("tab");
+        }
+        set(&mut page, "gone", "1");
+        assert_eq!(page.focus(), "c1", "{list}");
+    }
+}
+
+#[test]
+fn an_item_says_that_tab_passes_it() {
+    let source = r#"component Page(passed: bool = true) {
+    VStack {
+        Button("One").onTap { }.focusable(!passed).id("one")
+        Button("Two").onTap { }.id("two")
+        Text("Plain").focusable(false).id("plain")
+    }
+}"#;
+    let mut page = Page::open(source, SIZE);
+    let flags = |page: &Page, name: &str| {
+        let id = page.id(name);
+        let drawing = page.view.drawing().unwrap();
+        let item = drawing.entries().iter().find(|e| e.id == id).unwrap().item;
+        drawing.look_of(item).unwrap().flags & (TAKES_FOCUS | TAB_PASSES)
+    };
+    assert_eq!(["one", "two", "plain"].map(|n| flags(&page, n)), [TAKES_FOCUS | TAB_PASSES, TAKES_FOCUS, 0]);
+    set(&mut page, "passed", "false");
+    assert_eq!(flags(&page, "one"), TAKES_FOCUS);
+}
+
+#[test]
+fn a_surface_has_the_keyboard_only_while_it_is_focusable() {
+    let source = r#"component Page(open: bool = true) {
+    VStack {
+        Button("One").onTap { }.id("one")
+        Surface("map").focusable(open).frame(width: 40, height: 40).id("own")
+    }
+}"#;
+    let mut page = Page::open(source, SIZE);
+    assert_eq!(around(&mut page), ["one", "own"]);
+    focus_on(&mut page, "own");
+    assert_eq!(page.focus(), "own");
+    assert_eq!(click(&mut page, "own") & FOCUSES, 0, "the app's own view takes the keyboard itself");
+    set(&mut page, "open", "false");
+    assert_ne!(page.focus(), "own");
+    assert_eq!(around(&mut page), ["one"]);
 }

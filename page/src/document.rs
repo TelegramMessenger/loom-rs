@@ -120,7 +120,7 @@ prop_keys! {
     HoverBorder = "hoverBorder", PressBorder = "pressBorder", Italic = "italic",
     RevealsSpoilers = "revealsSpoilers", LayoutDirection = "layoutDirection",
     FlipsForRightToLeft = "flipsForRightToLeft", Ticks = "ticks", MoveHandle = "moveHandle",
-    Alone = "alone", MoveKeys = "moveKeys", HoverPoint = "hoverPoint",
+    Alone = "alone", MoveKeys = "moveKeys", HoverPoint = "hoverPoint", Focusable = "focusable",
 }
 
 impl NodeKind {
@@ -435,6 +435,7 @@ impl PropKey {
                 | BelowNatives
                 | YieldsToControls
                 | TakesFocus
+                | Focusable
                 | AboveNatives
                 | Knob
                 | Origin

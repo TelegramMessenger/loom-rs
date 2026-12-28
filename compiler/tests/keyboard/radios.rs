@@ -151,6 +151,23 @@ fn a_disabled_button_is_passed_and_still_counted() {
 }
 
 #[test]
+fn tab_enters_a_group_at_a_button_that_is_focusable() {
+    let source = PRIVACY.replace(".disabled(off == i)", ".focusable(off != i && off != 7)");
+    let mut page = Page::open(&source, SIZE);
+    set(&mut page, "off", "1");
+    assert_eq!(keys(&mut page, "tab tab down tab"), "before Everybody Contacts after");
+    assert_eq!(keys(&mut page, "shift+tab shift+tab"), "Everybody before");
+    set(&mut page, "off", "0");
+    assert_eq!(keys(&mut page, "tab up tab"), "Contacts Everybody after");
+    set(&mut page, "off", "7");
+    assert_eq!(keys(&mut page, "shift+tab shift+tab"), "None before", "the last one is all that is left");
+    set(&mut page, "shown", "false");
+    assert_eq!(keys(&mut page, "tab shift+tab"), "after before", "no button is left");
+    let inside = |page: &Page| page.view.stops().iter().map(|s| s.id).any(|id| id == page.id("Contacts"));
+    assert!(inside(&page), "the page itself comes in at the chosen one");
+}
+
+#[test]
 fn the_focus_stays_in_the_group_when_its_button_goes() {
     let mut page = Page::open(PRIVACY, SIZE);
     set(&mut page, "chosen", "0");

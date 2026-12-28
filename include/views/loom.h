@@ -500,7 +500,8 @@ enum {
     LOOM_TAKES_FOCUS = 32, // the keyboard can reach it, or a link in it
     LOOM_IS_ON_MODEL = 64, // drawn on a 3D model, with everything in it, and nowhere else
     LOOM_IS_RIGHT_TO_LEFT = 128, // laid out right to left; the app draws its controls, fields and content that way too
-    LOOM_IS_LANDING = 256 // a row that was dropped, on its way to its place: still above the items beside it, sticky ones too
+    LOOM_IS_LANDING = 256, // a row that was dropped, on its way to its place: still above the items beside it, sticky ones too
+    LOOM_TAB_PASSES = 512 // with LOOM_TAKES_FOCUS: Tab goes past it; `LOOM_POINTER_FOCUSES` says what a press does
 };
 
 typedef struct LoomItem {

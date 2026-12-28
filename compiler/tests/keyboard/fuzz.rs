@@ -366,7 +366,10 @@ fn check_groups(page: &Page, stops: &[Spot]) {
         let places: Vec<u64> = members.iter().map(|s| s.place).collect();
         assert_eq!(places, (1..=members[0].places).collect::<Vec<_>>(), "{members:?}");
         let takers = || members.iter().filter(|s| s.flags & FOCUSABLE != 0);
-        let enters = takers().find(|s| s.flags & SELECTED != 0).or(takers().next()).map(|s| s.id);
+        let tabbed = || takers().filter(|s| !tab_passes(page, s.item));
+        let on = tabbed().find(|s| s.flags & SELECTED != 0);
+        let chosen = takers().find(|s| s.flags & SELECTED != 0);
+        let enters = on.or(tabbed().next()).or(chosen).or(takers().next()).map(|s| s.id);
         let is_stop = |s: &&&Spoken| stops.iter().any(|at| at.part == WHOLE && at.id == s.id);
         let found: Vec<u64> = takers().filter(is_stop).map(|s| s.id).collect();
         assert_eq!(found.len(), usize::from(enters.is_some()), "one stop in {members:?}");
@@ -378,6 +381,11 @@ fn check_groups(page: &Page, stops: &[Spot]) {
             assert_eq!(found.first().copied(), enters, "Tab enters at the one that is on in {members:?}");
         }
     }
+}
+
+fn tab_passes(page: &Page, item: u32) -> bool {
+    let value = page.view.items().value_of(page.view.document(), item, PropKey::Focusable);
+    value.is_some_and(|v| !v.is_truthy())
 }
 
 fn check(page: &Page) {
@@ -397,6 +405,10 @@ fn check(page: &Page) {
     page.focus();
 }
 
+fn entries_hold(entries: &[Entry], e: &Entry, inside: &[&Entry]) -> bool {
+    entries.get(e.parent as usize).is_some_and(|p| inside.iter().any(|i| i.id == p.id))
+}
+
 fn check_rows(page: &Page) -> usize {
     let (drawing, items, document) = (page.view.drawing().unwrap(), page.view.items(), page.view.document());
     let mut rows: BTreeMap<u32, Vec<&Entry>> = BTreeMap::new();
@@ -414,19 +426,22 @@ fn check_rows(page: &Page) -> usize {
     for (row, inside) in rows {
         let own: Vec<&&Entry> = inside.iter().filter(|e| drawing.is_row_stop(e.item)).collect();
         let takes = |e: &&&Entry| drawing.look(e).flags & TAKES_FOCUS != 0;
-        let others = inside.iter().filter(takes).count() - own.iter().copied().filter(takes).count();
+        let is_top = |e: &Entry| !entries_hold(drawing.entries(), e, &inside);
+        let counts = |e: &&&Entry| takes(e) && !tab_passes(page, e.item);
+        let takes_itself = |e: &&Entry| takes(&e) && !drawing.is_row_stop(e.item);
+        let others = inside.iter().filter(counts).count() - own.iter().copied().filter(counts).count();
         let entries = drawing.entries();
-        let within = |e: &Entry| entries.get(e.parent as usize).is_some_and(|p| inside.iter().any(|i| i.id == p.id));
-        let tops: Vec<&Entry> = inside.iter().copied().filter(|e| !within(e)).collect();
+        let tops: Vec<&Entry> = inside.iter().copied().filter(|e| is_top(e)).collect();
         let disabled =
             |e: &&Entry| items.value_of(document, e.item, PropKey::MoveDisabled).is_some_and(|v| v.is_truthy());
         let is_free = others == 0 && !tops.iter().any(disabled);
-        let heard: Vec<&Entry> = tops.into_iter().filter(|e| is_free && !drawing.is_quiet(e.item)).collect();
-        let says = |e: &&&Entry| {
+        let heard: Vec<&Entry> =
+            tops.into_iter().filter(|e| is_free && !drawing.is_quiet(e.item) && !takes_itself(e)).collect();
+        let says = |e: &Entry| {
             let at = drawing.position(e.item, e.id).unwrap() as usize;
             entries[at..e.end as usize].iter().any(|e| drawing.has_words(e.item))
         };
-        let expected = heard.iter().find(says).or(heard.first());
+        let expected = heard.iter().min_by_key(|e| (tab_passes(page, e.item), !says(e)));
         assert_eq!(own.iter().map(|e| e.id).collect::<Vec<_>>(), Vec::from_iter(expected.map(|e| e.id)), "row {row}");
         found += own.len();
     }
@@ -480,7 +495,9 @@ fn around(page: &mut Page) -> bool {
     }
     ways[1].reverse();
     assert_eq!(ways[0], ways[1], "Tab and Shift-Tab");
-    assert_eq!(ways[0], page.view.stops(), "Tab and the stops");
+    let mut stops = page.view.stops();
+    stops.retain(|s| !tab_passes(page, s.item));
+    assert_eq!(ways[0], stops, "Tab and the stops");
     true
 }
 
@@ -849,6 +866,7 @@ fn page_that_keys_can_work(random: &mut Random) -> String {
         .replace("\"checkBox\"", "\"button\"")
         .replace("\"radioButton\"", "\"button\"")
         .replace(".takesFocus(false)", "")
+        .replace(".focusable(", ".focusable(true || ")
         .replace(" \\(x) \\(y)", "")
         .replace("meta takesTab = true", "")
         .replace("meta structuralAnimation = 0.2", "");

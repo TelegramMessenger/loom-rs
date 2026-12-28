@@ -863,7 +863,7 @@ pub(super) fn takes_focus(node: &Node, props: &Props, look: &Look, in_row: bool)
             tapped || acts(PropKey::OnChange) || matches!(node.prop(PropKey::Binding), Some(PropValue::Binding(_)))
         }
         Content::Text(t) => tapped || t.runs.iter().any(|r| r.flags & RUN_LINK != 0),
-        Content::Content { .. } => tapped || props.truthy(PropKey::TakesFocus),
+        Content::Content { .. } => tapped || props.truthy(PropKey::TakesFocus) || props.truthy(PropKey::Focusable),
         _ => tapped || node.kind == NodeKind::Button,
     }
 }

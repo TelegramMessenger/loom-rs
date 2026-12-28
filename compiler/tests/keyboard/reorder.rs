@@ -103,6 +103,45 @@ fn act(page: &mut Page, name: &str, action: &str) {
     page.update();
 }
 
+fn in_a_stack(row: &str) -> Page {
+    page(&format!("VStack {{ for r in rows {{ {row} }}{MOVES} }}"))
+}
+
+#[test]
+fn a_row_is_a_stop_when_tab_passes_what_is_in_it() {
+    let button = "Button(\"x\").onTap { }.focusable(off).id(\"x\\(r)\")";
+    let mut page = in_a_stack(&format!("HStack {{ Text(\"\\(r)\") {button} }}.id(\"r\\(r)\")"));
+    let rows = ["r1", "r2", "r3", "r4", "r5"];
+    let buttons = ["x1", "x2", "x3", "x4", "x5"];
+    assert_eq!(super::focus::around(&mut page), rows);
+    focus_on(&mut page, "r2");
+    page.key(DOWN_KEY);
+    assert_eq!(order(&page), [1, 3, 2, 4, 5]);
+    focus_on(&mut page, "x2");
+    page.key(UP);
+    assert_eq!((order(&page), page.focus()), (vec![1, 2, 3, 4, 5], "x2".into()), "from the button too");
+    set(&mut page, "off", "true");
+    assert_eq!(super::focus::around(&mut page), buttons);
+    set(&mut page, "off", "false");
+    assert_eq!(super::focus::around(&mut page), rows);
+}
+
+#[test]
+fn a_row_of_several_views_is_a_stop_at_the_first_that_tab_may_take() {
+    let mut page = in_a_stack("Text(\"a\").focusable(false).id(\"a\\(r)\") Text(\"b\").id(\"b\\(r)\")");
+    assert_eq!(super::focus::around(&mut page), ["b1", "b2", "b3", "b4", "b5"]);
+}
+
+#[test]
+fn a_row_that_is_not_focusable_itself_is_passed() {
+    let row = "Button(\"\\(r)\").onTap { }.focusable(r != 2).frame(width: 300, height: 40).id(\"r\\(r)\")";
+    let mut page = in_a_stack(row);
+    assert_eq!(super::focus::around(&mut page), ["r1", "r3", "r4", "r5"]);
+    focus_on(&mut page, "r2");
+    page.key(DOWN_KEY);
+    assert_eq!((order(&page), page.focus()), (vec![1, 3, 2, 4, 5], "r2".into()));
+}
+
 #[test]
 fn alt_shift_and_an_arrow_move_the_focused_row_by_one_place() {
     let mut page = list(ROW);
@@ -1442,6 +1481,19 @@ fn random_moves_go_where_a_plain_list_goes() {
                 _ => {}
             }
             assert_eq!(order(&page), model.rows, "{open} locked {} nothing {}", model.locked, model.nothing);
+        }
+    }
+}
+
+#[test]
+fn space_and_return_flip_a_row_that_is_a_control_which_tab_passes() {
+    for control in ["Toggle($off)", "CheckBox($off)"] {
+        let row = format!("{control}.focusable(false).frame(width: 300, height: 40).id(\"r\\(r)\")");
+        let mut page = between(&format!("VStack {{ for r in rows {{ {row} }}{MOVES} }}"));
+        assert_eq!(super::focus::around(&mut page), ["before", "after"], "{control}");
+        focus_on(&mut page, "r2");
+        for (key, off) in [("space", "true"), ("return", "false")] {
+            assert_eq!((page.key(key), page.get("off")), (Taken::Used, off.into()), "{control}, {key}");
         }
     }
 }

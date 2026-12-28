@@ -135,6 +135,7 @@ pub const MODIFIERS: &[(&str, &str)] = &[
     ("fillHeight", "()"),
     ("fillRule", "(\"evenOdd\"|\"nonZero\")"),
     ("fillWidth", "()"),
+    ("focusable", FLAG),
     ("font", "(style, size: , weight: .light|.regular|.medium|.semibold|.bold|.heavy)"),
     ("fontDesign", "(.default|.rounded|.serif|.monospaced)"),
     ("fontSize", LENGTH),

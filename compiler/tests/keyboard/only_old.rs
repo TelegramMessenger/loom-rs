@@ -3,7 +3,7 @@ use loom_compiler::{Options, compile};
 use loom_page::drawing::Content;
 use loom_page::keys::{Key, Taken};
 use loom_page::pointer::{DOWN, FOCUSES, MOVE, Pointer, UP};
-use loom_page::view::{Act, SELECTED};
+use loom_page::view::{Act, SELECTED, To};
 
 use crate::act::{act, log, said};
 use crate::focus::around;
@@ -376,4 +376,72 @@ fn a_list_starts_at_the_row_whose_value_says_that_it_is_chosen() {
     page.key("tab");
     page.key("tab");
     assert_eq!(page.focus(), "r4");
+}
+
+#[test]
+fn a_view_that_is_not_focusable_still_takes_the_keyboard_on_a_press() {
+    let source = r#"
+state skips = true
+state log = []
+VStack(spacing: 0) {
+    Button("One") {}.id("one")
+    Button("Two") { log.append("two") }.focusable(!skips).id("two")
+}
+"#;
+    let mut page = Page::open(source, SIZE);
+    assert_eq!(around(&mut page), ["one"]);
+    let flags = click(&mut page, "two");
+    page.give_keyboard(flags);
+    page.key("space");
+    assert_eq!(page.get("log"), r#"["two" "two"]"#);
+    for skips in ["false", "null"] {
+        set(&mut page, "skips", skips);
+        assert_eq!(around(&mut page), ["one", "two"], "{skips}");
+    }
+}
+
+#[test]
+fn a_view_of_the_app_s_is_a_stop_when_it_is_focusable() {
+    let source = |says: &str| {
+        format!(
+            r#"state open = true
+VStack {{ Button("One") {{}}.id("one"); Media("a"){says}.frame(width: 40, height: 40).id("own") }}"#
+        )
+    };
+    for (says, stops, takes_press) in [
+        ("", false, false),
+        (".focusable(true)", true, true),
+        (".takesFocus(true)", true, true),
+        (".takesFocus(true).focusable(false)", false, true),
+    ] {
+        let mut page = Page::open(&source(says), SIZE);
+        assert_eq!(around(&mut page).contains(&"own".to_owned()), stops, "{says}");
+        assert_eq!(click(&mut page, "own") & FOCUSES == 0, takes_press, "{says}");
+    }
+    for (says, keeps) in [(".focusable(open)", false), (".takesFocus(true).focusable(open)", true)] {
+        let mut page = Page::open(&source(says), SIZE);
+        page.key("tab");
+        page.key("tab");
+        assert_eq!(page.focus(), "own", "{says}");
+        set(&mut page, "open", "false");
+        assert_eq!(page.focus() == "own", keeps, "{says}");
+        assert_eq!(click(&mut page, "own") & FOCUSES == 0, keeps, "{says}");
+    }
+}
+
+#[test]
+fn a_row_of_several_views_is_a_stop_when_tab_passes_one_at_its_top() {
+    for button in ["", "Button(\"y\") {}.focusable(false) "] {
+        let row = format!("{button}Text(\"t\").id(\"r\\(r)\") Button(\"x\") {{}}.focusable(off).id(\"x\\(r)\")");
+        let source = format!(
+            "state rows = [1, 2, 3]\nstate off = false\nVStack {{ for r in rows key r {{ {row} }}.onMove {{ rows.move(from: from, to: to) }} }}"
+        );
+        let mut page = Page::open(&source, SIZE);
+        assert_eq!(around(&mut page), ["r1", "r2", "r3"], "{button}");
+        page.view.focus(To::First);
+        page.key("option+shift+down");
+        assert_eq!(page.get("rows"), "[2 1 3]", "{button}");
+        set(&mut page, "off", "true");
+        assert_eq!(around(&mut page), ["x2", "x1", "x3"], "{button}");
+    }
 }

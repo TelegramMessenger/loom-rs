@@ -4,8 +4,8 @@ use std::rc::Rc;
 use super::describe::{Describer, FONT_KEYS, Props, placed, styling, takes_focus};
 use super::{
     Animated, CHANGE_ADDED, CHANGE_ANIMATIONS, CHANGE_CONTENT, CHANGE_FRAME, CHANGE_LIFT, CHANGE_STYLE, Content,
-    Context, Drawing, FIXES_ROW, HAS_WORDS, IS_FOCUSED, IS_QUIET, IS_STOP, Kind, Parting, Shared, Slot, Style,
-    TAKES_FOCUS, TAKES_OWN, direction_of, empty, is_visual, layout_of, next_layout,
+    Context, Drawing, FIXES_ROW, HAS_WORDS, IS_FOCUSED, IS_PASSED, IS_QUIET, IS_STOP, Kind, Parting, Shared, Slot,
+    Style, TAB_PASSES, TAKES_FOCUS, TAKES_OWN, direction_of, empty, is_visual, layout_of, next_layout,
 };
 use crate::items::{ADDED, CHILDREN, FIXED, Items, NO_ITEM, PROPS};
 use crate::layout::Layout;
@@ -248,6 +248,11 @@ impl Drawing {
                         let has_words = is_text || label.is_some_and(|l| l.as_str() != Some(""));
                         in_row |= if has_words { HAS_WORDS } else { 0 };
                         in_row |= if takes && look.flags & TAKES_FOCUS != 0 { TAKES_OWN } else { 0 };
+                    }
+                    if holds_focus || self.row_stops.is_some() {
+                        let is_passed = props.get(PropKey::Focusable).is_some_and(|v| !v.is_null() && !v.is_truthy());
+                        look.flags |= if is_passed { TAB_PASSES } else { 0 };
+                        in_row |= if is_passed { IS_PASSED } else { 0 };
                     }
                 }
                 (context, look, (hidden, holds_focus, in_row), animated)

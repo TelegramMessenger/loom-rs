@@ -110,7 +110,9 @@ impl Page<'_> {
         self.drawing.look_of(item).is_some_and(|look| match (&look.content, look.kind) {
             (Content::Control(c), _) => c.kind.flips(),
             (_, Kind::Field) => false,
-            (_, Kind::Content) => !self.value(item, PropKey::TakesFocus).is_some_and(|v| v.is_truthy()),
+            (_, Kind::Content) => ![PropKey::TakesFocus, PropKey::Focusable]
+                .into_iter()
+                .any(|key| self.items.is_truthy(self.document, item, key)),
             _ => !self.is_list(item),
         })
     }
@@ -259,7 +261,11 @@ impl View {
         stops.sort_by_key(|r| r.group);
         let mut passed = Vec::with_capacity(stops.len());
         for members in stops.chunk_by(|a, b| a.group == b.group) {
-            let enters = members.iter().find(|r| r.is_chosen).unwrap_or(&members[0]);
+            let is_entered = |r: &&Radio| self.spot_of(r).is_some_and(|spot| self.is_in_tab_order(spot));
+            let entered = members.iter().filter(is_entered);
+            let chosen = entered.clone().find(|r| r.is_chosen).or_else(|| entered.clone().next());
+            let chosen = chosen.or_else(|| members.iter().find(|r| r.is_chosen));
+            let enters = chosen.unwrap_or(&members[0]);
             let others = members.iter().filter(|r| left == Some(r.group) || r.entry != enters.entry);
             passed.extend(others.map(|r| r.entry));
         }

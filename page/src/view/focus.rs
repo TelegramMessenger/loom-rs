@@ -241,19 +241,23 @@ impl View {
         let mut out = None;
         self.walk_rows((0, u32::MAX), true, group, |place, spot| {
             if forward {
-                if from.is_none_or(|f| place > f) {
+                if from.is_none_or(|f| place > f) && self.is_in_tab_order(spot) {
                     out = Some(spot);
                 }
                 out.is_none()
             } else {
                 let before = from.is_none_or(|f| place < f);
-                if before {
+                if before && self.is_in_tab_order(spot) {
                     out = Some(spot);
                 }
                 before
             }
         });
         out
+    }
+
+    pub(super) fn is_in_tab_order(&self, spot: Spot) -> bool {
+        self.drawing.as_ref().is_none_or(|d| !d.0.tab_passes(spot.item))
     }
 
     fn stop_in(&self, e: u32, part: u32) -> Option<Spot> {
@@ -265,9 +269,12 @@ impl View {
             return self.is_stop(&entry, part).then_some(Spot { item: entry.item, id: entry.id, part });
         }
         let mut out = None;
-        self.walk((e, entry.end), |_, spot| {
-            out = Some(spot);
-            false
+        self.walk((e, entry.end), |(at, _), spot| {
+            let is_in_tab_order = self.is_in_tab_order(spot);
+            if out.is_none() || is_in_tab_order {
+                out = Some(spot);
+            }
+            !is_in_tab_order && at != e
         });
         out
     }
@@ -315,9 +322,9 @@ impl View {
         let Some(look) = self.drawing.as_ref().and_then(|d| d.0.look_of(spot.item)) else { return false };
         match look.kind {
             Kind::Field => true,
-            Kind::Content => {
-                self.items.value_of(&self.document, spot.item, PropKey::TakesFocus).is_some_and(|v| v.is_truthy())
-            }
+            Kind::Content => [PropKey::TakesFocus, PropKey::Focusable]
+                .into_iter()
+                .any(|key| self.items.is_truthy(&self.document, spot.item, key)),
             _ => false,
         }
     }

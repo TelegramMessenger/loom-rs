@@ -251,10 +251,14 @@ These views are Tab stops:
 - a control that the page can change: with a binding, `onChange` or `onTap`;
 - a text with `onTap` or `onLongPress`, and each link in a text;
 - a `Button`, and any other view with `onTap` or `onLongPress`;
-- one of the app's own views with `takesFocus(true)`;
-- a row of a loop with `.onMove`, while it can be moved and nothing in it is a stop ([lists](lists.md)).
+- one of the app's own views with `takesFocus(true)` or `focusable(true)`;
+- a row of a loop with `.onMove`, while it can be moved and Tab stops at nothing in it, unless the row itself is one of the views above and Tab passes it ([lists](lists.md)).
 
 A view that is disabled, inside a view with `accessibilityRole("none")`, or on a page of a `Pager` that isn't showing is not a stop.
+
+`focusable(false)` on a view keeps Tab from stopping there. A press, `ui.focus` and the arrows of a list still give it the keyboard, and it counts only for that view, not for what is inside it. On anything but the app's own views, `focusable(true)` changes nothing.
+
+One of the app's own views with only `focusable(open)` loses the keyboard when `open` turns false, and a press doesn't give it back. With `.takesFocus(true).focusable(open)` it keeps the keyboard, and only Tab passes it.
 
 Tab goes through the stops in page order, alone or with Shift. It starts from the last view clicked. At the last stop it leaves the page, and the app moves on to its own next control.
 
@@ -310,8 +314,8 @@ A press on the page asks the app to give the page the keyboard, unless it lands 
 
 When the app gives the page the keyboard, as the presenter for Windows does, the focus moves with the press:
 
-- **To what was pressed**, if it is a Tab stop: a link, a control, a row, or the nearest stop around what is under the pointer. A view that takes no press, such as an icon laid over a button, leaves the press and the focus to what is under it. The right button does the same, except on a link: the focus then goes to the stop around the text. Nothing scrolls, and `onFocus` runs.
-- **Nowhere, where there is no stop.** The focus stays on the view that had it, and Tab goes on from the press. One of the app's own fields loses it.
+- **To what was pressed**, if it can take the keyboard, also when Tab passes it: a link, a control, a row, or the nearest one around what is under the pointer. A view that takes no press, such as an icon laid over a button, leaves the press and the focus to what is under it. The right button does the same, except on a link: the focus then goes to the one around the text. Nothing scrolls, and `onFocus` runs.
+- **Nowhere, where nothing takes the keyboard.** The focus stays on the view that had it, and Tab goes on from the press. One of the app's own fields loses it.
 - **With a finger, not on the press but on the tap**, or when it drags what it pressed, such as a slider. A switch that a finger slides takes it only when the finger is let go over it. When it goes on to scroll, lifts a row, or its hold runs `onLongPress` or `onMenu`, the focus doesn't move, and a field that is being edited keeps the keyboard. `onFocus` runs after `onTap` then, and not before it. A pen moves the focus on the press, like the mouse.
 - **Then the keys go on from there.** The arrows move a slider that was dragged, or go on from a row that was clicked. Space presses a button again that was clicked, and no longer scrolls the page; `pageDown` still does.
 - **Escape isn't used** to clear a focus that came by a press, until Tab or an arrow moves it to another view. It goes to `on key`, and then to the app.
@@ -320,4 +324,4 @@ When the app keeps the keyboard, a press moves no focus.
 
 ## Not yet
 
-These compile to an error that says they aren't supported yet: `onSwipe`, `onScrub`, `onDrop`, `onDropHover`, `dropKinds`, `onZoom`, `onZoomOut`, `onAppear`, `onDisappear`, `hitThrough`, `aboveNatives`, `belowNatives`, `focusable`, `busy`, `dragThreshold`, `longPressDelay`, `onTextAction`, `hitShape`, `windowPointerPress`, `morphRadius`, `ripple`, `onLook` (pointer lock) and `pointerTransform`.
+These compile to an error that says they aren't supported yet: `onSwipe`, `onScrub`, `onDrop`, `onDropHover`, `dropKinds`, `onZoom`, `onZoomOut`, `onAppear`, `onDisappear`, `hitThrough`, `aboveNatives`, `belowNatives`, `busy`, `dragThreshold`, `longPressDelay`, `onTextAction`, `hitShape`, `windowPointerPress`, `morphRadius`, `ripple`, `onLook` (pointer lock) and `pointerTransform`.

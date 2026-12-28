@@ -143,11 +143,12 @@ Grouped as in Loom's documentation. Some names are properties that the compiler 
 | `onTap`, `onDoubleTap`, `onLongPress`, `onPress`, `onHover`, `onMenu`, `onDrag`, `onScroll`, `onMagnify`, `onRotate`, `onChange`, `onFocus`, `onLink` | Supported | `onMenu` also runs when a finger or a pen is held still for the hold time; Swift Loom takes no touch. |
 | `tapPoint`, `menuPoint` | Supported | Made from `onTap` and `onMenu` blocks that read `x`, `y`, `rootX`, `rootY` or `modifiers`. |
 | `disabled`, `takesFocus`, `tapOnPress`, `yieldsToControls`, `swallowsScroll`, `blocksPaging` | Supported | |
+| `focusable` | Supported | Not in Swift Loom. `focusable(false)` keeps a view out of the Tab order, and `focusable(true)` makes one of the app's own views a Tab stop. |
 | `hoverColor`, `pressColor`, `hoverBorder`, `pressBorder`, `pressOpacity`, `pressScale`, `hoverImage`, `pressImage`, `hoverTint`, `pressTint`, `cursor`, `tooltip` | Supported | |
 | `onSwipe`, `onScrub`, `onDrop`, `onDropHover`, `dropKinds` | Not yet | |
 | `onAppear`, `onDisappear` | Not yet | Actions when a view comes and goes. |
 | `hitThrough`, `aboveNatives`, `belowNatives` | Not yet | They depend on how each app puts its own controls in a page. |
-| `focusable`, `busy` | Not yet | `focusable(false)` keeps an item out of the Tab order. A `busy` control takes no clicks and keys without looking disabled. |
+| `busy` | Not yet | A `busy` control takes no clicks and keys without looking disabled. |
 | `dragThreshold`, `onTextAction`, `longPressDelay` | Not yet | How far the mouse goes before a drag starts and how long a long press takes, for one item, and clicks on parts of a text that the app drew. |
 | `hitShape`, `windowPointerPress`, `morphRadius` | Not yet | Taking the pointer only inside a circle, judging a press by what the window shows, and the corners of a view that the app morphs a sheet from. |
 | `ripple` | Not yet | A circle that grows from the press point. |

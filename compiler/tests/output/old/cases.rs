@@ -285,7 +285,7 @@ pub fn a_view_hears_the_pointer(book: &mut Book) {
             ),
             (".disabled()", ".disabled(true)"),
             (".disabled(on)", ".disabled(on)"),
-            (".focusable(false)", ".takesFocus(false)"),
+            (".focusable(false)", ".focusable(false).takesFocus(false)"),
             (".cursor(.hand)", ".cursor(.pointingHand)"),
             (
                 ".accessibility(words, role: .button, value: words, hint: words, selected: on)",

@@ -3,8 +3,8 @@ use std::rc::Rc;
 
 use super::{
     CHANGE_ADDED, CHANGE_CONTENT, Content, Drawing, Entry, Gradient, HAS_WORDS, INSERTED, IS_FOCUSED, IS_HOVERED,
-    IS_LANDING, IS_PRESSED, IS_REVEALED, IS_STOP, LIFT_SHADOW, Look, RUN_SPOILER, Raised, RowStops, TAKES_FOCUS,
-    TAKES_OWN, is_opaque, over,
+    IS_LANDING, IS_PASSED, IS_PRESSED, IS_REVEALED, IS_STOP, LIFT_SHADOW, Look, RUN_SPOILER, Raised, RowStops,
+    TAKES_FOCUS, TAKES_OWN, is_opaque, over,
 };
 use crate::items::{Items, NO_ITEM};
 use crate::look::Theme;
@@ -87,6 +87,10 @@ impl Drawing {
 
     pub(crate) fn takes_focus_itself(&self, item: u32) -> bool {
         self.slots.get(item as usize).is_some_and(|s| s.in_row & TAKES_OWN != 0)
+    }
+
+    pub(crate) fn tab_passes(&self, item: u32) -> bool {
+        self.slots.get(item as usize).is_some_and(|s| s.in_row & IS_PASSED != 0)
     }
 
     pub fn is_quiet(&self, item: u32) -> bool {
