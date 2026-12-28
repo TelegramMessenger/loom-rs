@@ -435,3 +435,29 @@ fn a_view_turned_on_from_outside_reads_that_it_is_on() {
     let slotted = "component Part { VStack { content }.disabled() }";
     assert_eq!(page(slotted, "VStack { Part { On() } Part { On() }.disabled(false) }"), ["off", "on"]);
 }
+
+#[test]
+fn an_async_function_keeps_the_value_that_it_was_called_with() {
+    let mut page = whole(
+        "
+        environment gap: number = 4
+        async func late() -> string { let first = env.gap; await sleep(1); return \"\\(first) \\(env.gap)\" }
+        component Part($told: string) {
+            func own() -> string = \"\\(env.gap)\"
+            Text(\"go\").onTap { let first = env.gap; let of = await late(); told = \"\\(of), \\(first) \\(env.gap) \\(own())\" }
+        }
+        component Main {
+            state told = \"\"
+            state wide = 7
+            VStack {
+                VStack { Part($told) }.environment(gap: wide)
+                Text(\"wider\").onTap { wide = 9 }
+                Text(told)
+            }
+        }",
+    );
+    page.click("go");
+    page.click("wider");
+    page.wait(1.5);
+    assert_eq!(page.texts(), ["go", "wider", "7 7, 7 9 9"]);
+}
