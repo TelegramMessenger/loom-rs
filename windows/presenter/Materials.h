@@ -46,6 +46,7 @@ namespace loom
         winrt::Windows::UI::Color luminosity{};
         winrt::Windows::UI::Color fallback{};
 
+        bool operator==(AcrylicLook const& other) const = default;
         static AcrylicLook Of(LoomPresenterMaterial const& material);
     };
 
@@ -72,6 +73,8 @@ namespace loom
     {
         winrt::Windows::UI::Color tint{};
         float saturation = 1;
+
+        bool operator==(BlurLook const& other) const = default;
     };
 
     class Blur final : public Material
@@ -90,7 +93,16 @@ namespace loom
 
     using MaterialLook = std::variant<AcrylicLook, BlurLook>;
 
+    struct OwnedMaterial
+    {
+        std::string name;
+        MaterialLook look;
+
+        bool operator==(OwnedMaterial const& other) const = default;
+    };
+
     std::optional<MaterialLook> LookOf(LoomPresenterMaterial const& material);
+    std::optional<std::vector<OwnedMaterial>> LooksOf(LoomPresenterMaterial const* materials, size_t count);
     std::shared_ptr<Material const> MaterialOf(std::shared_ptr<MaterialKit> const& kit, MaterialLook const& look);
 
     class EffectsPolicy

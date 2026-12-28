@@ -152,6 +152,15 @@ extern "C"
         });
     }
 
+    LoomStatus loom_presenter_window_theme(
+        LoomPresenterWindow* window, LoomEnvironment const* environment, LoomPresenterMaterial const* materials, size_t count)
+    {
+        return Guarded([&] {
+            auto owned = loom::LooksOf(materials, count);
+            return owned ? Of(window).window->Theme(*environment, std::move(*owned)) : LoomStatus(LOOM_BAD_CALL);
+        });
+    }
+
     LoomStatus loom_presenter_begin(LoomPresenterContext* context, LoomApp const* app, LoomPresenterAssets const* assets, LoomContext** engine)
     {
         return Guarded([&] {

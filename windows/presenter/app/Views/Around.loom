@@ -1,0 +1,9 @@
+title "Around"
+import faults
+
+VStack(spacing: 0, alignment: .leading) {
+    HStack {}.frame(width: 140, height: 20).background("mark")
+    HStack {}.frame(width: 140, height: 20).background("other")
+    Text("asked \(faults.value(1) ?? "none")")
+    Spacer()
+}

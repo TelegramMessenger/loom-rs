@@ -144,6 +144,54 @@ namespace loom
         m_dirty = false;
     }
 
+    LoomStatus WindowPart::Theme(LoomEnvironment const& environment, std::vector<OwnedMaterial> materials)
+    {
+        if (m_theme && m_theme->Is(environment) && m_materials == materials)
+        {
+            return LOOM_OK;
+        }
+        auto theme = std::make_unique<OwnedSurroundings>();
+        theme->Set(environment);
+        m_theme = std::move(theme);
+        m_materials = std::move(materials);
+        Retheme();
+        return LOOM_OK;
+    }
+
+    void WindowPart::Retheme()
+    {
+        if (IsOnlyFor(nullptr))
+        {
+            return;
+        }
+        if (m_context->Refuses())
+        {
+            m_context->Later(0, [window = weak_from_this()] {
+                if (auto kept = window.lock())
+                {
+                    kept->Retheme();
+                }
+            });
+            return;
+        }
+        Walk([](Presenter& page) { page.Retheme(); });
+    }
+
+    Surroundings WindowPart::Around() const
+    {
+        auto now = m_theme->now;
+        auto& environment = now.environment;
+        environment.reduced_motion = !m_context->Settings().AnimationsEnabled();
+        environment.text_scale = m_context->Words().TextScale();
+        environment.parts |= LOOM_ENVIRONMENT_REDUCED_MOTION | LOOM_ENVIRONMENT_TEXT_SCALE;
+        return now;
+    }
+
+    LoomStatus WindowPart::Surround()
+    {
+        return m_theme ? Surround(Around().environment) : LoomStatus(LOOM_OK);
+    }
+
     LoomStatus WindowPart::Surround(LoomEnvironment const& environment)
     {
         if (Has(environment))

@@ -53,6 +53,23 @@ namespace Loom.Generator.Tests
 
                 public enum LoomMaterialKind : uint { Acrylic }
 
+                public struct LoomThemeColor;
+
+                public struct LoomTextStyle;
+
+                internal readonly unsafe ref struct LoomWrittenTheme(bool dark, global::System.ReadOnlySpan<LoomThemeColor> colors, global::System.ReadOnlySpan<LoomTextStyle> fonts, bool rightToLeft)
+                {
+                    public LoomEnvironment Environment => default;
+
+                    public LoomPresenterMaterial* Materials => null;
+
+                    public nuint MaterialCount => 0;
+
+                    public void Dispose()
+                    {
+                    }
+                }
+
                 public sealed class LoomPresenter
                 {
                     internal LoomWindow Window => null!;
@@ -64,7 +81,7 @@ namespace Loom.Generator.Tests
             }
             """;
 
-        private static readonly string[] _drawn = ["LoomPresenter.cs", "LoomThemeColor.cs"];
+        private static readonly string[] _drawn = ["LoomPresenter.cs", "LoomThemeColor.cs", "LoomWrittenTheme.cs"];
 
         private static readonly CSharpParseOptions _parsing = new(LanguageVersion.CSharp14);
 

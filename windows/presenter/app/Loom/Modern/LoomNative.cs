@@ -125,6 +125,10 @@ namespace Loom
 
         [LibraryImport(Library)]
         [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+        public static partial LoomStatus loom_presenter_window_theme(nint window, LoomEnvironment* environment, LoomPresenterMaterial* materials, nuint count);
+
+        [LibraryImport(Library)]
+        [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
         public static partial LoomStatus loom_presenter_begin(nint context, LoomApp* app, LoomPresenterAssets* assets, nint* engine);
 
         [LibraryImport(Library)]

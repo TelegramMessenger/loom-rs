@@ -77,6 +77,10 @@ namespace Loom
             {
                 new Check(_window).Start(check => check.Shared());
             }
+            else if (check == "--around")
+            {
+                new Check(_window).Start(check => check.Around());
+            }
             else if (check == "--fitting")
             {
                 new Check(_window).Start(check => check.Fitting());

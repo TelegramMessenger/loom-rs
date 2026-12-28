@@ -33,4 +33,16 @@ namespace loom
     private:
         LoomString Own(LoomString text);
     };
+
+    struct WholeSurroundings
+    {
+        WholeSurroundings(LoomEnvironment const& near, LoomEnvironment const* around);
+
+        WholeSurroundings(WholeSurroundings const&) = delete;
+        WholeSurroundings& operator=(WholeSurroundings const&) = delete;
+
+        std::vector<LoomNamedColor> colors;
+        std::vector<LoomNamedFont> fonts;
+        LoomEnvironment environment;
+    };
 }

@@ -2,6 +2,7 @@
 
 #include "ContextPart.h"
 #include "Devices.h"
+#include "Materials.h"
 #include "Surroundings.h"
 #include "WindowRenderer.h"
 
@@ -25,11 +26,25 @@ namespace loom
         LoomStatus Root();
         LoomStatus Begin(winrt::UIComposition::Compositor const& compositor, double scale);
         void End();
+        LoomStatus Theme(LoomEnvironment const& environment, std::vector<OwnedMaterial> materials);
+        LoomStatus Surround();
         LoomStatus Surround(LoomEnvironment const& environment);
         bool Has(LoomEnvironment const& environment) const;
         bool IsOnlyFor(Presenter const* page) const;
         void Add(Presenter& page);
         void Remove(Presenter& page);
+
+        Surroundings const* Themed() const
+        {
+            return m_theme ? &m_theme->now : nullptr;
+        }
+
+        Surroundings Around() const;
+
+        std::vector<OwnedMaterial> const& Materials() const
+        {
+            return m_materials;
+        }
 
         LoomRoot Id() const
         {
@@ -87,6 +102,7 @@ namespace loom
         template <typename Body> void Walk(Body const& body);
         void Settle();
         void Renew();
+        void Retheme();
         void Stop();
         void Frame();
         void Fail(LoomStatus status);
@@ -94,6 +110,8 @@ namespace loom
         std::shared_ptr<ContextPart> m_context;
         LoomRoot m_root = 0;
         LoomRootSettings m_settings;
+        std::unique_ptr<OwnedSurroundings> m_theme;
+        std::vector<OwnedMaterial> m_materials;
         std::unique_ptr<OwnedSurroundings> m_surroundings;
         bool m_speaks;
         static constexpr int MostLaid = 8;

@@ -26,12 +26,6 @@
 
 namespace loom
 {
-    struct OwnedMaterial
-    {
-        std::string name;
-        MaterialLook look;
-    };
-
     class Presenter
     {
         friend class ContextPart;
@@ -113,6 +107,8 @@ namespace loom
         Surroundings SurroundingsNow() const;
         void Dress(Surroundings const& around);
         LoomStatus Surround();
+        void Retheme();
+        bool HasMaterials() const;
         void Enlarged();
         MaterialTable MaterialsNow();
         void DrawMaterials();

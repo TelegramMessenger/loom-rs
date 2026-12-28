@@ -39,6 +39,13 @@ namespace Loom
 
         internal nint Handle => _handle != 0 ? _handle : throw new ObjectDisposedException(nameof(LoomWindow));
 
+        public unsafe void Theme(bool dark, ReadOnlySpan<LoomThemeColor> colors, ReadOnlySpan<LoomTextStyle> fonts = default, bool rightToLeft = false)
+        {
+            using var theme = new LoomWrittenTheme(dark, colors, fonts, rightToLeft);
+            var environment = theme.Environment;
+            LoomNative.loom_presenter_window_theme(Handle, &environment, theme.Materials, theme.MaterialCount);
+        }
+
         public void Dispose()
         {
             Free();

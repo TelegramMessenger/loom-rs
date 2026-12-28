@@ -33,6 +33,18 @@ namespace loom
             return a.line_height == b.line_height && a.font.size == b.font.size && a.font.weight == b.font.weight && a.font.flags == b.font.flags &&
                 Same(a.name, b.name) && Same(a.font.family, b.font.family);
         }
+
+        template <typename Named> void Join(std::vector<Named>& names, Named const* around, size_t count)
+        {
+            auto own = names.size();
+            for (size_t i = 0; i < count; ++i)
+            {
+                if (std::none_of(names.begin(), names.begin() + own, [&](Named const& one) { return Same(one.name, around[i].name); }))
+                {
+                    names.push_back(around[i]);
+                }
+            }
+        }
     }
 
     LoomString OwnedSurroundings::Own(LoomString text)
@@ -82,5 +94,19 @@ namespace loom
                 [](auto const& one, auto const& two) { return Same(one, two); }) &&
             std::equal(fonts.begin(), fonts.end(), other.fonts, other.fonts + other.font_count,
                 [](auto const& one, auto const& two) { return Same(one, two); });
+    }
+
+    WholeSurroundings::WholeSurroundings(LoomEnvironment const& near, LoomEnvironment const* around) :
+        colors(near.colors, near.colors + near.color_count), fonts(near.fonts, near.fonts + near.font_count), environment(near)
+    {
+        if (around && around->colors != near.colors)
+        {
+            Join(colors, around->colors, around->color_count);
+            Join(fonts, around->fonts, around->font_count);
+        }
+        environment.colors = colors.data();
+        environment.color_count = colors.size();
+        environment.fonts = fonts.data();
+        environment.font_count = fonts.size();
     }
 }

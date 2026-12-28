@@ -354,6 +354,27 @@ namespace loom
         }
     }
 
+    std::optional<std::vector<OwnedMaterial>> LooksOf(LoomPresenterMaterial const* materials, size_t count)
+    {
+        if (count && !materials)
+        {
+            return std::nullopt;
+        }
+        std::vector<OwnedMaterial> owned;
+        owned.reserve(count);
+        for (size_t i = 0; i < count; ++i)
+        {
+            auto const& one = materials[i];
+            auto look = LookOf(one);
+            if (!one.name.size || !one.name.data || !look)
+            {
+                return std::nullopt;
+            }
+            owned.push_back({ std::string(one.name.data, one.name.size), *look });
+        }
+        return owned;
+    }
+
     std::shared_ptr<Material const> MaterialOf(std::shared_ptr<MaterialKit> const& kit, MaterialLook const& look)
     {
         if (auto const* blur = std::get_if<BlurLook>(&look))

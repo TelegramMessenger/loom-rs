@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstring>
+#include <optional>
 
 namespace loom
 {
@@ -200,9 +201,14 @@ namespace loom
         }
         m_owner = owner;
         Context().Opening();
-        if (Window().IsOnlyFor(nullptr) && !Context().Refuses())
+        if (!Context().Refuses())
         {
-            if (auto status = Window().Surround(SurroundingsNow().environment); status != LOOM_OK)
+            auto status = Window().Surround();
+            if (status == LOOM_OK && !Window().Themed() && Window().IsOnlyFor(nullptr))
+            {
+                status = Window().Surround(SurroundingsNow().environment);
+            }
+            if (status != LOOM_OK)
             {
                 m_owner = {};
                 Window().End();
@@ -327,27 +333,16 @@ namespace loom
 
     LoomStatus Presenter::Materials(LoomPresenterMaterial const* materials, size_t count)
     {
-        if (count && !materials)
-        {
-            return LOOM_BAD_CALL;
-        }
         if (!count && m_materials.empty())
         {
             return LOOM_OK;
         }
-        std::vector<OwnedMaterial> owned;
-        owned.reserve(count);
-        for (size_t i = 0; i < count; ++i)
+        auto owned = LooksOf(materials, count);
+        if (!owned)
         {
-            auto const& one = materials[i];
-            auto look = LookOf(one);
-            if (!one.name.size || !one.name.data || !look)
-            {
-                return LOOM_BAD_CALL;
-            }
-            owned.push_back({ std::string(one.name.data, one.name.size), *look });
+            return LOOM_BAD_CALL;
         }
-        m_materials = std::move(owned);
+        m_materials = std::move(*owned);
         if (m_loaded)
         {
             WatchEffects();
@@ -356,10 +351,15 @@ namespace loom
         return LOOM_OK;
     }
 
+    bool Presenter::HasMaterials() const
+    {
+        return !m_materials.empty() || !Window().Materials().empty();
+    }
+
     MaterialTable Presenter::MaterialsNow()
     {
         MaterialTable table;
-        if (m_materials.empty())
+        if (!HasMaterials())
         {
             return table;
         }
@@ -369,9 +369,12 @@ namespace loom
             return table;
         }
         auto const& kit = Window().Device().Materials();
-        for (auto const& one : m_materials)
+        for (auto const* materials : { &Window().Materials(), &std::as_const(m_materials) })
         {
-            table.insert_or_assign(one.name, MaterialOf(kit, one.look));
+            for (auto const& one : *materials)
+            {
+                table.insert_or_assign(one.name, MaterialOf(kit, one.look));
+            }
         }
         return table;
     }
@@ -387,7 +390,7 @@ namespace loom
 
     void Presenter::WatchEffects()
     {
-        if (m_materials.empty())
+        if (!HasMaterials())
         {
             m_policy.Stop();
             return;
@@ -402,7 +405,7 @@ namespace loom
 
     void Presenter::EffectsChanged()
     {
-        if (!m_materials.empty() && m_policy.On() != m_effects)
+        if (HasMaterials() && m_policy.On() != m_effects)
         {
             DrawMaterials();
         }
@@ -411,13 +414,14 @@ namespace loom
     Surroundings Presenter::SurroundingsNow() const
     {
         auto host = Host();
-        auto now = m_surroundings.now;
+        bool follows = !m_themed && Window().Themed();
+        auto now = follows ? Window().Around() : m_surroundings.now;
         auto& environment = now.environment;
         if (!now.Has(LOOM_ENVIRONMENT_DARK))
         {
             environment.dark = host.ActualTheme() == ElementTheme::Dark;
         }
-        if (!m_themed)
+        if (!m_themed && !follows)
         {
             environment.colors = environment.dark ? PlainDark : PlainLight;
             environment.color_count = 1;
@@ -433,7 +437,12 @@ namespace loom
 
     void Presenter::Dress(Surroundings const& around)
     {
-        auto const& environment = around.environment;
+        std::optional<WholeSurroundings> whole;
+        if (auto const* window = Window().Themed(); window && m_themed)
+        {
+            whole.emplace(around.environment, &window->environment);
+        }
+        auto const& environment = whole ? whole->environment : around.environment;
         auto const& settings = Context().Settings();
         bool animates = settings.AnimationsEnabled();
         m_dark = environment.dark;
@@ -470,16 +479,16 @@ namespace loom
             Do([](Presenter& page) { page.Surround(); });
             return LOOM_OK;
         }
+        auto status = Context().Refuses() ? LoomStatus(LOOM_OK) : Window().Surround();
         auto around = SurroundingsNow();
         Dress(around);
-        LoomStatus status = LOOM_OK;
         auto const& now = around.environment;
         if (m_rethemed || now.dark != m_given.dark || now.right_to_left != m_given.right_to_left || now.reduced_motion != m_given.reduced_motion ||
             now.text_scale != m_given.text_scale)
         {
             m_rethemed = false;
             m_given = now;
-            if (!m_differs && Window().IsOnlyFor(this) && !Context().Refuses())
+            if (!m_differs && !Window().Themed() && Window().IsOnlyFor(this) && !Context().Refuses())
             {
                 status = Window().Surround(now);
             }
@@ -492,6 +501,17 @@ namespace loom
         }
         Wake();
         return status;
+    }
+
+    void Presenter::Retheme()
+    {
+        m_rethemed |= !m_themed || !m_differs;
+        if (m_loaded)
+        {
+            WatchEffects();
+        }
+        DrawMaterials();
+        Surround();
     }
 
     void Presenter::Enlarged()
@@ -1539,8 +1559,10 @@ namespace loom
             right = std::max(right, corner.x);
             bottom = std::max(bottom, corner.y);
         }
-        auto environment = m_surroundings.now.environment;
-        std::vector<LoomNamedColor> colors(environment.colors, environment.colors + environment.color_count);
+        auto const* window = Window().Themed();
+        WholeSurroundings whole(m_themed || !window ? m_surroundings.now.environment : window->environment, window ? &window->environment : nullptr);
+        auto& environment = whole.environment;
+        auto& colors = whole.colors;
         auto named = [&](std::string_view name) {
             return std::any_of(colors.begin(), colors.end(), [&](auto const& color) { return std::string_view(color.name.data, color.name.size) == name; });
         };
