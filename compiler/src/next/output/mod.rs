@@ -113,6 +113,8 @@ struct Writer<'a> {
     handlers: Vec<Handler>,
     nodes: Vec<Node>,
     functions: Vec<Rc<str>>,
+    needed: Vec<i32>,
+    first: Vec<loom_page::FirstValue>,
     extra: Extra,
 }
 

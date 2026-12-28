@@ -40,6 +40,7 @@ mod flights;
 mod focus;
 mod gates;
 mod input;
+mod instance;
 mod lists;
 mod radios;
 mod reload;
@@ -206,6 +207,7 @@ pub struct View {
     moving: Option<Key>,
     drag: Option<Box<Drag>>,
     start: Option<Box<Beginning>>,
+    inside: Option<Box<instance::Inside>>,
 }
 
 enum Found {
@@ -354,6 +356,7 @@ impl View {
             moving: None,
             drag: None,
             start: Beginning::of(&document),
+            inside: None,
             logic,
             document,
         };

@@ -44,8 +44,9 @@ pub mod vm;
 
 pub use color::ColorRef;
 pub use document::{
-    Action, ActionOp, AwaitBranch, AwaitSite, Change, Document, Extra, FaultCode, FaultPlace, FirstValue, Handler,
-    Node, NodeKind, Overlap, Prop, PropKey, PropValue, Source, StateSlot, TimerTarget,
+    Action, ActionOp, AwaitBranch, AwaitSite, Change, Component, ComponentValue, Document, Extra, FaultCode,
+    FaultPlace, FirstOf, FirstValue, Handler, Node, NodeKind, Overlap, Prop, PropKey, PropValue, Source, StateSlot,
+    TimerTarget,
 };
 pub use expr::{CALL_DEPTH_LIMIT, Expr, Instr};
 pub use number::{double_text, parse_double, parse_int};

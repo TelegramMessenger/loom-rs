@@ -5,7 +5,9 @@ use std::rc::Rc;
 
 use crate::faults::{Failure, Mistake};
 use crate::host::{Host, NoHost};
-use crate::vm::{self, CALL_DEPTH_LIMIT, STACK_LIMIT, STEP_LIMIT, STRING_LIMIT, TAIL_DEPTH_LIMIT, TAIL_DEPTH_UNIT};
+use crate::vm::{
+    self, CALL_DEPTH_LIMIT, STACK_LIMIT, STEP_LIMIT, STRING_LIMIT, Slots, TAIL_DEPTH_LIMIT, TAIL_DEPTH_UNIT,
+};
 use crate::{BinaryOp, Builtin, EachOp, Expr, Instr, Record, Shape, UnaryOp, Value, builtins, limits};
 
 const DETACHED: u32 = u32::MAX;
@@ -149,6 +151,7 @@ enum Constant {
     String(Box<str>),
     List(Vec<Constant>),
     Record(Vec<(Box<str>, Constant)>),
+    PageSlot,
 }
 
 impl Constant {
@@ -166,7 +169,7 @@ impl Constant {
 
     fn value(&self) -> Value {
         match self {
-            Constant::Null => Value::Null,
+            Constant::Null | Constant::PageSlot => Value::Null,
             Constant::Bool(b) => Value::Bool(*b),
             Constant::Int(i) => Value::Int(*i),
             Constant::Double(d) => Value::Double(*d),
@@ -209,6 +212,7 @@ pub struct Program {
     places: Vec<u32>,
     records: Vec<RecordSite>,
     calls: Vec<CallSite>,
+    page: Vec<(i32, u16)>,
 }
 
 struct Builder<'a> {
@@ -240,6 +244,7 @@ impl Program {
             places: Vec::new(),
             records: Vec::new(),
             calls: Vec::new(),
+            page: Vec::new(),
         };
         let mut builder = Builder { exprs, keys: HashMap::new(), queue: Vec::new() };
         let entries: Vec<u32> = (0..exprs.len()).map(|i| builder.request(&mut program, i, Mode::Entry)).collect();
@@ -326,7 +331,8 @@ fn states(code: &[Instr], start: usize, initial: State, entry: bool) -> Option<V
             | Instr::Local(_)
             | Instr::LocalField(..)
             | Instr::LocalIndex(..)
-            | Instr::Lifted(..) => next.depth = (d + 1) as u16,
+            | Instr::Lifted(..)
+            | Instr::PageSlot(_) => next.depth = (d + 1) as u16,
             Instr::Field(_) | Instr::Unary(_) => next.depth = take(1),
             Instr::Index | Instr::Binary(_) => next.depth = take(2),
             Instr::Jump(_) => {}
@@ -413,6 +419,16 @@ impl Lowering<'_, '_> {
         Some(Src::Const(index))
     }
 
+    fn page_slot(&mut self, slot: i32) -> Option<Src> {
+        if let Some(known) = self.program.page.iter().find(|known| known.0 == slot) {
+            return Some(Src::Const(known.1));
+        }
+        let index = u16::try_from(self.program.constants.len()).ok()?;
+        self.program.constants.push(Constant::PageSlot);
+        self.program.page.push((slot, index));
+        Some(Src::Const(index))
+    }
+
     fn slot(s: i32) -> Option<Src> {
         if s < 0 {
             return Some(NULL);
@@ -467,7 +483,7 @@ impl Lowering<'_, '_> {
             }
             Src::Reg(r) | Src::Field(r, _) if r <= top => Some((1, r)),
             Src::Const(c) => match self.program.constants[c as usize] {
-                Constant::Bool(_) | Constant::Double(_) => Some((1, 0)),
+                Constant::Bool(_) | Constant::Double(_) | Constant::PageSlot => Some((1, 0)),
                 Constant::Int(i) if i.unsigned_abs() <= 1 << 53 => Some((1, 0)),
                 _ => None,
             },
@@ -612,6 +628,7 @@ impl Lowering<'_, '_> {
                 Term::Load(Src::Const(c)) => match self.program.constants[c as usize] {
                     Constant::Double(x) => (Fast::Number(d, x), false, false, true),
                     Constant::Int(i) => (Fast::Number(d, i as f64), false, true, true),
+                    Constant::PageSlot => (Fast::Load(d, Src::Const(c)), false, false, true),
                     _ => return None,
                 },
                 Term::Load(Src::Field(r, site)) => (Fast::Field(d, r, site), false, false, r < self.fixed),
@@ -746,6 +763,10 @@ impl Lowering<'_, '_> {
                 self.sym.push(c);
             }
             Instr::Slot(s) => self.sym.push(Self::slot(*s)?),
+            Instr::PageSlot(s) => {
+                let src = self.page_slot(*s)?;
+                self.sym.push(src);
+            }
             Instr::Local(l) => {
                 let src = self.local(*l)?;
                 self.sym.push(src);
@@ -1870,6 +1891,13 @@ impl Machine {
         }
     }
 
+    #[inline]
+    pub(crate) fn see_page(&mut self, program: &Program, slots: &[Value]) {
+        for &(slot, at) in &program.page {
+            self.constants[usize::from(at)] = slots.get(slot as usize).cloned().unwrap_or_default();
+        }
+    }
+
     pub fn set_host(&mut self, host: Box<dyn Host>) {
         self.host = host;
     }
@@ -1925,13 +1953,14 @@ impl Machine {
                 }
                 value
             }
-            _ => self.eval_unprepared(exprs, index, slots, locals, work),
+            _ => self.eval_unprepared(program, exprs, index, slots, locals, work),
         }
     }
 
     #[inline(never)]
     fn eval_unprepared(
         &mut self,
+        program: &Program,
         exprs: &[Expr],
         index: usize,
         slots: &[Value],
@@ -1939,7 +1968,8 @@ impl Machine {
         work: &mut i64,
     ) -> Value {
         let before = *work;
-        let Machine { stack, allowance, host, .. } = self;
+        let Machine { stack, allowance, host, constants, .. } = self;
+        let slots = Slots { own: slots, constants, page: &program.page };
         let value = vm::eval_stopping(&exprs[index], slots, locals, exprs, work, stack, *allowance, &mut **host);
         self.has_stopped |= value.is_none();
         let value = value.unwrap_or_default();

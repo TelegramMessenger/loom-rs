@@ -365,12 +365,12 @@ impl View {
 
     pub(super) fn perform_runs(&mut self, runs: &mut Vec<Run>) {
         for run in runs.drain(..) {
-            let scope = match run.scope {
-                Some(scope) => scope,
-                None if self.items.has(run.item) && !self.is_gone(run.item) => self.items.scope(run.item).to_vec(),
-                None => continue,
-            };
-            self.perform(run.action, run.item, &scope, &run.args);
+            if let Some(held) = run.held {
+                self.perform_last(held, &run.args);
+            } else if self.items.has(run.item) && !self.is_gone(run.item) {
+                let scope = self.items.scope(run.item).to_vec();
+                self.perform(run.action, run.item, &scope, &run.args);
+            }
         }
     }
 

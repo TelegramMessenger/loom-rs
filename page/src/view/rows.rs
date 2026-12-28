@@ -133,7 +133,7 @@ impl View {
         }
         let key = self.awaits.start(self.items.numbers(), self.here(action, at));
         self.moving = Some(key);
-        self.run_at(start, Some(key));
+        self.run_at(start, Some(key), None);
     }
 
     fn find(&self, id: &str) -> Option<u32> {

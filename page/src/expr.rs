@@ -27,6 +27,7 @@ pub enum Instr {
     LocalField(i32, Rc<str>),
     LocalIndex(i32, i32),
     Lifted(i32, i32),
+    PageSlot(i32),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -63,6 +64,7 @@ pub struct Expr {
     deps: Deps,
     uses_locals: bool,
     calls: bool,
+    reads_page: bool,
 }
 
 fn insert(set: &mut Vec<usize>, slot: usize) {
@@ -81,16 +83,22 @@ impl Expr {
     pub fn new(code: Vec<Instr>) -> Expr {
         let mut uses_locals = false;
         let mut calls = false;
+        let mut reads_page = false;
         for i in &code {
             match i {
                 Instr::Local(_) | Instr::LocalField(..) | Instr::LocalIndex(..) | Instr::Lifted(..) => {
                     uses_locals = true
                 }
                 Instr::Apply(..) | Instr::Each(..) => calls = true,
+                Instr::PageSlot(_) => reads_page = true,
                 _ => {}
             }
         }
-        Expr { deps: Deps::of(&code), code, uses_locals, calls }
+        Expr { deps: Deps::of(&code), code, uses_locals, calls, reads_page }
+    }
+
+    pub(crate) fn is_flat(&self) -> bool {
+        !self.uses_locals && !self.calls && !self.reads_page
     }
 
     pub fn deps(&self) -> &[usize] {
@@ -102,6 +110,10 @@ impl Expr {
 
     pub fn uses_locals(&self) -> bool {
         self.uses_locals
+    }
+
+    pub fn reads_page(&self) -> bool {
+        self.reads_page
     }
 
     pub fn reads_lifted(&self) -> bool {
@@ -160,6 +172,7 @@ impl Expr {
             for (n, &i) in callers.iter().enumerate() {
                 let mut deps = exprs[i].deps().to_vec();
                 let mut l = lowest(exprs, &low, i);
+                let reads_page = exprs[i].reads_page || edges[n].iter().any(|&(f, _)| exprs[f].reads_page);
                 for &(f, base) in &edges[n] {
                     union(&mut deps, exprs[f].deps());
                     let callee = lowest(exprs, &low, f);
@@ -169,8 +182,9 @@ impl Expr {
                         l = l.min(callee);
                     }
                 }
-                if deps != exprs[i].deps() || l != lowest(exprs, &low, i) {
+                if deps != exprs[i].deps() || l != lowest(exprs, &low, i) || reads_page != exprs[i].reads_page {
                     exprs[i].deps = deps.into();
+                    exprs[i].reads_page = reads_page;
                     low[i] = Some(l);
                     changed = true;
                 }

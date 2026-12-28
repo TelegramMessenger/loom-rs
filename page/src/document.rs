@@ -53,7 +53,7 @@ node_kinds! {
     SearchField = "searchField", TokenField = "tokenField", FireTimer = "fireTimer", TimePicker = "timePicker",
     Waveform = "waveform", ColorPicker = "colorPicker", CodeField = "codeField", Chart = "chart",
     ChartPreview = "chartPreview", ChartLegend = "chartLegend", StoryRing = "storyRing",
-    CheckBox = "checkBox", RadioButton = "radioButton", ComboBox = "comboBox",
+    CheckBox = "checkBox", RadioButton = "radioButton", ComboBox = "comboBox", Component = "component",
 }
 
 prop_keys! {
@@ -479,6 +479,14 @@ impl Node {
         Node { kind, props, children, locals: 0 }
     }
 
+    pub fn component(&self) -> Option<usize> {
+        let Some(PropValue::Constant(value)) = self.prop(PropKey::Value).filter(|_| self.kind == NodeKind::Component)
+        else {
+            return None;
+        };
+        value.as_int().and_then(|n| usize::try_from(n).ok())
+    }
+
     pub fn prop(&self, key: PropKey) -> Option<&PropValue> {
         self.props.iter().find(|p| p.key == key).map(|p| &p.value)
     }
@@ -505,13 +513,47 @@ pub struct Change {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Extra {
-    pub needed: Vec<i32>,
-    pub first: Vec<FirstValue>,
+    pub needed: Box<[i32]>,
+    pub first: Box<[FirstValue]>,
     pub changes: Vec<Change>,
     pub own_names: bool,
     pub time: Option<i32>,
     pub sleeps_give_nothing: bool,
     pub places: Rc<[FaultPlace]>,
+    pub components: Box<[Component]>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Component {
+    pub name: Rc<str>,
+    pub given: Vec<Rc<str>>,
+    pub values: Vec<ComponentValue>,
+    pub root: i32,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ComponentValue {
+    pub name: Rc<str>,
+    pub first: FirstOf,
+    pub follows: bool,
+}
+
+impl ComponentValue {
+    pub fn is_worked_out_once(&self) -> bool {
+        !self.follows && matches!(self.first, FirstOf::Expr(_))
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum FirstOf {
+    Constant(Value),
+    Expr(i32),
+}
+
+impl Component {
+    pub fn count(&self) -> usize {
+        self.given.len() + self.values.len()
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -533,6 +575,10 @@ pub struct FaultPlace {
 pub(crate) const ENGINE_NAMES: [&str; 6] = [".change", ".link", ".loadMore", ".fieldKey", ".key", ".keyUp"];
 
 impl Document {
+    pub fn components(&self) -> &[Component] {
+        self.extra.as_ref().map_or(&[], |extra| &extra.components)
+    }
+
     pub(crate) fn engine_name(&self, dotted: &'static str) -> &'static str {
         debug_assert!(ENGINE_NAMES.contains(&dotted));
         if self.extra.as_ref().is_some_and(|e| e.own_names) { dotted } else { &dotted[1..] }

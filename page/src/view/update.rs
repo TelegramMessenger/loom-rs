@@ -34,7 +34,7 @@ impl View {
     }
 
     pub(super) fn restates(&self) -> bool {
-        self.relabel || !self.changed.is_empty() || !self.edits.is_empty()
+        self.relabel || !self.changed.is_empty() || !self.edits.is_empty() || self.items.owes_instances()
     }
 
     pub(super) fn owes_update(&self) -> bool {
@@ -310,7 +310,8 @@ impl View {
         }
         self.changed.clear();
         let edits = if again { Vec::new() } else { mem::take(&mut self.edits) };
-        self.unspoken |= mask != 0;
+        let restates = mask != 0 || self.items.owes_instances();
+        self.unspoken |= restates;
         if !again {
             let has_scrolled = self.drawing.as_ref().is_some_and(|d| d.2.has_scrolled());
             if pass == Pass::First {
@@ -320,7 +321,7 @@ impl View {
             } else {
                 self.items.go_on(has_scrolled);
             }
-            self.restated |= mask != 0 || !edits.is_empty();
+            self.restated |= restates || !edits.is_empty();
         } else if let Some(d) = self.drag.as_deref_mut() {
             d.state_changed(mask);
         }

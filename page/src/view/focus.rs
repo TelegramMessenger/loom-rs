@@ -12,7 +12,7 @@ use crate::items::{Items, NO_ITEM};
 use crate::keys::{Key, Taken};
 use crate::layout::Layout;
 use crate::pointer::{
-    ALT, CANCEL, COMMAND, CONTROL, FOCUSES, LEFT, MOVE, Pointer, Run, SHIFT, TOUCH, UP, action_of, only_shows,
+    ALT, CANCEL, COMMAND, CONTROL, FOCUSES, Heard, LEFT, MOVE, Pointer, Run, SHIFT, TOUCH, UP, action_of, only_shows,
 };
 use crate::value::Value;
 
@@ -62,7 +62,7 @@ pub(super) struct Focus {
     pub(super) finger: Finger,
     by_press: bool,
     in_app: bool,
-    heard: Option<(u32, u32, Vec<Value>)>,
+    heard: Option<Heard>,
     pub(super) wanted: Option<Wanted>,
     moved: bool,
     radio_group: Option<(u32, u64)>,
@@ -346,15 +346,15 @@ impl View {
             return;
         }
         let args = |on: bool| [Value::Bool(on), Value::Bool(on), Value::Bool(true)];
-        if let Some((action, item, scope)) = self.focus.heard.take() {
-            self.perform(action, item, &scope, &args(false));
+        if let Some(held) = self.focus.heard.take() {
+            self.perform_last(held, &args(false));
         }
         if let Some(to) = to
             && let Some(action) = self.prop_action(to.item, PropKey::OnFocus)
         {
             let scope = self.items.scope(to.item).to_vec();
             self.perform(action, to.item, &scope, &args(true));
-            self.focus.heard = Some((action, to.item, scope));
+            self.focus.heard = Some(Heard::of(&self.items, action, to.item));
         }
     }
 
@@ -748,7 +748,7 @@ impl View {
                 if let Some(action) = self.handles(spot.item, PropKey::OnTap) {
                     self.run_at_middle(action, spot.item, PropKey::TapPoint, spot);
                 } else if let Some(action) = self.handles(spot.item, PropKey::OnLongPress) {
-                    self.run_one(Run { action, item: spot.item, args: Vec::new(), scope: None });
+                    self.run_one(Run { action, item: spot.item, args: Vec::new(), held: None });
                 }
             }
         }
@@ -785,13 +785,13 @@ impl View {
             args.extend([own_x, own_y, x, y].map(Value::Double));
             args.push(Value::list(Vec::new()));
         }
-        self.run_one(Run { action, item, args, scope: None });
+        self.run_one(Run { action, item, args, held: None });
     }
 
     fn open_link(&mut self, spot: Spot, url: Rc<str>) {
         match self.around(spot.item, |view, item| Some((view.handles(item, PropKey::OnLink)?, item))) {
             Some((action, item)) => {
-                self.run_one(Run { action, item, args: vec![Value::String(url)], scope: None });
+                self.run_one(Run { action, item, args: vec![Value::String(url)], held: None });
             }
             None => self.follow_link(url),
         }

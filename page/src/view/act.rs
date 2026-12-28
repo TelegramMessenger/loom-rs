@@ -57,17 +57,17 @@ impl View {
             if self.set(slot, on.clone())
                 && let Some(action) = self.prop_action(spot.item, PropKey::OnChange)
             {
-                self.run_one(Run { action, item: spot.item, args: vec![on], scope: None });
+                self.run_one(Run { action, item: spot.item, args: vec![on], held: None });
             }
         }
-        self.run_one(Run { action, item: spot.item, args: Vec::new(), scope: None });
+        self.run_one(Run { action, item: spot.item, args: Vec::new(), held: None });
     }
 
     fn run_named(&mut self, spot: Spot, index: usize) {
         let facts = Facts::of(&self.document, &self.items, spot.item);
         if let Some((at, _)) = facts.actions().nth(index) {
             if let Some(action) = self.prop_action(spot.item, PropKey::OnAccessibilityAction) {
-                self.run_one(Run { action, item: spot.item, args: vec![Value::Int(at as i64)], scope: None });
+                self.run_one(Run { action, item: spot.item, args: vec![Value::Int(at as i64)], held: None });
             }
             return;
         }

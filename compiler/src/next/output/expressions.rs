@@ -146,7 +146,7 @@ impl<'a> Writer<'a> {
     fn is_closed(&mut self, code: &[Instr], lowest: i32, depth: usize) -> bool {
         let Some(depth) = depth.checked_sub(1) else { return false };
         code.iter().all(|instr| match *self.faults.beneath(instr) {
-            Instr::Slot(_) | Instr::Host(..) | Instr::Lifted(..) => false,
+            Instr::Slot(_) | Instr::PageSlot(_) | Instr::Host(..) | Instr::Lifted(..) => false,
             Instr::Local(local) | Instr::LocalField(local, _) | Instr::LocalIndex(local, _) => local >= lowest,
             Instr::Call(builtin, _) => !builtin.needs_environment(),
             Instr::Apply(index, _) => self.is_closed_body(index, 0, depth),

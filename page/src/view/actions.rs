@@ -12,9 +12,10 @@ use crate::awaits::{
 use crate::curve::Curve;
 use crate::faults::{Failure, Stops};
 use crate::handlers::{Group, Ins, NONE, Target};
-use crate::items::NO_ITEM;
+use crate::items::{NO_ITEM, Name};
 use crate::limits::{ACTION_LOCALS, ACTION_STEPS, COLLECTION_ITEMS, HANDLER_DEPTH};
 use crate::numbers::Numbers;
+use crate::pointer::Heard;
 use crate::time::{Clock, Due, MAX_KEY_BYTES, Scheduled, handle_text};
 use crate::{Overlap, PropKey, PropValue, TimerKind, Value, vm};
 
@@ -38,11 +39,12 @@ impl View {
         self.locals.clear();
         self.locals.extend(args.iter().take(count).cloned());
         self.locals.resize(count, Value::Null);
-        self.run(entry.action, NO_ITEM);
+        self.run(entry.action, NO_ITEM, None);
         true
     }
 
-    fn run(&mut self, action: u32, item: u32) {
+    #[inline]
+    fn run(&mut self, action: u32, item: u32, inside: Option<Name>) {
         let Some(&start) = self.logic.handlers.actions.get(action as usize) else { return };
         let key = match self.logic.handlers.overlap[action as usize] {
             Overlap::Together => None,
@@ -55,7 +57,7 @@ impl View {
             }
             Overlap::Latest => Some(self.start_latest(action, item)),
         };
-        self.run_at(start, key);
+        self.run_at(start, key, inside);
     }
 
     #[inline(never)]
@@ -88,10 +90,25 @@ impl View {
     }
 
     pub fn perform(&mut self, action: u32, item: u32, scope: &[Value], args: &[Value]) {
+        let inside = self.items.instance_around(item);
+        self.perform_in(action, item, scope, args, inside);
+    }
+
+    pub(super) fn perform_last(&mut self, run: Heard, args: &[Value]) {
+        self.perform_in(run.action, run.item, &run.scope, args, run.inside);
+        if let Some(name) = run.inside {
+            self.items.release_instance(name);
+        }
+    }
+
+    fn perform_in(&mut self, action: u32, item: u32, scope: &[Value], args: &[Value], inside: Option<Name>) {
+        if inside.is_none() && self.logic.plans.is_in_a_component(action) {
+            return;
+        }
         self.locals.clear();
         self.locals.extend_from_slice(scope);
         self.locals.extend_from_slice(args);
-        self.run(action, item);
+        self.run(action, item, inside);
     }
 
     pub fn waits_for(&self, call: u64) -> bool {
@@ -144,7 +161,7 @@ impl View {
         };
         set_local(&mut w.locals, local, value);
         self.locals = w.locals;
-        self.run_at(start, w.key);
+        self.run_at(start, w.key, None);
     }
 
     pub fn has_events(&self) -> bool {
@@ -174,7 +191,16 @@ impl View {
         false
     }
 
-    pub(super) fn run_at(&mut self, start: u32, mut key: Option<Key>) {
+    #[inline]
+    pub(super) fn run_at(&mut self, start: u32, key: Option<Key>, inside: Option<Name>) {
+        match inside {
+            None => self.run_code::<false>(start, key, None),
+            Some(_) => self.run_code::<true>(start, key, inside),
+        }
+    }
+
+    fn run_code<const IS_INSIDE: bool>(&mut self, start: u32, mut key: Option<Key>, inside: Option<Name>) {
+        let mut own = inside.filter(|_| IS_INSIDE).map(|name| self.enter(name));
         let View {
             logic,
             document,
@@ -205,7 +231,10 @@ impl View {
         let handlers = &logic.handlers;
         let numbers = items.numbers();
         let (program, exprs) = (&logic.program, &document.exprs[..]);
-        let mut state = State { slots, dirty, changed, fresh, watch };
+        let (mut state, mut outside) = match &mut own {
+            Some(own) if IS_INSIDE => (own.state(), Some((watch, slots))),
+            _ => (State { slots, dirty, changed, fresh, watch }, None),
+        };
         let (mut pc, mut base, mut mark, mut depth) = (start, 0usize, 0usize, 0usize);
         let mut steps = 0i64;
         let mut looped = NONE;
@@ -216,6 +245,15 @@ impl View {
                 steps += 1;
                 if steps > ACTION_STEPS {
                     break;
+                }
+            };
+        }
+        macro_rules! report {
+            () => {
+                match &mut outside {
+                    Some((Some(watch), slots)) if IS_INSIDE => watch.report(document, slots, events),
+                    Some((None, _)) if IS_INSIDE => {}
+                    _ => state.report(document, events),
                 }
             };
         }
@@ -357,8 +395,8 @@ impl View {
                     for &a in &handlers.args[args as usize..(args + count) as usize] {
                         values.push(eval!(a));
                     }
-                    if handler == NONE {
-                        state.report(document, events);
+                    if handler == NONE || IS_INSIDE {
+                        report!();
                         events.push_back(Event::Named { name: names[name as usize].clone(), args: values });
                     } else if depth < HANDLER_DEPTH {
                         let entry = handlers.entries[handler as usize];
@@ -423,7 +461,7 @@ impl View {
                             scroll_request(function == logic.scroll[0], &values)
                         });
                     } else {
-                        state.report(document, events);
+                        report!();
                         events.push_back(Event::Call { function, args: values });
                     }
                 }
@@ -553,7 +591,7 @@ impl View {
                             function: branches.first().map_or(NONE, |b| b.function),
                         },
                     );
-                    state.report(document, events);
+                    report!();
                     for (branch, (b, args)) in branches.iter().zip(arguments).enumerate() {
                         let sleep = b.function == handlers.sleep;
                         let call = awaits.call(numbers, id, branch, b.function, sleep);
@@ -595,6 +633,9 @@ impl View {
         locals.clear();
         frames.clear();
         marks.clear();
+        if let Some(own) = own {
+            self.leave(own);
+        }
     }
 }
 

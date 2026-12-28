@@ -54,6 +54,24 @@ impl Locals<'_> {
     }
 }
 
+#[derive(Clone, Copy)]
+pub(crate) struct Slots<'a> {
+    pub own: &'a [Value],
+    pub constants: &'a [Value],
+    pub page: &'a [(i32, u16)],
+}
+
+impl<'a> Slots<'a> {
+    fn own(own: &'a [Value]) -> Slots<'a> {
+        Slots { own, constants: &[], page: &[] }
+    }
+
+    fn page(&self, slot: i32) -> Value {
+        let at = self.page.iter().find(|known| known.0 == slot).map(|known| usize::from(known.1));
+        at.and_then(|at| self.constants.get(at)).cloned().unwrap_or_default()
+    }
+}
+
 enum Operand {
     Constant(Value),
     Slot(usize),
@@ -146,13 +164,13 @@ pub fn eval_allowing(
     allowance: i64,
     host: &mut dyn Host,
 ) -> Value {
-    eval_stopping(expr, slots, locals, program, work, stack, allowance, host).unwrap_or_default()
+    eval_stopping(expr, Slots::own(slots), locals, program, work, stack, allowance, host).unwrap_or_default()
 }
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn eval_stopping(
     expr: &Expr,
-    slots: &[Value],
+    slots: Slots,
     locals: &[Value],
     program: &[Expr],
     work: &mut i64,
@@ -207,11 +225,11 @@ fn read_field(base: &Value, name: &str, steps: &mut i64) -> Value {
     }
 }
 
-fn operand_value(o: &Operand, slots: &[Value], locals: Locals, stack: &[Value], steps: &mut i64) -> Value {
+fn operand_value(o: &Operand, slots: Slots, locals: Locals, stack: &[Value], steps: &mut i64) -> Value {
     match o {
         Operand::Constant(v) => v.clone(),
-        Operand::Slot(s) => slots.get(*s).cloned().unwrap_or_default(),
-        Operand::SlotField(s, f) => match slots.get(*s) {
+        Operand::Slot(s) => slots.own.get(*s).cloned().unwrap_or_default(),
+        Operand::SlotField(s, f) => match slots.own.get(*s) {
             Some(base) => read_field(base, f, steps),
             None => Value::Null,
         },
@@ -259,7 +277,7 @@ impl<'a> Activation<'a> {
 
 fn start<'a>(
     expr: &'a Expr,
-    slots: &[Value],
+    slots: Slots,
     locals: Locals<'a>,
     depth: usize,
     steps: &mut i64,
@@ -283,7 +301,7 @@ fn start<'a>(
 
 fn execute<'a>(
     expr: &'a Expr,
-    slots: &[Value],
+    slots: Slots,
     locals: Locals<'a>,
     program: &'a [Expr],
     steps: &mut i64,
@@ -382,7 +400,7 @@ fn append_nulls(stack: &mut Vec<Value>, count: isize) {
 
 fn advance<'a>(
     act: &mut Activation<'a>,
-    slots: &[Value],
+    slots: Slots,
     program: &'a [Expr],
     steps: &mut i64,
     stack: &mut Vec<Value>,
@@ -400,7 +418,8 @@ fn advance<'a>(
         }
         match &code[pc as usize] {
             Instr::Push(v) => stack.push(v.clone()),
-            Instr::Slot(s) => stack.push(slots.get(*s as usize).cloned().unwrap_or_default()),
+            Instr::Slot(s) => stack.push(slots.own.get(*s as usize).cloned().unwrap_or_default()),
+            Instr::PageSlot(s) => stack.push(slots.page(*s)),
             Instr::Local(l) => {
                 let v = locals.at(*l as usize, stack).unwrap_or_default();
                 stack.push(v);

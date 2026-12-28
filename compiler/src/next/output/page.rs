@@ -82,6 +82,8 @@ impl<'a> Writer<'a> {
             handlers: Vec::new(),
             nodes: Vec::new(),
             functions: Vec::new(),
+            needed: Vec::new(),
+            first: Vec::new(),
             extra: Extra { own_names: true, sleeps_give_nothing: true, ..Extra::default() },
         }
     }
@@ -120,6 +122,8 @@ impl<'a> Writer<'a> {
         let animation = self.structural.map(|seconds| ("structuralAnimation".into(), Value::Double(seconds)));
         let tab = self.takes_tab.then(|| ("takesTab".into(), Value::Bool(true)));
         let functions = self.known_functions.values().copied().collect();
+        self.extra.needed = mem::take(&mut self.needed).into();
+        self.extra.first = mem::take(&mut self.first).into();
         self.extra.places = self.faults.places(&functions, &mut self.actions);
         Code::link(&mut self.exprs);
         Ok(Document {
@@ -261,7 +265,7 @@ impl<'a> Writer<'a> {
 
     fn first_value(&mut self, slot: i32, first: Option<&'a Expr>, ty: &Type, scope: &Scope<'a>) -> Result<Value> {
         let Some(first) = first else {
-            self.extra.needed.push(slot);
+            self.needed.push(slot);
             return Ok(self.empty(ty));
         };
         self.reads_environment = false;
@@ -277,7 +281,7 @@ impl<'a> Writer<'a> {
             return Ok(known);
         }
         let expr = self.kept(code);
-        self.extra.first.push(FirstValue { slot, expr });
+        self.first.push(FirstValue { slot, expr });
         Ok(self.empty(ty))
     }
 

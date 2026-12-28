@@ -7,7 +7,7 @@ use crate::hash::{Map, Seeded};
 use crate::items::{Items, NO_ITEM};
 use crate::layout::Layout;
 use crate::vm::{equal, with_one_kind_of_number};
-use crate::{Document, Node, NodeKind, PropKey, PropValue, Record, Value};
+use crate::{Document, Instr, Node, NodeKind, PropKey, PropValue, Record, Value};
 
 const FEW: usize = 32;
 
@@ -239,9 +239,18 @@ impl Shown<'_> {
 
     fn states(&self, count: usize) -> Box<[bool]> {
         let mut is_shown = vec![false; count];
-        let props = self.document.nodes.iter().flat_map(|node| &node.props);
-        for prop in props.filter(|prop| prop.key != PropKey::LoadMore) {
-            deps(self.document, &prop.value).iter().for_each(|&slot| is_shown[slot] = true);
+        let mut stack = vec![self.document.root];
+        while let Some(node) = stack.pop() {
+            let node = &self.document.nodes[node as usize];
+            stack.extend(&node.children);
+            for prop in node.props.iter().filter(|prop| prop.key != PropKey::LoadMore) {
+                deps(self.document, &prop.value).iter().for_each(|&slot| is_shown[slot] = true);
+            }
+        }
+        for instr in self.document.exprs.iter().filter(|expr| expr.reads_page()).flat_map(|expr| &expr.code) {
+            if let Instr::PageSlot(slot) = instr {
+                is_shown[*slot as usize] = true;
+            }
         }
         is_shown.into()
     }

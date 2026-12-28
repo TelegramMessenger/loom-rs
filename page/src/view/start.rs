@@ -3,7 +3,7 @@ use std::rc::Rc;
 
 use super::View;
 use crate::items::FIRST_VALUE;
-use crate::{Document, Extra, Value};
+use crate::{ComponentValue, Document, Extra, Value};
 
 pub(super) struct Beginning {
     given: Box<[bool]>,
@@ -17,7 +17,7 @@ pub(super) struct Beginning {
 
 impl Beginning {
     pub fn of(document: &Document) -> Option<Box<Beginning>> {
-        document.extra.as_ref().filter(|e| !e.needed.is_empty() || !e.first.is_empty() || e.time.is_some())?;
+        document.extra.as_ref().filter(|extra| extra.waits_for_the_app())?;
         let given = vec![false; document.state.len()].into();
         Some(Box::new(Beginning {
             given,
@@ -46,6 +46,12 @@ impl Beginning {
 }
 
 impl Extra {
+    fn waits_for_the_app(&self) -> bool {
+        let mut inside = self.components.iter().flat_map(|component| &component.values);
+        let has_first = !self.first.is_empty() || inside.any(ComponentValue::is_worked_out_once);
+        !self.needed.is_empty() || has_first || self.time.is_some()
+    }
+
     fn missing<'a>(&'a self, given: &'a [bool]) -> impl Iterator<Item = usize> + 'a {
         self.needed.iter().map(|&s| s as usize).filter(|&s| !given[s])
     }

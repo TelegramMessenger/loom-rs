@@ -23,7 +23,7 @@ fn document(body: &str) -> Document {
             first.push(FirstValue { slot: *slot, expr: *expr });
         }
     }
-    document.extra = Some(Box::new(Extra { first, time, ..Extra::default() }));
+    document.extra = Some(Box::new(Extra { first: first.into(), time, ..Extra::default() }));
     file::read(&file::write(&document)).unwrap()
 }
 

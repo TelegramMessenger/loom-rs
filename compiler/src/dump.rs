@@ -2,7 +2,8 @@ use std::fmt::Debug;
 use std::fmt::Write;
 
 use loom_page::{
-    ActionOp, AwaitSite, Change, Document, Expr, FaultCode, Instr, Overlap, Prop, PropValue, TimerTarget, Value,
+    ActionOp, AwaitSite, Change, Component, Document, Expr, FaultCode, FirstOf, Instr, Overlap, Prop, PropValue,
+    TimerTarget, Value,
 };
 
 use crate::CompileError;
@@ -58,6 +59,7 @@ fn instr(i: &Instr) -> String {
     match i {
         Instr::Push(v) => format!("push {}", value(v)),
         Instr::Slot(s) => format!("slot {s}"),
+        Instr::PageSlot(s) => format!("pageSlot {s}"),
         Instr::Local(s) => format!("local {s}"),
         Instr::Field(f) => format!("field {}", escape(f)),
         Instr::Index => "index".into(),
@@ -246,11 +248,25 @@ pub fn dump(d: &Document, warnings: &[CompileError]) -> String {
             };
             format!("place {code} {} {} {}", escape(&p.component), escape(&p.file), p.line)
         }));
+        out.extend(extra.components.iter().map(component));
     }
     for w in warnings {
         out.push(format!("warning {}:{} {}", w.line, w.column, w.message));
     }
     out.join("\n")
+}
+
+fn component(c: &Component) -> String {
+    let given: Vec<String> = c.given.iter().map(|name| escape(name)).collect();
+    let own = c.values.iter().map(|one| {
+        let first = match &one.first {
+            FirstOf::Constant(first) => value(first),
+            FirstOf::Expr(expr) => format!("expr {expr}"),
+        };
+        format!("{}{} = {first}", escape(&one.name), if one.follows { " follows" } else { "" })
+    });
+    let own: Vec<String> = own.collect();
+    format!("component {} root={} [{}] [{}]", escape(&c.name), c.root, given.join(" "), own.join("; "))
 }
 
 pub fn fnv(s: &str) -> String {

@@ -244,7 +244,7 @@ fn a_page_with_a_key_beyond_the_first_byte_round_trips_in_format_4() {
 fn a_page_written_in_format_5_loads_and_is_written_back_byte_for_byte() {
     let source = fs::read_to_string(format().join("v5.loom")).unwrap().replace("\r\n", "\n");
     let mut document = compiled(&source);
-    document.extra = Some(Box::new(Extra { needed: vec![0], ..Extra::default() }));
+    document.extra = Some(Box::new(Extra { needed: [0].into(), ..Extra::default() }));
     let bytes = fs::read(format().join("v5.page")).unwrap();
     assert_eq!(bytes[4..6], 5u16.to_le_bytes());
     assert_eq!(file::write(&file::read(&bytes).unwrap()), bytes);
@@ -340,8 +340,8 @@ fn extended() -> Document {
     let changes = vec![change(0, 0), Change { takes_values: true, ..change(0, 1) }];
     document.handlers[0].name = ".link".into();
     document.extra = Some(Box::new(Extra {
-        needed: vec![1, 0],
-        first: vec![FirstValue { slot: 2, expr: 0 }],
+        needed: [1, 0].into(),
+        first: [FirstValue { slot: 2, expr: 0 }].into(),
         changes,
         own_names: true,
         time: Some(3),
@@ -366,8 +366,8 @@ fn a_page_that_needs_states_round_trips_in_format_5() {
         assert!(file::read(&old).is_err(), "format {version} can't hold it");
     }
     let mut newer = bytes.clone();
-    newer[4..6].copy_from_slice(&7u16.to_le_bytes());
-    assert_eq!(file::read(&newer).unwrap_err().to_string(), "version 7 isn't supported at byte 4");
+    newer[4..6].copy_from_slice(&8u16.to_le_bytes());
+    assert_eq!(file::read(&newer).unwrap_err().to_string(), "version 8 isn't supported at byte 4");
 }
 
 fn place(code: FaultCode, line: u32) -> FaultPlace {
@@ -537,7 +537,7 @@ fn the_state_with_the_time_has_no_other_value() {
         (1, Some("the state with the time has another value")),
         (2, Some("the state with the time has another value")),
     ] {
-        let extra = Extra { needed: vec![1], first: first.clone(), time: Some(time), ..Extra::default() };
+        let extra = Extra { needed: [1].into(), first: first.clone().into(), time: Some(time), ..Extra::default() };
         document.extra = Some(Box::new(extra));
         let bytes = file::write(&document);
         assert_eq!(bytes[4..6], 5u16.to_le_bytes());
@@ -563,6 +563,7 @@ fn a_file_can_only_need_states_it_has() {
         (vec![], vec![], vec![change(1, 0)], "index 1 is out of range 1"),
         (vec![], vec![], vec![change(0, actions)], "is out of range"),
     ] {
+        let (needed, first) = (needed.into(), first.into());
         document.extra = Some(Box::new(Extra { needed, first, changes, ..Extra::default() }));
         let refused = file::read(&file::write(&document)).unwrap_err().to_string();
         assert!(refused.contains(why), "{refused}");

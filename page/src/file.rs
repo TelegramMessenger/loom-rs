@@ -1,14 +1,19 @@
 use std::collections::{HashMap, HashSet};
+use std::mem;
 use std::rc::Rc;
 
 use crate::{
-    Action, ActionOp, AwaitBranch, AwaitSite, BinaryOp, Builtin, Change, Document, EachOp, Expr, Extra, FaultCode,
-    FaultPlace, FirstValue, Handler, Instr, Node, NodeKind, Overlap, Prop, PropKey, PropValue, Record, Shape, Source,
-    StateSlot, TimerKind, TimerTarget, UnaryOp, Value, document::ENGINE_NAMES, limits,
+    Action, ActionOp, AwaitBranch, AwaitSite, BinaryOp, Builtin, Change, Component, ComponentValue, Document, EachOp,
+    Expr, Extra, FaultCode, FaultPlace, FirstOf, FirstValue, Handler, Instr, Node, NodeKind, Overlap, Prop, PropKey,
+    PropValue, Record, Shape, Source, StateSlot, TimerKind, TimerTarget, UnaryOp, Value, document::ENGINE_NAMES,
+    limits,
 };
 
+mod reach;
+
 pub const MAGIC: &[u8; 4] = b"LMPG";
-pub const VERSION: u16 = 6;
+pub const VERSION: u16 = 7;
+const PLACED_VERSION: u16 = 6;
 const EXTENDED_VERSION: u16 = 5;
 const WIDE_VERSION: u16 = 4;
 const NARROW_VERSION: u16 = 3;
@@ -30,6 +35,7 @@ const MAX_HANDLERS: usize = 256;
 const MAX_SOURCES: usize = 64;
 const MAX_CHANGES: usize = 256;
 const MAX_PLACES: usize = 1 << 16;
+const MAX_COMPONENTS: usize = 4096;
 const MAX_FILE_NAME: usize = 4096;
 const MAX_META: usize = 64;
 const MAX_PROPS: usize = 64;
@@ -92,6 +98,7 @@ struct Writer {
     wide: bool,
     extended: bool,
     placed: bool,
+    has_components: bool,
 }
 
 impl Writer {
@@ -261,6 +268,10 @@ impl Writer {
                 self.index(*l);
                 self.index(*node);
             }
+            Instr::PageSlot(s) => {
+                self.body.push(21);
+                self.index(*s);
+            }
         }
     }
 
@@ -399,6 +410,29 @@ impl Writer {
         }
     }
 
+    fn component(&mut self, component: &Component) {
+        self.string(&component.name);
+        self.index(component.root);
+        self.uint(component.given.len() as u64);
+        for name in &component.given {
+            self.string(name);
+        }
+        self.uint(component.values.len() as u64);
+        for one in &component.values {
+            self.string(&one.name);
+            match &one.first {
+                FirstOf::Constant(value) => {
+                    self.body.push(0);
+                    self.value(value);
+                }
+                FirstOf::Expr(expr) => {
+                    self.body.push(if one.follows { 2 } else { 1 });
+                    self.index(*expr);
+                }
+            }
+        }
+    }
+
     fn document(&mut self, d: &Document) {
         self.string(&d.title);
         self.uint(d.state.len() as u64);
@@ -484,7 +518,8 @@ impl Writer {
             self.optional(extra.time.unwrap_or(-1));
             self.body.push(u8::from(extra.sleeps_give_nothing));
         }
-        self.placed = !extra.places.is_empty();
+        self.has_components = !extra.components.is_empty();
+        self.placed = self.has_components || !extra.places.is_empty();
         if self.placed {
             self.uint(extra.places.len() as u64);
             for p in extra.places.iter() {
@@ -504,6 +539,12 @@ impl Writer {
                 self.uint(u64::from(p.line));
             }
         }
+        if self.has_components {
+            self.uint(extra.components.len() as u64);
+            for component in &extra.components {
+                self.component(component);
+            }
+        }
     }
 }
 
@@ -513,7 +554,8 @@ pub fn write(document: &Document) -> Vec<u8> {
     let body = std::mem::take(&mut w.body);
     w.body.extend_from_slice(MAGIC);
     let version = match (w.placed, w.extended, w.wide) {
-        (true, ..) => VERSION,
+        _ if w.has_components => VERSION,
+        (true, ..) => PLACED_VERSION,
         (_, true, _) => EXTENDED_VERSION,
         (.., true) => WIDE_VERSION,
         _ => NARROW_VERSION,
@@ -548,6 +590,7 @@ struct Reader<'a> {
 
 struct Counts {
     state: usize,
+    page_state: usize,
     functions: usize,
     exprs: usize,
     actions: usize,
@@ -792,6 +835,7 @@ impl<'a> Reader<'a> {
             18 => Instr::LocalField(self.uint(limits::ACTION_LOCALS)? as i32, self.string()?),
             19 => Instr::LocalIndex(self.uint(limits::ACTION_LOCALS)? as i32, self.uint(i32::MAX as usize)? as i32),
             20 => Instr::Lifted(self.uint(limits::ACTION_LOCALS)? as i32, self.uint(i32::MAX as usize)? as i32),
+            21 if self.version >= VERSION => Instr::PageSlot(self.index(c.page_state)?),
             _ => return self.fail("bad instruction"),
         })
     }
@@ -918,7 +962,14 @@ impl<'a> Reader<'a> {
             functions.push(name);
         }
         let expr_count = self.count(MAX_EXPRS)?;
-        let mut c = Counts { state: state_count, functions: function_count, exprs: expr_count, actions: 0, sources: 0 };
+        let mut c = Counts {
+            state: if self.version < VERSION { state_count } else { MAX_STATE },
+            page_state: state_count,
+            functions: function_count,
+            exprs: expr_count,
+            actions: 0,
+            sources: 0,
+        };
         let mut exprs = Vec::with_capacity(expr_count);
         for _ in 0..expr_count {
             let n = self.count(MAX_CODE)?;
@@ -957,6 +1008,9 @@ impl<'a> Reader<'a> {
             let Some(kind) = NodeKind::ALL.get(usize::from(self.u8()?)).copied() else {
                 return self.fail("bad node kind");
             };
+            if kind == NodeKind::Component && self.version < VERSION {
+                return self.fail("a component in an older file");
+            }
             let locals = self.u8()?;
             let n = self.count(MAX_PROPS)?;
             let mut props = Vec::with_capacity(n);
@@ -997,7 +1051,7 @@ impl<'a> Reader<'a> {
         let mut sources = Vec::with_capacity(source_count);
         for _ in 0..source_count {
             sources.push(Source {
-                slot: self.index(c.state)?,
+                slot: self.index(c.page_state)?,
                 function: self.index(c.functions)?,
                 args: self.args(16, c.exprs)?,
             });
@@ -1006,7 +1060,7 @@ impl<'a> Reader<'a> {
             Value::Record(m) if m.len() <= MAX_META => m,
             _ => return self.fail("bad meta"),
         };
-        let extra = if self.version < EXTENDED_VERSION { None } else { self.extra(&c, &exprs, &actions)? };
+        let extra = if self.version < EXTENDED_VERSION { None } else { self.extra(&c, &exprs, &actions, nodes.len())? };
         let has_own_names = extra.as_ref().is_some_and(|e| e.own_names);
         if !has_own_names && handlers.iter().any(|h| h.name.starts_with('.')) {
             return self.fail("bad handler name");
@@ -1014,8 +1068,9 @@ impl<'a> Reader<'a> {
         if self.pos != self.bytes.len() {
             return self.fail("trailing bytes");
         }
-        validate_tree(&nodes, root)?;
-        Ok(Document {
+        let components = extra.as_ref().map_or(&[][..], |e| &e.components);
+        validate_trees(&nodes, components, root)?;
+        let document = Document {
             title,
             state,
             exprs,
@@ -1027,7 +1082,29 @@ impl<'a> Reader<'a> {
             sources: sources.into(),
             meta,
             extra,
-        })
+        };
+        if self.version >= VERSION {
+            reach::check(&document)?;
+        }
+        Ok(document)
+    }
+
+    fn component(&mut self, c: &Counts, nodes: usize) -> Result<Component> {
+        let (name, root) = (self.string()?, self.index(nodes)?);
+        let count = self.count(MAX_PROPS)?;
+        let given = (0..count).map(|_| self.string()).collect::<Result<Vec<_>>>()?;
+        let count = self.count(MAX_STATE - given.len())?;
+        let mut values = Vec::with_capacity(count);
+        for _ in 0..count {
+            let name = self.string()?;
+            let (first, follows) = match self.u8()? {
+                0 => (FirstOf::Constant(self.value()?), false),
+                kind @ 1..=2 => (FirstOf::Expr(self.index(c.exprs)?), kind == 2),
+                _ => return self.fail("bad value of a component"),
+            };
+            values.push(ComponentValue { name, first, follows });
+        }
+        Ok(Component { name, given, values, root })
     }
 
     fn places(&mut self, exprs: &[Expr], actions: &[Action]) -> Result<Rc<[FaultPlace]>> {
@@ -1078,12 +1155,12 @@ impl<'a> Reader<'a> {
         Ok(places.into())
     }
 
-    fn extra(&mut self, c: &Counts, exprs: &[Expr], actions: &[Action]) -> Result<Option<Box<Extra>>> {
-        let needed = self.args(MAX_STATE, c.state)?;
+    fn extra(&mut self, c: &Counts, exprs: &[Expr], actions: &[Action], nodes: usize) -> Result<Option<Box<Extra>>> {
+        let needed = self.args(MAX_STATE, c.page_state)?;
         let first_count = self.count(MAX_STATE)?;
         let mut first = Vec::with_capacity(first_count);
         for _ in 0..first_count {
-            let value = FirstValue { slot: self.index(c.state)?, expr: self.index(c.exprs)? };
+            let value = FirstValue { slot: self.index(c.page_state)?, expr: self.index(c.exprs)? };
             if needed.contains(&value.slot) {
                 return self.fail("a state the page needs has a first value");
             }
@@ -1097,13 +1174,30 @@ impl<'a> Reader<'a> {
             changes.push(Change { source, action, takes_values });
         }
         let own_names = self.flag("bad names")?;
-        let time = Some(self.optional(c.state)?).filter(|&slot| slot >= 0);
+        let time = Some(self.optional(c.page_state)?).filter(|&slot| slot >= 0);
         if time.is_some_and(|slot| needed.contains(&slot) || first.iter().any(|f| f.slot == slot)) {
             return self.fail("the state with the time has another value");
         }
         let sleeps_give_nothing = self.flag("bad sleeps")?;
-        let places = if self.version < VERSION { Rc::default() } else { self.places(exprs, actions)? };
-        let extra = Extra { needed, first, changes, own_names, time, sleeps_give_nothing, places };
+        let places = if self.version < PLACED_VERSION { Rc::default() } else { self.places(exprs, actions)? };
+        let mut components = Vec::new();
+        if self.version >= VERSION {
+            let count = self.count(MAX_COMPONENTS)?;
+            components.reserve(count);
+            for _ in 0..count {
+                components.push(self.component(c, nodes)?);
+            }
+        }
+        let extra = Extra {
+            needed: needed.into(),
+            first: first.into(),
+            changes,
+            own_names,
+            time,
+            sleeps_give_nothing,
+            places,
+            components: components.into(),
+        };
         Ok((extra != Extra::default()).then(|| Box::new(extra)))
     }
 
@@ -1122,10 +1216,15 @@ fn valid_name(name: &str, limit: usize, dot: bool) -> bool {
     count > 0 && count <= limit && (!dot || name.contains('.')) && name.chars().all(allowed)
 }
 
-fn validate_tree(nodes: &[Node], root: i32) -> Result<()> {
+fn validate_trees(nodes: &[Node], components: &[Component], root: i32) -> Result<()> {
     let mut seen = vec![false; nodes.len()];
-    let mut stack = vec![(root as usize, 0)];
-    seen[root as usize] = true;
+    let mut stack = Vec::new();
+    for root in components.iter().map(|component| component.root).chain([root]) {
+        if mem::replace(&mut seen[root as usize], true) {
+            return Err(LoadError { message: "two trees with one root".into(), offset: root as usize });
+        }
+        stack.push((root as usize, 0));
+    }
     while let Some((n, depth)) = stack.pop() {
         for &c in &nodes[n].children {
             let c = c as usize;

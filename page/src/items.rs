@@ -14,6 +14,11 @@ use crate::numbers::Numbers;
 use crate::vm::{ByNumber, equal, equal_in_other_kinds};
 use crate::{Document, Expr, Instr, LongList, NodeKind, PropKey, PropValue, Value};
 
+mod instances;
+
+pub(crate) use instances::Name;
+use instances::{Bodies, Instances, Opened};
+
 pub const NO_ITEM: u32 = u32::MAX;
 pub const OWNED: u64 = 1 << 63;
 const SPLICES: usize = 32;
@@ -564,6 +569,13 @@ impl Plan {
 pub struct Plans {
     nodes: Box<[Plan]>,
     props: Box<[Prop]>,
+    bodies: Bodies,
+}
+
+impl Plans {
+    pub(crate) fn is_in_a_component(&self, action: u32) -> bool {
+        self.bodies.have(action)
+    }
 }
 
 impl Plans {
@@ -571,7 +583,7 @@ impl Plans {
         let exprs = &document.exprs;
         let asks = asking(exprs);
         let mask = |x: i32| {
-            let own = if asks[x as usize] { ENVIRONMENT } else { 0 };
+            let own = if asks[x as usize] || exprs[x as usize].reads_page() { ENVIRONMENT } else { 0 };
             exprs[x as usize].deps().iter().fold(own, |m, &s| m | slot_bit(s))
         };
         let mut nodes = vec![Plan::default(); document.nodes.len()];
@@ -581,7 +593,7 @@ impl Plans {
             plan.first = props.len() as u32;
             plan.shape = NONE;
             plan.fixed = NONE;
-            plan.key = KEY_ITEM;
+            plan.key = node.component().map_or(KEY_ITEM, |component| component as u32);
             let structural = match node.kind {
                 NodeKind::Conditional => Some(PropKey::Condition),
                 NodeKind::ForEach => Some(PropKey::Items),
@@ -647,7 +659,8 @@ impl Plans {
             }
         }
         let mut order = Vec::with_capacity(document.nodes.len());
-        let mut stack = vec![document.root as usize];
+        let bodies = Bodies::prepare(document, mask);
+        let mut stack: Vec<usize> = bodies.roots().chain([document.root as usize]).collect();
         while let Some(n) = stack.pop() {
             order.push(n);
             stack.extend(document.nodes[n].children.iter().map(|&c| c as usize));
@@ -655,6 +668,9 @@ impl Plans {
         for &n in order.iter().rev() {
             let mut plan = nodes[n];
             plan.inner = plan.key_mask;
+            if document.nodes[n].kind == NodeKind::Component {
+                plan.inner |= bodies.reads_outside(plan.key, &nodes);
+            }
             let transparent = document.nodes[n].kind.is_transparent();
             if transparent {
                 (plan.sticky, plan.named, plan.stays, plan.heads) = (false, false, false, false);
@@ -727,7 +743,7 @@ impl Plans {
                 }
             }
         }
-        Plans { nodes: nodes.into(), props: props.into() }
+        Plans { nodes: nodes.into(), props: props.into(), bodies }
     }
 }
 
@@ -797,12 +813,19 @@ fn refused_row(number: u64) -> Value {
     Value::LongList(Rc::new(LongList { id: REFUSED, len: 0, version: number }))
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Role {
+    Plain,
+    Row,
+    Instance,
+}
+
 struct Item {
     id: u64,
     node: u32,
     parent: u32,
     scope: u32,
-    row: bool,
+    role: Role,
     owns: bool,
     listed: bool,
     lazy: bool,
@@ -974,6 +997,7 @@ pub struct Items {
     headings: Vec<Headings>,
     stopped: Option<Box<Stopped>>,
     is_failing: bool,
+    instances: Instances,
 }
 
 struct Owned {
@@ -1081,6 +1105,7 @@ impl Items {
             headings: Vec::new(),
             stopped: None,
             is_failing: false,
+            instances: Instances::default(),
         }
     }
 
@@ -1185,7 +1210,7 @@ impl Items {
     }
 
     fn boundary_of(&self, mut item: u32) -> u32 {
-        while item != NO_ITEM && item != self.root && !self.items[item as usize].row {
+        while item != NO_ITEM && item != self.root && self.items[item as usize].role != Role::Row {
             item = self.items[item as usize].parent;
         }
         if item == NO_ITEM { self.root } else { item }
@@ -1252,6 +1277,7 @@ impl Items {
         stopped.refusals.clear();
         self.is_failing = !stopped.failing.is_empty();
         self.stopped = Some(stopped);
+        self.settle_first_values();
     }
 
     pub(crate) fn numbers(&self) -> &Numbers {
@@ -1289,7 +1315,7 @@ impl Items {
                 node: 0,
                 parent: NO_ITEM,
                 scope: 0,
-                row: false,
+                role: Role::Plain,
                 owns: false,
                 listed: false,
                 lazy: false,
@@ -1310,7 +1336,7 @@ impl Items {
         it.node = node;
         it.parent = parent;
         it.scope = 0;
-        it.row = false;
+        it.role = Role::Plain;
         it.owns = false;
         it.lazy = false;
         it.passed = false;
@@ -1375,7 +1401,7 @@ impl Items {
     }
 
     pub fn is_row(&self, item: u32) -> bool {
-        self.items[item as usize].row
+        self.items[item as usize].role == Role::Row
     }
 
     pub fn key(&self, item: u32) -> &Value {
@@ -1502,7 +1528,7 @@ impl Items {
 
     fn held_by<'a>(&'a self, asked: &Asked<'a>, at: u32) -> Option<Held<'a>> {
         let it = &self.items[at as usize];
-        if it.row {
+        if it.role == Role::Row {
             return None;
         }
         let plan = &asked.plans.nodes[it.node as usize];
@@ -1576,6 +1602,7 @@ impl Items {
     }
 
     pub fn build(&mut self, cx: &mut Cx) {
+        cx.machine.see_page(cx.program, cx.slots);
         self.clear_changes();
         self.eager = false;
         if self.root != NO_ITEM {
@@ -1587,12 +1614,14 @@ impl Items {
     }
 
     pub fn update(&mut self, cx: &mut Cx, changed: u64, edits: Vec<RowEdit>) {
+        cx.machine.see_page(cx.program, cx.slots);
         self.clear_changes();
         self.ahead = None;
         self.headings.retain(|h| h.reads & changed == 0);
         if self.root == NO_ITEM {
             return;
         }
+        let changed = changed | cx.plans.bodies.environment_of(changed);
         self.slide_drag(cx);
         for edit in edits {
             if let Some((before, after)) = self.split_at_mark(&edit) {
@@ -1612,12 +1641,26 @@ impl Items {
         if changed != 0 {
             self.walk.push((self.root, false));
         }
+        self.go_through(cx, changed);
+        self.settle_instances(cx);
+        if self.is_failing {
+            self.settle_mistakes(cx);
+        }
+    }
+
+    #[inline(always)]
+    fn go_through(&mut self, cx: &mut Cx, changed: u64) {
         while let Some((at, outer)) = self.walk.pop() {
             let i = at as usize;
             let node = self.items[i].node as usize;
             let plans = cx.plans;
             let plan = &plans.nodes[node];
-            if self.items[i].row {
+            let role = self.items[i].role;
+            if role != Role::Plain && (role == Role::Row || !self.is_walked(at)) {
+                if role == Role::Instance {
+                    self.give(cx, at, changed, outer);
+                    continue;
+                }
                 if let Some(o) = self.order.as_deref().filter(|o| o.dragging && o.row == at) {
                     let node = self.items[o.order.at as usize].node;
                     let scope = &self.scopes[self.items[i].scope as usize];
@@ -1709,9 +1752,6 @@ impl Items {
             let Items { items, walk, .. } = self;
             walk.extend(items[i].children.iter().rev().map(|&c| (c, inner)));
         }
-        if self.is_failing {
-            self.settle_mistakes(cx);
-        }
     }
 
     fn clear_changes(&mut self) {
@@ -1777,7 +1817,7 @@ impl Items {
                     node: 0,
                     parent: NO_ITEM,
                     scope: 0,
-                    row: false,
+                    role: Role::Plain,
                     owns: false,
                     listed: false,
                     lazy: false,
@@ -1805,7 +1845,7 @@ impl Items {
         it.parent = parent;
         it.scope = scope;
         it.passed = passed;
-        it.row = row;
+        it.role = if row { Role::Row } else { Role::Plain };
         it.owns = false;
         it.lazy = false;
         it.shut = false;
@@ -1839,15 +1879,19 @@ impl Items {
             self.removed.push(it.id);
             it.flags = 0;
             it.touched = 0;
-            it.key = Value::Null;
             it.values.clear();
             doomed.append(&mut it.children);
             let lazy = mem::take(&mut it.lazy);
             if it.owns {
                 it.owns = false;
-                self.scopes[it.scope as usize].clear();
-                self.free_scopes.push(it.scope);
+                if it.role == Role::Instance {
+                    self.instances.remove(&it.key);
+                } else {
+                    self.scopes[it.scope as usize].clear();
+                    self.free_scopes.push(it.scope);
+                }
             }
+            it.key = Value::Null;
             if self.deferring {
                 self.parting.push(i)
             } else {
@@ -1868,14 +1912,17 @@ impl Items {
         }
     }
 
-    fn finish(&mut self, cx: &mut Cx) {
-        self.forget_lift(cx);
-        while let Some(at) = self.fill.pop() {
+    fn fill_above(&mut self, cx: &mut Cx, floor: usize) -> Option<Opened> {
+        while self.fill.len() > floor {
+            let at = self.fill.pop()?;
             let i = at as usize;
             let node = self.items[i].node as usize;
             let plans = cx.plans;
             let plan = &plans.nodes[node];
             let kind = cx.document.nodes[node].kind;
+            if kind == NodeKind::Component {
+                return Some(self.open_instance(cx, at));
+            }
             if kind == NodeKind::Bind {
                 let base = usize::from(cx.document.nodes[node].locals);
                 let scope = self.scope_from(self.items[i].scope, base);
@@ -1943,6 +1990,7 @@ impl Items {
             }
             self.fill[start..].reverse();
         }
+        None
     }
 
     fn branch(&mut self, cx: &mut Cx, at: u32, cond: bool) {
@@ -1986,7 +2034,7 @@ impl Items {
         for &i in around.iter().rev() {
             let item = &self.items[i as usize];
             let node = &cx.document.nodes[item.node as usize];
-            if item.row {
+            if item.role == Role::Row {
                 let Some(row) = self.row_ahead(cx, i, locals, edits) else { return false };
                 locals = row;
             } else if node.kind == NodeKind::Bind {
@@ -2152,7 +2200,10 @@ impl Items {
         while p != NO_ITEM {
             let it = &self.items[p as usize];
             let node = &cx.document.nodes[it.node as usize];
-            if !it.row && !node.kind.is_transparent() {
+            if it.role == Role::Instance {
+                return None;
+            }
+            if it.role != Role::Row && !node.kind.is_transparent() {
                 return matches!(node.kind, NodeKind::List | NodeKind::Hlist).then_some(node);
             }
             p = it.parent;
@@ -2411,11 +2462,13 @@ impl Items {
     }
 
     pub fn rows_like(&mut self, cx: &mut Cx, kept: &Items) {
+        cx.machine.see_page(cx.program, cx.slots);
         let mut stack = vec![(self.root, kept.root)];
         while let Some((a, b)) = stack.pop() {
             if a == NO_ITEM || b == NO_ITEM {
                 continue;
             }
+            self.states_like(cx, a, kept, b);
             if let (Some(mine), Some(theirs)) = (self.lazy(a), kept.lazy(b)) {
                 if mine.id & OWNED != 0 && theirs.id & OWNED != 0 {
                     if let Some(o) = self.owned.iter_mut().find(|o| o.at == a) {
@@ -2685,7 +2738,7 @@ impl Items {
     pub fn is_heading(&self, document: &Document, item: u32) -> bool {
         let it = &self.items[item as usize];
         let mut values = it.values.iter();
-        !it.row
+        it.role != Role::Row
             && document.nodes[it.node as usize].props.iter().any(|p| {
                 let value = match &p.value {
                     PropValue::Constant(v) => Some(v),
@@ -3471,6 +3524,7 @@ impl Items {
     }
 
     pub fn window(&mut self, cx: &mut Cx, window: &Window, edits: &[RowEdit]) {
+        cx.machine.see_page(cx.program, cx.slots);
         let Window { item: at, from, to, keep, pin, top, sticks, scrolls } = *window;
         let pinned = |index: u64| (pin.0..pin.1).contains(&index);
         if self.lazy(at).is_none() {
@@ -3862,7 +3916,7 @@ impl Items {
 
     pub fn value_of(&self, document: &Document, item: u32, key: PropKey) -> Option<Value> {
         let it = &self.items[item as usize];
-        if it.row {
+        if it.role == Role::Row {
             return None;
         }
         let mut k = 0;

@@ -6,7 +6,7 @@ use crate::drawing::{
     Content, Drawing, IS_DISABLED, Kind, RUN_LINK, RUN_SPOILER, RUN_STARTS_LINK, SCROLL_ACROSS, SCROLL_PAGES, Style,
 };
 use crate::host::Host;
-use crate::items::{Items, NO_ITEM};
+use crate::items::{Items, NO_ITEM, Name};
 use crate::layout::{Layout, number};
 use crate::motion::Animations;
 use crate::value::Value;
@@ -126,7 +126,7 @@ impl HeldMenu {
     pub fn open(&self, scene: &Scene, runs: &mut Vec<Run>) {
         if let Some(a) = self.action(scene) {
             let args = point(scene, PropKey::MenuPoint, self.hit, &self.press);
-            runs.push(Run { action: a, item: self.hit.item, args, scope: None });
+            runs.push(Run { action: a, item: self.hit.item, args, held: None });
         }
     }
 }
@@ -145,7 +145,20 @@ pub struct Run {
     pub action: u32,
     pub item: u32,
     pub args: Vec<Value>,
-    pub scope: Option<Vec<Value>>,
+    pub held: Option<Heard>,
+}
+
+pub struct Heard {
+    pub action: u32,
+    pub item: u32,
+    pub scope: Vec<Value>,
+    pub(crate) inside: Option<Name>,
+}
+
+impl Heard {
+    pub fn of(items: &Items, action: u32, item: u32) -> Heard {
+        Heard { action, item, scope: items.scope(item).to_vec(), inside: items.hold_instance(item) }
+    }
 }
 
 pub struct Scene<'a> {
@@ -515,7 +528,7 @@ fn end_press(scene: &Scene, press: Option<(Target, f64, f64)>, runs: &mut Vec<Ru
         && let Some(a) = action(scene, t.item, PropKey::OnPress)
     {
         let args = vec![Value::Bool(false), number(x), number(y)];
-        runs.push(Run { action: a, item: t.item, args, scope: None });
+        runs.push(Run { action: a, item: t.item, args, held: None });
     }
 }
 
@@ -566,7 +579,7 @@ pub struct Pointing {
     menu_press: Option<u32>,
     acting: Option<[u32; 2]>,
     held_menu: Option<Box<HeldMenu>>,
-    hovered: Vec<(Target, u32, Vec<Value>)>,
+    hovered: Vec<(Target, Heard)>,
     now: Vec<Target>,
     lit: Option<Target>,
     pressed: Option<Target>,
@@ -891,7 +904,7 @@ impl Pointing {
         let x = logical(scene, t.item, x);
         let args =
             vec![number(p.amount), Value::Bool(ended), number(x), number(y), Value::Bool(p.phase == PHASE_CANCELLED)];
-        runs.push(Run { action: a, item: t.item, args, scope: None });
+        runs.push(Run { action: a, item: t.item, args, held: None });
         result.flags |= USED;
     }
 
@@ -1073,16 +1086,17 @@ impl Pointing {
         }
         for k in (0..self.hovered.len()).rev() {
             if !now.contains(&self.hovered[k].0) {
-                let (t, a, scope) = self.hovered.remove(k);
-                runs.push(Run { action: a, item: t.item, args: vec![Value::Bool(false)], scope: Some(scope) });
+                let (t, held) = self.hovered.remove(k);
+                let args = vec![Value::Bool(false)];
+                runs.push(Run { action: held.action, item: t.item, args, held: Some(held) });
             }
         }
         for &t in now.iter().rev() {
             if !self.hovered.iter().any(|h| h.0 == t)
                 && let Some(a) = action(scene, t.item, PropKey::OnHover)
             {
-                self.hovered.push((t, a, scene.items.scope(t.item).to_vec()));
-                runs.push(Run { action: a, item: t.item, args: vec![Value::Bool(true)], scope: None });
+                self.hovered.push((t, Heard::of(scene.items, a, t.item)));
+                runs.push(Run { action: a, item: t.item, args: vec![Value::Bool(true)], held: None });
             }
         }
         self.now = now;
@@ -1095,7 +1109,7 @@ impl Pointing {
         };
         let a = action(scene, h.item, PropKey::OnMenu).unwrap_or_else(|| unreachable!());
         let args = point(scene, PropKey::MenuPoint, h, p);
-        runs.push(Run { action: a, item: h.item, args, scope: None });
+        runs.push(Run { action: a, item: h.item, args, held: None });
         result.flags |= USED;
     }
 
@@ -1167,7 +1181,7 @@ impl Pointing {
                 action: a,
                 item: h.item,
                 args: vec![Value::Bool(true), number(logical(scene, h.item, h.x)), number(h.y)],
-                scope: None,
+                held: None,
             });
             result.flags |= USED;
         }
@@ -1185,7 +1199,7 @@ impl Pointing {
                     && let Some(a) = action(scene, h.item, PropKey::OnTap)
                 {
                     let args = point(scene, PropKey::TapPoint, h, p);
-                    runs.push(Run { action: a, item: h.item, args, scope: None });
+                    runs.push(Run { action: a, item: h.item, args, held: None });
                     press.opened = true;
                 }
                 self.set_pressed(Some(t));
@@ -1231,7 +1245,7 @@ impl Pointing {
                 if let Some(a) = action(scene, t.item, PropKey::OnDrag) {
                     let dx = forward_of(scene, t.item, dx);
                     let args = vec![number(dx), number(dy), Value::Bool(false), number(gx), number(gy)];
-                    runs.push(Run { action: a, item: t.item, args, scope: None });
+                    runs.push(Run { action: a, item: t.item, args, held: None });
                 }
                 result.flags |= USED | KEEPS;
             }
@@ -1269,7 +1283,7 @@ impl Pointing {
                 action: a,
                 item: t.item,
                 args: vec![Value::Bool(false), number(x), number(y)],
-                scope: None,
+                held: None,
             });
             result.flags |= USED;
         }
@@ -1280,7 +1294,7 @@ impl Pointing {
             {
                 let dx = forward_of(scene, t.item, p.x - press.x);
                 let args = vec![number(dx), number(p.y - press.y), Value::Bool(true), number(gx), number(gy)];
-                runs.push(Run { action: a, item: t.item, args, scope: None });
+                runs.push(Run { action: a, item: t.item, args, held: None });
             }
             result.flags |= USED;
             return;
@@ -1306,7 +1320,7 @@ impl Pointing {
             match self.first(|h| handles(scene, h.item, PropKey::OnLink)) {
                 Some(h) => {
                     let a = action(scene, h.item, PropKey::OnLink).unwrap_or_else(|| unreachable!());
-                    runs.push(Run { action: a, item: h.item, args: vec![Value::String(url)], scope: None });
+                    runs.push(Run { action: a, item: h.item, args: vec![Value::String(url)], held: None });
                 }
                 None => self.unhandled = Some(url),
             }
@@ -1320,14 +1334,14 @@ impl Pointing {
             && let Some(a) = action(scene, d.item, PropKey::OnDoubleTap)
         {
             let x = logical(scene, d.item, d.x);
-            runs.push(Run { action: a, item: d.item, args: vec![number(x), number(d.y)], scope: None });
+            runs.push(Run { action: a, item: d.item, args: vec![number(x), number(d.y)], held: None });
         }
         if press.opened {
             return;
         }
         if let Some(a) = action(scene, h.item, PropKey::OnTap) {
             let args = point(scene, PropKey::TapPoint, h, p);
-            runs.push(Run { action: a, item: h.item, args, scope: None });
+            runs.push(Run { action: a, item: h.item, args, held: None });
         }
     }
 
@@ -1339,7 +1353,7 @@ impl Pointing {
                 && let Some(a) = action(scene, t.item, PropKey::OnLongPress)
             {
                 press.lift = None;
-                runs.push(Run { action: a, item: t.item, args: Vec::new(), scope: None });
+                runs.push(Run { action: a, item: t.item, args: Vec::new(), held: None });
             }
         }
         if let Some((row, Some(due))) = press.lift
@@ -1378,7 +1392,7 @@ impl Pointing {
             && let Some(a) = action(scene, t.item, PropKey::OnDrag)
         {
             let args = vec![number(0.0), number(0.0), Value::Bool(true), number(gx), number(gy)];
-            runs.push(Run { action: a, item: t.item, args, scope: None });
+            runs.push(Run { action: a, item: t.item, args, held: None });
         }
     }
 
@@ -1475,7 +1489,7 @@ impl Pointing {
                 Value::Bool(p.precise),
                 modifier_names(p.modifiers),
             ];
-            runs.push(Run { action: a, item: t.item, args, scope: None });
+            runs.push(Run { action: a, item: t.item, args, held: None });
             result.flags |= USED;
             return;
         }

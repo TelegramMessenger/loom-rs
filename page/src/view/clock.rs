@@ -306,6 +306,6 @@ impl View {
             }
             Target::Discard | Target::State(_) => {}
         }
-        self.run_at(body, None);
+        self.run_at(body, None, None);
     }
 }
