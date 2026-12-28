@@ -5,7 +5,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use loom_compiler::libraries::{Libraries, Library};
-use loom_compiler::{Options, compile};
+use loom_compiler::next;
 use loom_page::drawing::{Look, Text};
 use loom_page::host::{Format, Host};
 use loom_page::keys::{Key, Taken};
@@ -38,6 +38,9 @@ impl Host for App {
 
     fn call(&mut self, _: u32, args: &[Value]) -> Value {
         self.asked("call", args);
+        if args[0].as_str() == Some("nobody") {
+            return Value::Null;
+        }
         Value::string(&format!("about {}", args[0].text()))
     }
 
@@ -72,35 +75,9 @@ struct Page {
     now: f64,
 }
 
-fn document(body: &str) -> Document {
-    let mut libraries = Libraries::standard();
-    let manifest = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/runtime/libraries/api.json");
-    libraries.declare(Library::from_json(&fs::read_to_string(manifest).unwrap()).unwrap());
-    let source = format!("title \"First\"\nimport api\nimport time\n{body}\n");
-    let options =
-        Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false, pixels: false };
-    compile(&source, &options).unwrap_or_else(|e| panic!("{e}\n{source}")).document
-}
-
-fn slot(document: &Document, name: &str) -> i32 {
-    document.state.iter().position(|s| &*s.name == name).unwrap() as i32
-}
-
-fn needing(body: &str, names: &[&str]) -> Document {
-    starting(body, names, "")
-}
-
-fn starting(body: &str, needed: &[&str], first: &str) -> Document {
-    let mut document = document(&format!("on first() {{ {first} }}\n{body}"));
-    let needed = needed.iter().map(|n| slot(&document, n)).collect();
-    let at = document.handlers.iter().position(|h| &*h.name == "first").unwrap();
-    let sets = &document.actions[document.handlers.remove(at).action as usize].ops;
-    let first = sets.iter().map(|op| match op {
-        ActionOp::Set { slot, expr } => FirstValue { slot: *slot, expr: *expr },
-        other => panic!("{other:?}"),
-    });
-    document.extra = Some(Box::new(Extra { needed, first: first.collect(), ..Extra::default() }));
-    document
+fn document(source: &str) -> Document {
+    let options = next::Options { component: Some("Page"), ..next::Options::default() };
+    next::compile(source, &options).unwrap_or_else(|e| panic!("{e}\n{source}")).document
 }
 
 impl Page {
@@ -165,18 +142,47 @@ impl Page {
     }
 }
 
-const PAGE: &str = "state user = \"\"\nstate title = \"\"\nstate log = \"\"\nstate feed = 0 from api.feed(user)\n\
-    on note(text) { log = \"\\(log)[\\(text) of \\(user)]\" }\n\
-    on key(name, held) { log = \"\\(log)[key \\(name)]\" }\n\
-    on ask() { let v = await api.fetch(user); log = \"\\(log)[got \\(v)]\" }\n\
-    VStack(spacing: 0) {\n\
-        Text(api.lookup(user)).frame(width: 300, height: 40).onTap { log = \"\\(log)[tap]\" }.id(\"top\")\n\
-        ScrollView { Rect().frame(height: 900) }.onChange { log = \"\\(log)[scroll]\" }.frame(height: 360).id(\"rows\")\n\
-    }";
+const PAGE: &str = r#"extern func lookup(name: string) -> string
+extern async func fetch(id: string) -> int
+extern source follow(topic: string) -> int
+
+component Page(PARAMETERS) {
+    state log = ""
+    STATES
+    public func note(text: string) { log = "\(log)[\(text) of \(user)]" }
+    public func ask() {
+        let v = await fetch(user)
+        log = "\(log)[got \(v)]"
+    }
+
+    VStack {
+        Text(lookup(user)).frame(width: 300, height: 40).onTap { log = "\(log)[tap]" }.id("top")
+        ScrollView { Rectangle().frame(height: 900) }
+            .onScroll { log = "\(log)[scroll]" }
+            .frame(height: 360)
+            .id("rows")
+    }
+    .onKey("F1") { log = "\(log)[key f1]" }
+    .onKey("Tab") { log = "\(log)[key tab]" }
+    .onKey("Space") { log = "\(log)[key space]" }
+}"#;
+
+fn page_of(parameters: &str) -> Document {
+    page_with(parameters, "state feed = 0 from follow(user)")
+}
+
+fn page_with(parameters: &str, states: &str) -> Document {
+    document(&PAGE.replace("PARAMETERS", parameters).replace("STATES", states))
+}
+
+const ALL: &str = r#"user: string = "", title: string = """#;
+const USER: &str = r#"user: string, title: string = """#;
+const BOTH: &str = "user: string, title: string";
+const TURNED: &str = "title: string, user: string";
 
 #[test]
 fn a_page_waits_for_every_state_it_needs() {
-    let mut page = Page::open(needing(PAGE, &["user", "title"]));
+    let mut page = Page::open(page_of(BOTH));
     assert_eq!(page.view.missing(), ["user", "title"]);
     page.update();
     assert_eq!((page.drawn(), page.asked()), (0, vec![]), "nothing of the page has run");
@@ -195,7 +201,7 @@ fn a_page_waits_for_every_state_it_needs() {
 
 #[test]
 fn an_empty_value_is_a_value() {
-    let mut page = Page::open(needing(PAGE, &["user"]));
+    let mut page = Page::open(page_of(USER));
     page.update();
     assert!(!page.view.needs_update());
     page.give("user", Value::string(""));
@@ -206,7 +212,7 @@ fn an_empty_value_is_a_value() {
 
 #[test]
 fn a_page_given_everything_before_its_first_update_never_waits() {
-    let mut page = Page::open(needing(PAGE, &["user"]));
+    let mut page = Page::open(page_of(USER));
     page.give("user", Value::string("Anna"));
     page.update();
     assert_eq!(page.asked(), ["call Anna", "subscribe Anna"]);
@@ -214,7 +220,7 @@ fn a_page_given_everything_before_its_first_update_never_waits() {
 
 #[test]
 fn events_before_the_first_update_run_in_it() {
-    let mut page = Page::open(needing(PAGE, &["user"]));
+    let mut page = Page::open(page_of(USER));
     assert!(page.view.send("note", &[Value::string("one"), Value::string("too many")]));
     assert!(!page.view.send("nobody", &[]));
     page.update();
@@ -230,7 +236,7 @@ fn events_before_the_first_update_run_in_it() {
 
 #[test]
 fn a_page_that_needs_nothing_runs_events_at_once() {
-    let mut page = Page::open(document(PAGE));
+    let mut page = Page::open(page_of(ALL));
     assert!(page.view.send("note", &[Value::string("one")]));
     assert_eq!(page.state("log"), "[one of ]");
     page.update();
@@ -259,7 +265,7 @@ fn touch_everything(page: &mut Page, top: u64, rows: u64) {
 
 #[test]
 fn nothing_reaches_a_page_that_waits() {
-    let mut page = Page::open(needing(PAGE, &["user"]));
+    let mut page = Page::open(page_of(USER));
     for _ in 0..2 {
         touch_everything(&mut page, 1, 2);
         page.update();
@@ -276,25 +282,25 @@ fn nothing_reaches_a_page_that_waits() {
 
 #[test]
 fn a_reloaded_page_keeps_what_it_was_given() {
-    let mut page = Page::open(needing(PAGE, &["user", "title"]));
+    let mut page = Page::open(page_of(BOTH));
     page.give("user", Value::string(""));
     page.give("title", Value::string("Hello"));
     page.update();
     page.asked();
-    page.reload(needing(PAGE, &["title", "user"]));
+    page.reload(page_of(TURNED));
     assert_eq!(page.asked(), ["unsubscribe "]);
     page.update();
     assert_eq!(page.view.missing(), [""; 0], "an empty value was given too");
     assert_eq!(page.state("title"), "Hello");
     assert_eq!(page.asked(), ["call ", "subscribe "]);
-    page.reload(document(PAGE));
-    page.reload(needing(PAGE, &["user", "title"]));
+    page.reload(page_of(ALL));
+    page.reload(page_of(BOTH));
     assert_eq!(page.view.missing(), ["user"], "the page between them had a first value for it");
 }
 
 #[test]
 fn a_reloaded_page_that_needs_more_keeps_the_old_items_out_of_reach() {
-    let mut page = Page::open(needing(PAGE, &["user"]));
+    let mut page = Page::open(page_of(USER));
     page.give("user", Value::string("Anna"));
     page.update();
     let (top, rows) = (page.named("top"), page.named("rows"));
@@ -302,7 +308,7 @@ fn a_reloaded_page_that_needs_more_keeps_the_old_items_out_of_reach() {
     page.asked();
     while page.view.next_event().is_some() {}
 
-    page.reload(needing(PAGE, &["user", "title"]));
+    page.reload(page_of(BOTH));
     assert_eq!(page.asked(), ["unsubscribe "]);
     assert!(page.view.needs_update());
     for _ in 0..2 {
@@ -321,9 +327,9 @@ fn a_reloaded_page_that_needs_more_keeps_the_old_items_out_of_reach() {
 
 #[test]
 fn events_kept_for_a_page_outlive_its_reload() {
-    let mut page = Page::open(needing(PAGE, &["user"]));
+    let mut page = Page::open(page_of(USER));
     page.view.send("note", &[Value::string("one")]);
-    page.reload(needing(PAGE, &["user"]));
+    page.reload(page_of(USER));
     assert_eq!(page.state("log"), "");
     page.give("user", Value::string("Anna"));
     page.update();
@@ -332,7 +338,7 @@ fn events_kept_for_a_page_outlive_its_reload() {
 
 #[test]
 fn an_event_kept_for_later_can_wait_for_the_app() {
-    let mut page = Page::open(needing(PAGE, &["user"]));
+    let mut page = Page::open(page_of(USER));
     page.view.send("ask", &[]);
     page.give("user", Value::string("Anna"));
     page.update();
@@ -346,14 +352,19 @@ fn an_event_kept_for_later_can_wait_for_the_app() {
 
 #[test]
 fn rows_that_change_before_the_first_update_are_read_once() {
-    const ROWS: &str = "state rows = []\n\
-        ScrollView { LazyVStack(spacing: 0) { for r in rows { Text(\"\\(r)\").frame(height: 40) } } }";
+    const ROWS: &str = r#"component Page(rows: [int]) {
+    ScrollView {
+        List {
+            for r in rows { Text("\(r)").frame(height: 40) }
+        }
+    }
+}"#;
     let list = |len| Value::LongList(Rc::new(LongList { id: 7, len, version: 1 }));
-    let mut changed = Page::open(needing(ROWS, &["rows"]));
+    let mut changed = Page::open(document(ROWS));
     changed.give("rows", list(1000));
     changed.view.rows_changed(7, &[(0, 0, 2), (900, 100, 0)]).unwrap();
     changed.update();
-    let mut given = Page::open(needing(ROWS, &["rows"]));
+    let mut given = Page::open(document(ROWS));
     given.give("rows", list(902));
     given.update();
     assert_eq!(changed.asked(), given.asked());
@@ -361,20 +372,33 @@ fn rows_that_change_before_the_first_update_are_read_once() {
     assert!(changed.drawn() > 5);
 }
 
-const TOTALS: &str = "state user = \"\"\nstate about = \"\"\nstate title = \"none\"\nstate n = 1\nstate log = \"\"\n\
-    on note(text) { log = \"\\(log)[\\(text) \\(title)]\" }\n\
-    on change(name) { log = \"\\(log)[\\(name)]\" }\n\
-    on put(text) { title = text }\n\
-    Text(\"\\(title) \\(api.lookup(title))\").onTap { emit(\"tap\", title) }";
-const FIRST: &str = "about = api.lookup(user); title = \"\\(about), \\(n)\"";
+const TOTALS: &str = r#"extern func lookup(name: string) -> string
+
+component Page(PARAMETERS) {
+    event tapped(title: string)
+    STATES
+    state log = ""
+    public func note(text: string) { log = "\(log)[\(text) \(title)]" }
+    public func put(text: string) { title = text }
+
+    Text("\(title) \(lookup(title))").onTap { emit tapped(title) }
+}"#;
+const FIRST: &str = r#"state about = once(lookup(user)) state title = once("\(about), \(n)")"#;
+
+fn totals(user: &str, states: &str) -> Document {
+    document(&TOTALS.replace("PARAMETERS", &format!("{user}, n: int = 1")).replace("STATES", states))
+}
+
+const NEEDED: &str = "user: string";
+const EMPTY: &str = r#"user: string = """#;
 
 #[test]
 fn first_values_are_worked_out_in_order_from_what_the_app_gave() {
-    let mut page = Page::open(starting(TOTALS, &["user"], FIRST));
+    let mut page = Page::open(totals(NEEDED, FIRST));
     page.give("user", Value::string("Anna"));
     page.give("n", Value::Int(5));
     assert!(page.view.send("note", &[Value::string("one")]));
-    assert_eq!((page.asked(), page.state("title")), (vec![], "none".into()), "nothing is worked out yet");
+    assert_eq!((page.asked(), page.state("title")), (vec![], String::new()), "nothing is worked out yet");
     page.update();
     assert_eq!(page.state("title"), "about Anna, 5");
     assert_eq!(page.asked(), ["call Anna", "call about Anna, 5"], "once each, and the items are built once");
@@ -387,7 +411,7 @@ fn first_values_are_worked_out_in_order_from_what_the_app_gave() {
 #[test]
 fn a_first_value_the_app_gave_is_not_worked_out() {
     for given in ["none", "Mine", ""] {
-        let mut page = Page::open(starting(TOTALS, &[], FIRST));
+        let mut page = Page::open(totals(EMPTY, FIRST));
         page.give("title", Value::string(given));
         page.give("about", Value::string(""));
         page.update();
@@ -398,14 +422,16 @@ fn a_first_value_the_app_gave_is_not_worked_out() {
 
 #[test]
 fn a_first_value_that_gives_nothing_leaves_the_state_as_it_is() {
-    let mut page = Page::open(starting(TOTALS, &[], "title = user.missing; n = title"));
+    let states = "state title = once(lookup(user)) state after = once(title)";
+    let mut page = Page::open(totals(r#"user: string = "nobody""#, states));
     page.update();
-    assert_eq!((page.state("title"), page.state("n")), ("none".into(), "none".into()));
+    let value = |name: &str| page.view.slots()[page.view.slot(name).unwrap()].clone();
+    assert_eq!((value("title"), value("after")), (Value::string(""), Value::string("")));
 }
 
 #[test]
 fn the_app_hears_first_values_it_watches() {
-    let mut page = Page::open(starting(TOTALS, &[], FIRST));
+    let mut page = Page::open(totals(EMPTY, FIRST));
     page.view.watch(["title", "about", "n"].map(Rc::from).into());
     page.give("about", Value::string("Given"));
     page.update();
@@ -416,46 +442,82 @@ fn the_app_hears_first_values_it_watches() {
 
 #[test]
 fn a_reload_works_out_the_first_values_nobody_changed() {
-    let mut page = Page::open(starting(TOTALS, &["user"], FIRST));
+    let mut page = Page::open(totals(NEEDED, FIRST));
     page.give("user", Value::string("Anna"));
     page.update();
-    page.reload(starting(TOTALS, &["user"], "about = api.lookup(user); title = \"\\(about)!\""));
+    page.reload(totals(NEEDED, r#"state about = once(lookup(user)) state title = once("\(about)!")"#));
     page.update();
     assert_eq!((page.state("user"), page.state("title")), ("Anna".into(), "about Anna!".into()));
     page.view.send("put", &[Value::string("Mine")]);
-    page.reload(starting(TOTALS, &["user"], FIRST));
+    page.reload(totals(NEEDED, FIRST));
     page.update();
     assert_eq!((page.state("about"), page.state("title")), ("about Anna".into(), "Mine".into()));
-    page.give("title", Value::string("none"));
-    page.reload(starting(TOTALS, &["user"], FIRST));
+    page.give("title", Value::string(""));
+    page.reload(totals(NEEDED, FIRST));
     page.update();
-    assert_eq!(page.state("title"), "none", "given by the app, though it is the first value written down");
+    assert_eq!(page.state("title"), "", "given by the app, though it is what the state holds before its first value");
 }
 
 #[test]
 fn a_first_value_from_a_source_sees_the_state_before_it() {
-    let mut page = Page::open(starting(PAGE, &[], "title = \"feed \\(feed)\""));
-    page.update();
-    assert_eq!(page.state("title"), "feed 0");
-    assert_eq!(page.asked(), ["call ", "subscribe "]);
+    let title = "title = \"feed \\(feed)\"";
+    for (first, shown) in [(title.to_owned(), "feed 0"), (format!("feed = 7; {title}"), "feed 7")] {
+        let mut page = Page::open(old_starting(&first));
+        page.update();
+        assert_eq!(page.state("title"), shown);
+        assert_eq!(page.asked(), ["call ", "subscribe "]);
+        assert!(page.view.deliver(1, Value::Int(9)));
+        page.update();
+        assert_eq!((page.state("feed"), page.state("title")), ("9".into(), shown.into()));
+    }
 }
+
+fn old_starting(first: &str) -> Document {
+    let mut libraries = Libraries::standard();
+    let manifest = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/runtime/libraries/api.json");
+    libraries.declare(Library::from_json(&fs::read_to_string(manifest).unwrap()).unwrap());
+    let source = format!(
+        "import api\nstate user = \"\"\nstate title = \"\"\nstate feed = 0 from api.feed(user)\n\
+         on first() {{ {first} }}\nText(api.lookup(user))"
+    );
+    let options = loom_compiler::Options {
+        prelude: None,
+        libraries: &libraries,
+        resolver: None,
+        source_id: None,
+        lints: false,
+        pixels: false,
+    };
+    let mut document = loom_compiler::compile(&source, &options).unwrap().document;
+    let action = document.handlers.pop().unwrap().action;
+    let first = document.actions[action as usize].ops.iter().map(|op| match op {
+        ActionOp::Set { slot, expr } => FirstValue { slot: *slot, expr: *expr },
+        other => panic!("{other:?}"),
+    });
+    let first = first.collect();
+    document.extra = Some(Box::new(Extra { first, ..Extra::default() }));
+    document
+}
+
+const ANNA: &str = r#"who: string = "Anna""#;
+const SEVEN: &str = r#"state user = once(who)
+    state feed = once(user == "Anna" ? 7 : 8) from follow(user)"#;
 
 #[test]
 fn a_state_with_a_source_has_its_first_value_until_the_source_answers() {
-    let first = "user = \"Anna\"; feed = user == \"Anna\" ? 7 : 8; title = \"feed \\(feed)\"";
-    let mut page = Page::open(starting(PAGE, &[], first));
+    let mut page = Page::open(page_with(ANNA, SEVEN));
     page.update();
-    assert_eq!((page.state("feed"), page.state("title")), ("7".into(), "feed 7".into()));
+    assert_eq!(page.state("feed"), "7");
     assert_eq!(page.asked(), ["call Anna", "subscribe Anna"], "the source gets the first value of its argument");
     assert!(page.view.deliver(1, Value::Int(9)));
     page.update();
-    assert_eq!((page.state("feed"), page.state("title")), ("9".into(), "feed 7".into()));
+    assert_eq!(page.state("feed"), "9");
     assert_eq!(page.asked(), [""; 0]);
 }
 
 #[test]
 fn a_first_value_the_app_gave_reaches_a_source() {
-    let mut page = Page::open(starting(PAGE, &[], "user = \"Anna\"; feed = 7"));
+    let mut page = Page::open(page_with(ANNA, SEVEN));
     page.give("user", Value::string("Bo"));
     page.give("feed", Value::Int(1));
     page.update();

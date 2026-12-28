@@ -1,11 +1,11 @@
 use std::sync::Arc;
 
 use loom_compiler::libraries::Libraries;
-use loom_compiler::{Options, compile};
+use loom_compiler::{Options, compile, next};
 use loom_page::drawing::{Align, Content, IS_RIGHT_TO_LEFT, Style, Text};
 use loom_page::look::{Font, NamedFont, Theme};
 use loom_page::view::{Logic, View};
-use loom_page::{PropKey, Record, Value};
+use loom_page::{Document, PropKey, Record, Value};
 
 fn theme(right_to_left: bool) -> Theme {
     let body = Font { family: "".into(), size: 16.0, weight: 400, flags: 0 };
@@ -18,11 +18,22 @@ fn opened(source: &str, right_to_left: bool) -> View {
     opened_at(source, 300.0, 400.0, right_to_left)
 }
 
+const OPTIONS: next::Options =
+    next::Options { component: Some("Page"), shared: None, resolver: None, id: None, root: None, lints: false };
+
 fn opened_at(source: &str, width: f64, height: f64, right_to_left: bool) -> View {
+    let document = next::compile(source, &OPTIONS).unwrap_or_else(|e| panic!("{e}\n{source}")).document;
+    drawn(document, width, height, right_to_left)
+}
+
+fn old_opened_at(source: &str, width: f64, height: f64, right_to_left: bool) -> View {
     let libraries = Libraries::standard();
     let options =
         Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false, pixels: false };
-    let document = compile(source, &options).unwrap().document;
+    drawn(compile(source, &options).unwrap().document, width, height, right_to_left)
+}
+
+fn drawn(document: Document, width: f64, height: f64, right_to_left: bool) -> View {
     let mut view = View::new(Arc::new(Logic::prepare(&document)), document);
     view.resize(width, height, 1.0);
     view.set_theme(theme(right_to_left));
@@ -49,18 +60,15 @@ fn right_to_left(view: &View, text: &str) -> bool {
     by_drawing
 }
 
-const NESTED: &str = r#"
-state turned = false
-
-VStack {
-    Text("page")
-    HStack {
-        Text("kept")
-        VStack { Text("again") }.layoutDirection(.rightToLeft)
-    }
-    .layoutDirection(turned ? .rightToLeft : .leftToRight)
-}
-"#;
+const NESTED: &str = r#"component Page(turned: bool = false) {
+    VStack(spacing: 8, alignment: .center) {
+        Text("page")
+        HStack(spacing: 8) {
+            Text("kept")
+            VStack(spacing: 8, alignment: .center) { Text("again") }.direction(.rightToLeft)
+        }.direction(turned ? .rightToLeft : .leftToRight)
+    }.justify(.center)
+}"#;
 
 #[test]
 fn an_item_takes_the_direction_of_the_view_or_of_its_own_modifier() {
@@ -111,16 +119,18 @@ fn left(view: &View, id: &str) -> f64 {
     x
 }
 
-const ROW: &str = r#"
-VStack(alignment: .leading, spacing: 0) {
-    HStack(spacing: 4) {
-        Rect().fill("red").frame(width: 20, height: 10).id("a")
-        Rect().fill("blue").frame(width: 30, height: 10).id("b")
-    }.padding(leading: 6).id("row")
-    Rect().fill("green").frame(width: 10, height: 10).margin(leading: 3).id("m")
-    Spacer()
-}
-"#;
+const ROW: &str = r#"extern color blue, green, red
+
+component Page {
+    VStack {
+        HStack(spacing: 4) {
+            Rectangle().fill(.red).frame(width: 20, height: 10).id("a")
+            Rectangle().fill(.blue).frame(width: 30, height: 10).id("b")
+        }.padding(leading: 6).id("row")
+        Rectangle().fill(.green).frame(width: 10, height: 10).margin(leading: 3).id("m")
+        Spacer()
+    }
+}"#;
 
 #[test]
 fn stacks_padding_and_margins_run_from_the_trailing_edge() {
@@ -132,27 +142,31 @@ fn stacks_padding_and_margins_run_from_the_trailing_edge() {
 
 #[test]
 fn a_left_to_right_subtree_keeps_its_order() {
-    let source = r#"
-VStack(alignment: .leading, spacing: 0) {
-    HStack(spacing: 0) {
-        Rect().fill("red").frame(width: 20, height: 10).id("a")
-        Rect().fill("blue").frame(width: 30, height: 10).id("b")
-    }.layoutDirection(.leftToRight)
-    Spacer()
-}
-"#;
+    let source = r#"extern color blue, red
+
+component Page {
+    VStack {
+        HStack {
+            Rectangle().fill(.red).frame(width: 20, height: 10).id("a")
+            Rectangle().fill(.blue).frame(width: 30, height: 10).id("b")
+        }.direction(.leftToRight)
+        Spacer()
+    }
+}"#;
     let rtl = opened_at(source, 100.0, 60.0, true);
     assert_eq!([left(&rtl, "a"), left(&rtl, "b")], [50.0, 70.0]);
 }
 
 #[test]
 fn alignment_and_overlays_flip() {
-    let source = r#"
-ZStack(alignment: .leading) {
-    Rect().fill("red").frame(width: 20, height: 10).id("lead")
-    Rect().fill("blue").frame(width: 10, height: 10).alignSelf(.trailing).id("trail")
-}.frame(width: 100, height: 60)
-"#;
+    let source = r#"extern color blue, red
+
+component Page {
+    ZStack(alignment: .leading) {
+        Rectangle().fill(.red).frame(width: 20, height: 10).id("lead")
+        Rectangle().fill(.blue).frame(width: 10, height: 10).alignSelf(.trailing).id("trail")
+    }.frame(width: 100, height: 60)
+}"#;
     let ltr = opened_at(source, 100.0, 60.0, false);
     assert_eq!([left(&ltr, "lead"), left(&ltr, "trail")], [0.0, 90.0]);
     let rtl = opened_at(source, 100.0, 60.0, true);
@@ -161,14 +175,14 @@ ZStack(alignment: .leading) {
 
 #[test]
 fn a_padded_leaf_keeps_its_inset_on_the_leading_side() {
-    let source = r#"
-VStack(alignment: .leading, spacing: 0) {
-    HStack(spacing: 0) {
-        Text("x").padding(trailing: 10).frame(width: 30, height: 4).id("d")
-        Spacer()
-    }
-}
-"#;
+    let source = r#"component Page {
+    VStack {
+        HStack {
+            Text("x").padding(trailing: 10).frame(width: 30, height: 4).id("d")
+            Spacer()
+        }
+    }.justify(.center)
+}"#;
     let ltr = opened_at(source, 100.0, 60.0, false);
     let rtl = opened_at(source, 100.0, 60.0, true);
     assert_eq!(left(&rtl, "d"), 70.0);
@@ -180,16 +194,30 @@ fn style(view: &View, id: &str) -> Style {
     view.drawing().unwrap().look_of(item(view, id)).and_then(|l| l.style.as_deref()).cloned().unwrap_or_default()
 }
 
-const STYLED: &str = r##"
-VStack(alignment: .leading, spacing: 0) {
-    Rect().fill("red").frame(width: 20, height: 10).offset(x: 7).id("o")
-    Rect().frame(width: 50, height: 40).fill("#eeeeee").cornerRadius(topLeading: 16, topTrailing: 4, bottomLeading: 10, bottomTrailing: 0).id("c")
-    Rect().frame(width: 50, height: 40).border(leading: 1, top: 2, trailing: 3, bottom: 4).id("b")
-    Rect().frame(width: 50, height: 30).gradient(type: "linear", colors: ["#fdd835", "#43a047"], start: [0.25, 0], end: [1, 1]).id("g")
-    Rect().frame(width: 50, height: 30).scale(2).anchor(.leading).id("a")
-    VStack { Rect().frame(width: 5, height: 5).offset(x: 3).id("kept") }.layoutDirection(.leftToRight)
-}
-"##;
+const STYLED: &str = r#"extern color red, separator
+
+component Page {
+    VStack {
+        Rectangle().fill(.red).frame(width: 20, height: 10).offset(x: 7).id("o")
+        Rectangle()
+            .frame(width: 50, height: 40)
+            .fill(#eee)
+            .cornerRadius(topLeading: 16, topTrailing: 4, bottomLeading: 10, bottomTrailing: 0)
+            .id("c")
+        Rectangle()
+            .frame(width: 50, height: 40)
+            .border(.separator, top: 2, bottom: 4, leading: 1, trailing: 3)
+            .id("b")
+        Rectangle()
+            .frame(width: 50, height: 30)
+            .fill(.linear([#fdd835, #43a047], from: Point(x: 0.25, y: 0), to: Point(x: 1, y: 1)))
+            .id("g")
+        Rectangle().frame(width: 50, height: 30).scale(2).anchor(.leading).id("a")
+        VStack(spacing: 8, alignment: .center) {
+            Rectangle().frame(width: 5, height: 5).offset(x: 3).id("kept")
+        }.direction(.leftToRight)
+    }.justify(.center)
+}"#;
 
 #[test]
 fn offsets_corners_borders_gradients_and_anchors_mirror() {
@@ -211,10 +239,10 @@ fn offsets_corners_borders_gradients_and_anchors_mirror() {
 
 #[test]
 fn an_offset_that_changes_stays_mirrored() {
-    let source = r#"
-state x = 4
-VStack(alignment: .leading) { Rect().frame(width: 20, height: 10).offset(x: x).id("o") }
-"#;
+    let source = r#"component Page(x: number = 4) {
+    VStack(spacing: 8) { Rectangle().frame(width: 20, height: 10).offset(x: x).id("o") }
+        .justify(.center)
+}"#;
     let mut rtl = opened_at(source, 100.0, 60.0, true);
     rtl.set(rtl.slot("x").unwrap(), 9.into());
     rtl.update(1.0);
@@ -228,14 +256,25 @@ fn moved(view: &View, id: &str, now: f64) -> Style {
 
 #[test]
 fn slides_and_key_frames_come_from_the_trailing_side() {
-    let source = r#"
-state shown = false
-VStack(alignment: .leading, spacing: 0) {
-    if shown { Rect().frame(width: 40, height: 40).keyframes(x: [10, 20], duration: 1).id("k") }
-    if shown { Rect().frame(width: 20, height: 10).transition(.slideLeading).id("s") }
-    if shown { Rect().frame(width: 20, height: 10).transition(.slideRight).id("r") }
-}
-"#;
+    let source = r#"component Page(shown: bool = false) {
+    VStack {
+        if shown {
+            Rectangle().frame(width: 40, height: 40).keyframes(x: [10, 20], duration: 1).id("k")
+        }
+        if shown {
+            Rectangle()
+                .frame(width: 20, height: 10)
+                .transition(.slide(.leading) + .fade, out: .fade)
+                .id("s")
+        }
+        if shown {
+            Rectangle()
+                .frame(width: 20, height: 10)
+                .transition(.slide(.trailing), out: .fade)
+                .id("r")
+        }
+    }.justify(.center)
+}"#;
     for (right_to_left, sign) in [(false, 1.0), (true, -1.0)] {
         let mut view = opened_at(source, 100.0, 200.0, right_to_left);
         view.set(view.slot("shown").unwrap(), true.into());
@@ -280,9 +319,8 @@ fn assert_mirrored(what: &str, pair: &[View; 2], width: f64, now: f64) {
     }
 }
 
-fn assert_moves_as_a_mirror(what: &str, body: &str, updates: &[(f64, bool)]) {
-    let source = format!("state on = false\n{body}");
-    let mut pair = [false, true].map(|right_to_left| opened_at(&source, 300.0, 200.0, right_to_left));
+fn assert_moves_as_a_mirror(what: &str, source: &str, updates: &[(f64, bool)]) {
+    let mut pair = [false, true].map(|right_to_left| opened_at(source, 300.0, 200.0, right_to_left));
     for (k, &(at, on)) in updates.iter().enumerate() {
         for view in &mut pair {
             view.set(view.slot("on").unwrap(), on.into());
@@ -306,32 +344,35 @@ const BACK_IN_THE_DELAY: [(f64, bool); 2] = [(1.0, true), (1.1, false)];
 
 #[test]
 fn a_view_that_leaves_stays_beside_the_views_it_was_beside() {
-    let row = |own: &str, leaving: &str, meta: &str| {
-        format!(
-            r#"{meta}
-VStack(alignment: .leading, spacing: 0) {{
-    HStack(spacing: 0) {{
-        Rect().fill("red").frame(width: 20, height: 10)
-        if !on {{ HStack(spacing: 0) {{ Rect().fill("blue").frame(width: 30, height: 10) }}{leaving} }}
-    }}{own}
-    Spacer()
-}}
-"#
-        )
+    let body = r#"extern color blue, red
+
+component Page(on: bool = false) {
+    VStack {
+        HStack {
+            Rectangle().fill(.red).frame(width: 20, height: 10)
+            if !on {
+                HStack { Rectangle().fill(.blue).frame(width: 30, height: 10) }LEAVING
+            }
+        }OWN
+        Spacer()
+    }PAGE
+}"#;
+    let row = |own: &str, leaving: &str, page: &str| {
+        body.replace("OWN", own).replace("LEAVING", leaving).replace("PAGE", page)
     };
-    let fades = ".animation(duration: 1).transition(.fade)";
-    let slides = ".animation(duration: 1).transition(.slideTrailing)";
+    let fades = ".animation(.ease(1), for: .all).transition(.fade)";
+    let slides = ".animation(.ease(1), for: .all).transition(.slide(.trailing))";
     for updates in [&ONCE[..], &INTERRUPTED] {
         assert_moves_as_a_mirror("a view fades out", &row("", fades, ""), updates);
         assert_moves_as_a_mirror("a view slides out", &row("", slides, ""), updates);
-        assert_moves_as_a_mirror("its row glides", &row(".animation(duration: 0.5)", fades, ""), updates);
+        assert_moves_as_a_mirror("its row glides", &row(".animation(.ease(0.5), for: .all)", fades, ""), updates);
         assert_moves_as_a_mirror(
             "the page glides",
-            &row("", ".transition(.fade)", "meta structuralAnimation = 1"),
+            &row("", ".transition(.fade)", ".contentAnimation(.easeOut(1))"),
             updates,
         );
     }
-    let mut rtl = opened_at(&format!("state on = false\n{}", row("", fades, "")), 300.0, 200.0, true);
+    let mut rtl = opened_at(&row("", fades, ""), 300.0, 200.0, true);
     rtl.set(rtl.slot("on").unwrap(), true.into());
     rtl.update(1.0);
     let leaving = spans(&rtl, 1.0).into_iter().find(|s| s.2 == 30.0).unwrap();
@@ -340,59 +381,74 @@ VStack(alignment: .leading, spacing: 0) {{
 
 #[test]
 fn a_text_that_swaps_in_a_row_that_hugs_fades_out_in_its_place() {
-    let body = r#"
-VStack(alignment: .leading, spacing: 0) {
-    HStack(spacing: 0) {
-        Text(on ? "longer words here" : "9").contentTransition(.fade)
-        Rect().fill("red").frame(width: on ? 10 : 40, height: 10)
-    }OWN
-    Spacer()
-}
-"#;
+    let body = r#"extern color red
+
+component Page(on: bool = false) {
+    VStack {
+        HStack {
+            Text(on ? "longer words here" : "9").textTransition(.fade)
+            Rectangle().fill(.red).frame(width: on ? 10 : 40, height: 10)
+        }OWN
+        Spacer()
+    }
+}"#;
     for updates in [&ONCE[..], &INTERRUPTED] {
         assert_moves_as_a_mirror("a text swaps", &body.replace("OWN", ""), updates);
-        assert_moves_as_a_mirror("its row glides", &body.replace("OWN", ".animation(duration: 1)"), updates);
+        assert_moves_as_a_mirror("its row glides", &body.replace("OWN", ".animation(.ease(1), for: .all)"), updates);
     }
 }
 
 #[test]
 fn children_keep_their_distance_from_the_leading_edge_of_a_container_that_widens() {
-    let body = r##"
-VStack(alignment: .leading, spacing: 0) {
-    VStack(alignment: .leading, spacing: 0) {
-        Rect().fill("red").frame(width: 20, height: 10)CHILD
-        Rect().fill("green").frame(height: 10).margin(leading: 5)CHILD
-        Rect().fill("blue").frame(width: 20, height: 10).alignSelf(.trailing)CHILD
-        Rect().fill("pink").frame(width: 20, height: 10).alignSelf(.center)CHILD
-        HStack(spacing: 0) { Spacer(); Rect().fill("teal").frame(width: 8, height: 10) }CHILD
-        if on { Rect().fill("gray").frame(width: 12, height: 10) }
-    }.frame(width: on ? 200 : 100).background("#eeeeee")OWN
-    Spacer()
-}
-"##;
+    let body = r#"extern color blue, gray, green, pink, red, teal
+
+component Page(on: bool = false) {
+    VStack {
+        VStack {
+            Rectangle().fill(.red).frame(width: 20, height: 10)CHILD
+            Rectangle().fill(.green).frame(height: 10).margin(leading: 5)CHILD
+            Rectangle().fill(.blue).frame(width: 20, height: 10).alignSelf(.trailing)CHILD
+            Rectangle().fill(.pink).frame(width: 20, height: 10).alignSelf(.center)CHILD
+            HStack {
+                Spacer()
+                Rectangle().fill(.teal).frame(width: 8, height: 10)
+            }CHILD
+            if on { Rectangle().fill(.gray).frame(width: 12, height: 10) }
+        }.frame(width: on ? 200 : 100).background(#eee)OWN
+        Spacer()
+    }
+}"#;
     let page = |own: &str, child: &str| body.replace("OWN", own).replace("CHILD", child);
-    let glides = ".animation(duration: 1, curve: \"linear\")";
+    let glides = ".animation(.linear(1), for: .all)";
     for updates in [&ONCE[..], &INTERRUPTED] {
         assert_moves_as_a_mirror("the container glides", &page(glides, ""), updates);
         assert_moves_as_a_mirror("the children glide", &page("", glides), updates);
         assert_moves_as_a_mirror("both glide alike", &page(glides, glides), updates);
-        assert_moves_as_a_mirror("the container springs", &page(".animation(.spring)", ""), updates);
+        assert_moves_as_a_mirror(
+            "the container springs",
+            &page(".animation(.spring(duration: 0.5), for: .all)", ""),
+            updates,
+        );
     }
 }
 
 #[test]
 fn a_view_that_arrives_in_a_container_that_already_widens_stays_at_its_leading_edge() {
-    let source = r##"
-state on = false
-state more = false
-VStack(alignment: .leading, spacing: 0) {
-    VStack(alignment: .leading, spacing: 0) {
-        if more { Rect().fill("gray").frame(width: 12, height: 10) }
-        Rect().fill("red").frame(width: 20, height: 10)
-    }.frame(width: on ? 200 : 100, height: 50).background("#eeeeee").animation(duration: 1)
-    Spacer()
-}
-"##;
+    let source = r"extern color gray, red
+
+component Page(on: bool = false, more: bool = false) {
+    VStack {
+        VStack {
+            if more { Rectangle().fill(.gray).frame(width: 12, height: 10) }
+            Rectangle().fill(.red).frame(width: 20, height: 10)
+        }
+        .justify(.center)
+        .frame(width: on ? 200 : 100, height: 50)
+        .background(#eee)
+        .animation(.ease(1), for: .all)
+        Spacer()
+    }
+}";
     let mut pair = [false, true].map(|right_to_left| opened_at(source, 300.0, 200.0, right_to_left));
     for (name, at) in [("on", 1.0), ("more", 1.3)] {
         for view in &mut pair {
@@ -408,82 +464,185 @@ VStack(alignment: .leading, spacing: 0) {
 const GLIDING: [(&str, &str); 9] = [
     (
         "a view comes back to a row",
-        r#"HStack(spacing: 0) {
-    Rect().fill("red").frame(width: 20, height: 10)
-    HStack(spacing: 0) {
-        Rect().fill("blue").frame(width: 30, height: 10)KID
-        HStack(spacing: 0) { Rect().fill("teal").frame(width: 12, height: 10)KID }
-    }.background("gray")OWN.transition(.fade).hidden(on)
+        r#"extern color blue, gray, red, teal
+
+component Page(on: bool = false) {
+    VStack {
+        HStack {
+            Rectangle().fill(.red).frame(width: 20, height: 10)
+            HStack {
+                Rectangle().fill(.blue).frame(width: 30, height: 10)KID
+                HStack { Rectangle().fill(.teal).frame(width: 12, height: 10)KID }
+            }.background(.gray)OWN.transition(.fade).hidden(on)
+        }
+        Spacer()
+    }PAGE
 }"#,
     ),
     (
         "a container comes back with its child at the other side",
-        r#"ZStack(alignment: .trailing) {
-    HStack(spacing: 0) { Rect().fill("red").frame(width: 20, height: 10)KID; Spacer() }.frame(width: 160)
-}.hidden(on)OWN"#,
+        r#"extern color red
+
+component Page(on: bool = false) {
+    VStack {
+        ZStack(alignment: .trailing) {
+            HStack {
+                Rectangle().fill(.red).frame(width: 20, height: 10)KID
+                Spacer()
+            }.frame(width: 160)
+        }.hidden(on)OWN
+        Spacer()
+    }PAGE
+}"#,
     ),
     (
         "a view goes and comes back",
-        r#"HStack(spacing: 0) {
-    Rect().fill("red").frame(width: 20, height: 10)
-    if !on { HStack(spacing: 0) { Rect().fill("blue").frame(width: 30, height: 10)KID }OWN.transition(.fade) }
+        r#"extern color blue, red
+
+component Page(on: bool = false) {
+    VStack {
+        HStack {
+            Rectangle().fill(.red).frame(width: 20, height: 10)
+            if !on {
+                HStack { Rectangle().fill(.blue).frame(width: 30, height: 10)KID }
+                    OWN
+                    .transition(.fade)
+            }
+        }
+        Spacer()
+    }PAGE
 }"#,
     ),
     (
         "a view comes at the far side",
-        r#"HStack(spacing: 0) {
-    Spacer()
-    HStack(spacing: 0) {
-        if on { Rect().fill("blue").frame(width: 30, height: 10).transition(.fade)KID }
-        Rect().fill("red").frame(width: 20, height: 10)
-    }.background("gray")OWN
+        r#"extern color blue, gray, red
+
+component Page(on: bool = false) {
+    VStack {
+        HStack {
+            Spacer()
+            HStack {
+                if on {
+                    Rectangle()
+                        .fill(.blue)
+                        .frame(width: 30, height: 10)
+                        .transition(.fade)
+                        KID
+                }
+                Rectangle().fill(.red).frame(width: 20, height: 10)
+            }.background(.gray)OWN
+        }
+        Spacer()
+    }PAGE
 }"#,
     ),
     (
         "a text swaps in a row that glides",
-        r#"HStack(spacing: 0) { Text(on ? "one" : "two and three").contentTransition(.fade)KID }
-    .frame(width: on ? 168 : 106)OWN"#,
+        r#"component Page(on: bool = false) {
+    VStack {
+        HStack { Text(on ? "one" : "two and three").textTransition(.fade)KID }
+            .justify(.center)
+            .frame(width: on ? 168 : 106)
+            OWN
+        Spacer()
+    }PAGE
+}"#,
     ),
     (
         "a view comes from another place",
-        r#"HStack(spacing: 0) {
-    if on { Rect().fill("blue").frame(width: 20, height: 10).matchedGeometry("m")KID }
-    Spacer()
-}.frame(width: on ? 200 : 100, height: 20)OWN
-HStack(spacing: 0) {
-    Rect().fill("red").frame(width: 60, height: 10)
-    if !on { Rect().fill("blue").frame(width: 20, height: 10).matchedGeometry("m")KID }
+        r#"extern color blue, red
+
+component Page(on: bool = false) {
+    VStack {
+        HStack {
+            if on {
+                Rectangle()
+                    .fill(.blue)
+                    .frame(width: 20, height: 10)
+                    .matchedGeometry("m")
+                    KID
+            }
+            Spacer()
+        }.frame(width: on ? 200 : 100, height: 20)OWN
+        HStack {
+            Rectangle().fill(.red).frame(width: 60, height: 10)
+            if !on {
+                Rectangle()
+                    .fill(.blue)
+                    .frame(width: 20, height: 10)
+                    .matchedGeometry("m")
+                    KID
+            }
+        }
+        Spacer()
+    }PAGE
 }"#,
     ),
     (
         "a container opens from nothing",
-        r#"HStack(spacing: 0) { Rect().fill("red").frame(width: 20, height: 10)KID }.frame(width: on ? 200 : 0, height: 20)OWN"#,
+        r#"extern color red
+
+component Page(on: bool = false) {
+    VStack {
+        HStack { Rectangle().fill(.red).frame(width: 20, height: 10)KID }
+            .justify(.center)
+            .frame(width: on ? 200 : 0, height: 20)
+            OWN
+        Spacer()
+    }PAGE
+}"#,
     ),
     (
         "a child grows on another curve",
-        r#"VStack(alignment: .leading, spacing: 0) {
-    Rect().fill("red").frame(width: 20, height: on ? 100 : 10).animation(duration: 2, curve: "linear")
-    Rect().fill("blue").frame(width: on ? 60 : 20, height: 10).offset(x: on ? 8 : 0).animation(.bouncy)
-}.frame(width: on ? 200 : 100, height: 120)OWN"#,
+        r#"extern color blue, red
+
+component Page(on: bool = false) {
+    VStack {
+        VStack {
+            Rectangle()
+                .fill(.red)
+                .frame(width: 20, height: on ? 100 : 10)
+                .animation(.linear(2), for: .all)
+            Rectangle()
+                .fill(.blue)
+                .frame(width: on ? 60 : 20, height: 10)
+                .offset(x: on ? 8 : 0)
+                .animation(.spring(duration: 0.5, bounce: 0.3), for: .all)
+        }.justify(.center).frame(width: on ? 200 : 100, height: 120)OWN
+        Spacer()
+    }PAGE
+}"#,
     ),
     (
         "both wait before they glide",
-        r#"HStack(spacing: 0) { Rect().fill("red").frame(width: 20, height: 10).animation(duration: 1, delay: 0.2); Spacer() }
-    .frame(width: on ? 200 : 100).background("gray").animation(duration: 1, delay: 0.2)"#,
+        r#"extern color gray, red
+
+component Page(on: bool = false) {
+    VStack {
+        HStack {
+            Rectangle()
+                .fill(.red)
+                .frame(width: 20, height: 10)
+                .animation(.ease(1).delay(0.2), for: .all)
+            Spacer()
+        }.frame(width: on ? 200 : 100).background(.gray).animation(.ease(1).delay(0.2), for: .all)
+        Spacer()
+    }PAGE
+}"#,
     ),
 ];
 
 #[test]
 fn a_container_that_glides_wider_moves_its_children_as_a_mirror() {
-    let glides = ".animation(duration: 1)";
+    let glides = ".animation(.ease(1), for: .all)";
     for (what, body) in GLIDING {
-        for (meta, own, kid) in
-            [("", glides, ""), ("", glides, glides), ("", "", glides), ("meta structuralAnimation = 1", "", "")]
+        for (page, own, kid) in
+            [("", glides, ""), ("", glides, glides), ("", "", glides), (".contentAnimation(.easeOut(1))", "", "")]
         {
-            let body = body.replace("OWN", own).replace("KID", kid);
-            let page = format!("{meta}\nVStack(alignment: .leading, spacing: 0) {{\n{body}\nSpacer()\n}}\n");
+            let what = format!("{what}, page '{page}' own '{own}' child '{kid}'");
+            let source = body.replace("OWN", own).replace("KID", kid).replace("PAGE", page);
             for updates in [&ONCE[..], &INTERRUPTED, &BACK_AT_ONCE, &BACK_IN_THE_DELAY] {
-                assert_moves_as_a_mirror(&format!("{what}, {meta} own '{own}' child '{kid}'"), &page, updates);
+                assert_moves_as_a_mirror(&what, &source, updates);
             }
         }
     }
@@ -491,14 +650,17 @@ fn a_container_that_glides_wider_moves_its_children_as_a_mirror() {
 
 #[test]
 fn a_child_beside_a_gliding_edge_is_sent_once() {
-    let source = r#"
-state on = false
-VStack(alignment: .leading, spacing: 0) {
-    HStack(spacing: 0) { Rect().fill("red").frame(width: 20, height: 10).id("child"); Spacer() }
-        .frame(width: on ? 200 : 100).animation(duration: 1)
-    Spacer()
-}
-"#;
+    let source = r#"extern color red
+
+component Page(on: bool = false) {
+    VStack {
+        HStack {
+            Rectangle().fill(.red).frame(width: 20, height: 10).id("child")
+            Spacer()
+        }.frame(width: on ? 200 : 100).animation(.ease(1), for: .all)
+        Spacer()
+    }
+}"#;
     let mut view = opened_at(source, 300.0, 200.0, true);
     view.set(view.slot("on").unwrap(), true.into());
     view.update(1.0);
@@ -516,30 +678,37 @@ VStack(alignment: .leading, spacing: 0) {
 
 #[test]
 fn a_parent_and_the_parent_around_it_may_both_change_their_width() {
-    let body = r##"
-VStack(alignment: .leading, spacing: 0) {
-    VStack(alignment: .leading, spacing: 0) {
-        HStack(spacing: 0) {
-            Rect().fill("red").frame(width: 20, height: 10)
-            Spacer()
-            Rect().fill("blue").frame(width: 10, height: 10)
-        }.frame(width: on ? 60 : 90).background("#cccccc")INNER
-        HStack(spacing: 0) {
-            Rect().fill("green").frame(width: 20, height: 10)
-            if on { Rect().fill("teal").frame(width: 30, height: 10).transition(.fade) }
-        }.background("#dddddd")INNER
-        Rect().fill("pink").frame(width: 15, height: 10)
-    }.frame(width: on ? 200 : 100).background("#eeeeee")OUTER
-    Spacer()
-}
-"##;
-    let glides = ".animation(duration: 1)";
+    let body = r#"extern color blue, green, pink, red, teal
+
+component Page(on: bool = false) {
+    VStack {
+        VStack {
+            HStack {
+                Rectangle().fill(.red).frame(width: 20, height: 10)
+                Spacer()
+                Rectangle().fill(.blue).frame(width: 10, height: 10)
+            }.frame(width: on ? 60 : 90).background(#ccc)INNER
+            HStack {
+                Rectangle().fill(.green).frame(width: 20, height: 10)
+                if on {
+                    Rectangle()
+                        .fill(.teal)
+                        .frame(width: 30, height: 10)
+                        .transition(.fade)
+                }
+            }.background(#ddd)INNER
+            Rectangle().fill(.pink).frame(width: 15, height: 10)
+        }.frame(width: on ? 200 : 100).background(#eee)OUTER
+        Spacer()
+    }PAGE
+}"#;
+    let glides = ".animation(.ease(1), for: .all)";
     for updates in [&ONCE[..], &INTERRUPTED] {
         for (outer, inner) in [("", ""), (glides, ""), ("", glides), (glides, glides)] {
-            let page = body.replace("OUTER", outer).replace("INNER", inner);
+            let page = body.replace("OUTER", outer).replace("INNER", inner).replace("PAGE", "");
             assert_moves_as_a_mirror(&format!("outer '{outer}' and inner '{inner}'"), &page, updates);
         }
-        let page = format!("meta structuralAnimation = 1{}", body.replace("OUTER", "").replace("INNER", ""));
+        let page = body.replace("OUTER", "").replace("INNER", "").replace("PAGE", ".contentAnimation(.easeOut(1))");
         assert_moves_as_a_mirror("the page glides", &page, updates);
     }
 }
@@ -561,21 +730,22 @@ fn assert_drawn_mirrored(what: &str, pair: &mut [View; 2], width: f64, now: f64)
 
 #[test]
 fn a_scroll_across_moves_on_while_its_width_glides() {
-    let body = r##"
-state on = false
-VStack(alignment: .leading, spacing: 0) {
-    VStack(alignment: .leading, spacing: 0) {
-        ScrollView(.horizontal) {
-            HStack(spacing: 0) {
-                Rect().fill("red").frame(width: 100, height: 10)
-                Rect().fill("blue").frame(width: 400, height: 10)
-            }
-        }.frame(height: 10).id("s")OWN
-    }.frame(width: on ? 200 : 100).background("#eeeeee")AROUND
-    Spacer()
-}
-"##;
-    let glides = ".animation(duration: 1)";
+    let body = r#"extern color blue, red
+
+component Page(on: bool = false) {
+    VStack {
+        VStack {
+            ScrollView(.horizontal) {
+                HStack {
+                    Rectangle().fill(.red).frame(width: 100, height: 10)
+                    Rectangle().fill(.blue).frame(width: 400, height: 10)
+                }
+            }.frame(height: 10).id("s")OWN
+        }.frame(width: on ? 200 : 100).background(#eee)AROUND
+        Spacer()
+    }
+}"#;
+    let glides = ".animation(.ease(1), for: .all)";
     for (around, own) in [("", ""), (glides, ""), ("", glides), (glides, glides)] {
         let source = body.replace("AROUND", around).replace("OWN", own);
         let what = format!("around '{around}' and own '{own}'");
@@ -598,17 +768,27 @@ VStack(alignment: .leading, spacing: 0) {
 #[test]
 fn a_held_row_stays_under_the_pointer_while_its_list_widens() {
     use loom_page::pointer::{DOWN, MOVE, UP};
-    let body = r##"
-state on = false
-state rows = range(4)
-VStack(alignment: .leading, spacing: 0) {
-    VStack(alignment: .leading, spacing: 0) {
-        for r in rows key r { Text("row \(r)").frame(width: 80, height: 40) }.onMove { rows.move(from: from, to: to) }
-    }.frame(width: on ? 200 : 100).background("#eeeeee")OWN
-    Spacer()
-}
-"##;
-    for (own, [early, late]) in [("", [50.0, 90.0]), (".animation(duration: 1)", [36.0, 38.0])] {
+    let body = r#"component Page(on: bool = false) {
+    state rows = range(4)
+
+    VStack {
+        VStack {
+            for r in rows {
+                Text("row \(r)").frame(width: 80, height: 40)
+            }
+            .onMove { e =>
+                rows.move(
+                    from: rows.findIndex(item => item == e.key),
+                    before: e.before == nil
+                        ? rows.count()
+                        : rows.findIndex(item => item == e.before)
+                )
+            }
+        }.frame(width: on ? 200 : 100).background(#eee)OWN
+        Spacer()
+    }
+}"#;
+    for (own, [early, late]) in [("", [50.0, 90.0]), (".animation(.ease(1), for: .all)", [36.0, 38.0])] {
         let source = body.replace("OWN", own);
         let what = format!("own '{own}'");
         let mut pair = [false, true].map(|right_to_left| opened_at(&source, 300.0, 200.0, right_to_left));
@@ -638,53 +818,87 @@ VStack(alignment: .leading, spacing: 0) {
     }
 }
 
-#[test]
-fn a_row_dropped_as_its_list_changes_width_lands_where_its_mirror_does() {
+fn drop_a_row(what: &str, pair: &mut [View; 2]) {
     use loom_page::pointer::{DOWN, MOVE, UP};
-    let body = r##"
-state on = false
-state rows = range(4)
-VStack(alignment: .leading, spacing: 0) {
-    VStack(alignment: .leading, spacing: 0) {
-        for r in rows key r { Text("row \(r)").frame(width: ROW, height: 40) }.onMove { rows.move(from: from, to: to); on = true }
-    }LIST
-    Spacer()
-}
-"##;
-    for (row, list) in [
-        ("80", ".frame(width: on ? 200 : 100)"),
-        ("80", ".frame(width: on ? 200 : 100).animation(duration: 1)"),
-        ("lifted ? 140 : 100", ""),
-    ] {
-        let source = body.replace("ROW", row).replace("LIST", list);
-        let mut pair = [false, true].map(|right_to_left| opened_at(&source, 300.0, 200.0, right_to_left));
-        for (at, action, y) in [(1.0, DOWN, 20.0), (1.05, MOVE, 32.0), (1.1, MOVE, 70.0), (1.5, UP, 70.0)] {
-            for (view, x) in pair.iter_mut().zip([30.0, 270.0]) {
-                press(view, action, (x, y), at);
-            }
-            for step in 0..6 {
-                assert_drawn_mirrored(&format!("{row}{list}"), &mut pair, 300.0, at + 0.05 * f64::from(step));
-            }
+    for (at, action, y) in [(1.0, DOWN, 20.0), (1.05, MOVE, 32.0), (1.1, MOVE, 70.0), (1.5, UP, 70.0)] {
+        for (view, x) in pair.iter_mut().zip([30.0, 270.0]) {
+            press(view, action, (x, y), at);
         }
-        for view in &pair {
-            assert_eq!(view.slots()[view.slot("on").unwrap()], true.into());
+        for step in 0..6 {
+            assert_drawn_mirrored(what, pair, 300.0, at + 0.05 * f64::from(step));
         }
+    }
+    for view in pair.iter() {
+        assert_eq!(view.slots()[view.slot("on").unwrap()], true.into());
     }
 }
 
 #[test]
-fn a_child_goes_on_from_where_it_is_when_its_gliding_container_turns() {
-    let source = r##"
-state on = false
-state turned = false
-VStack(alignment: .leading, spacing: 0) {
-    HStack(spacing: 0) {
-        Rect().fill("red").frame(width: 20, height: 10).id("kid").animation(duration: 1)
+fn a_row_dropped_as_its_list_changes_width_lands_where_its_mirror_does() {
+    let body = r#"component Page {
+    state on = false
+    state rows = range(4)
+
+    VStack {
+        VStack {
+            for r in rows {
+                Text("row \(r)").frame(width: 80, height: 40)
+            }.onMove { e =>
+                rows.move(
+                    from: rows.findIndex(item => item == e.key),
+                    before: e.before == nil
+                        ? rows.count()
+                        : rows.findIndex(item => item == e.before)
+                )
+                on = true
+            }
+        }LIST
         Spacer()
-    }.frame(width: on ? 200 : 100, height: 20).layoutDirection(turned ? .leftToRight : .rightToLeft).animation(duration: 1)
+    }
+}"#;
+    for list in [".frame(width: on ? 200 : 100)", ".frame(width: on ? 200 : 100).animation(.ease(1), for: .all)"] {
+        let source = body.replace("LIST", list);
+        let mut pair = [false, true].map(|right_to_left| opened_at(&source, 300.0, 200.0, right_to_left));
+        drop_a_row(list, &mut pair);
+    }
+}
+
+#[test]
+fn a_row_that_is_narrower_once_dropped_lands_where_its_mirror_does() {
+    let source = r#"
+state on = false
+state rows = range(4)
+VStack(alignment: .leading, spacing: 0) {
+    VStack(alignment: .leading, spacing: 0) {
+        for r in rows key r { Text("row \(r)").frame(width: lifted ? 140 : 100, height: 40) }.onMove { rows.move(from: from, to: to); on = true }
+    }
     Spacer()
 }
-"##;
+"#;
+    let mut pair = [false, true].map(|right_to_left| old_opened_at(source, 300.0, 200.0, right_to_left));
+    drop_a_row("lifted", &mut pair);
+}
+
+#[test]
+fn a_child_goes_on_from_where_it_is_when_its_gliding_container_turns() {
+    let source = r#"extern color red
+
+component Page(on: bool = false, turned: bool = false) {
+    VStack {
+        HStack {
+            Rectangle()
+                .fill(.red)
+                .frame(width: 20, height: 10)
+                .id("kid")
+                .animation(.ease(1), for: .all)
+            Spacer()
+        }
+        .frame(width: on ? 200 : 100, height: 20)
+        .direction(turned ? .leftToRight : .rightToLeft)
+        .animation(.ease(1), for: .all)
+        Spacer()
+    }
+}"#;
     let mut view = opened_at(source, 300.0, 200.0, false);
     view.set(view.slot("on").unwrap(), true.into());
     view.update(1.0);
@@ -704,22 +918,26 @@ VStack(alignment: .leading, spacing: 0) {
 fn an_offset_that_changes_mid_glide_is_told_with_the_glide_that_plays_on_it() {
     use loom_page::drawing::{CHANGE_ADDED, CHANGE_ANIMATIONS};
     use loom_page::motion::OFFSET;
-    let source = r##"
-meta structuralAnimation = 1
-state here = false
-state on = false
-state more = false
-state far = false
-VStack(alignment: .leading, spacing: 0) {
-    HStack(spacing: 0) {
-        if more { Rect().fill("blue").frame(width: 30, height: 10) }
-        if here { Rect().fill("red").frame(width: 20, height: 10).offset(x: far ? 14 : 4).transition(.slideLeading).id("kid") }
+    let source = r#"extern color blue, red
+
+component Page(here: bool = false, on: bool = false, more: bool = false, far: bool = false) {
+    VStack {
+        HStack {
+            if more { Rectangle().fill(.blue).frame(width: 30, height: 10) }
+            if here {
+                Rectangle()
+                    .fill(.red)
+                    .frame(width: 20, height: 10)
+                    .offset(x: far ? 14 : 4)
+                    .transition(.slide(.leading) + .fade, out: .fade)
+                    .id("kid")
+            }
+            Spacer()
+            if on { Rectangle().fill(.blue).frame(width: 6, height: 10) }
+        }.frame(width: on ? 200 : 100)
         Spacer()
-        if on { Rect().fill("blue").frame(width: 6, height: 10) }
-    }.frame(width: on ? 200 : 100)
-    Spacer()
-}
-"##;
+    }.contentAnimation(.easeOut(1))
+}"#;
     let mut view = opened_at(source, 300.0, 200.0, true);
     let mut told = Vec::new();
     let mut ids = Vec::new();
@@ -738,19 +956,28 @@ VStack(alignment: .leading, spacing: 0) {
     assert!(ids[2].is_some() && ids[2] != ids[3], "{ids:?}");
 }
 
-const READ: &str = r#"
-state a = false
-state b = false
-state other = 0
-VStack(alignment: .leading, spacing: 0) {
-    Text("other \(other)").id("other")
-    VStack(alignment: .leading, spacing: 0) {
-        Rect().fill("red").frame(width: 20, height: 10).id("still")
-        Rect().fill("red").frame(width: 20, height: 10).margin(leading: a ? 30 : 0).animation(duration: 1).id("with")
-        Rect().fill("red").frame(width: 20, height: 10).offset(x: b ? 9 : 0).animation(duration: 3).id("own")
-    }.frame(width: a ? 200 : 100).animation(duration: 1).id("glides")
-}
-"#;
+const READ: &str = r#"extern color red
+
+component Page(a: bool = false, b: bool = false, other: int = 0) {
+    VStack {
+        Text("other \(other)").id("other")
+        VStack {
+            Rectangle().fill(.red).frame(width: 20, height: 10).id("still")
+            Rectangle()
+                .fill(.red)
+                .frame(width: 20, height: 10)
+                .margin(leading: a ? 30 : 0)
+                .animation(.ease(1), for: .all)
+                .id("with")
+            Rectangle()
+                .fill(.red)
+                .frame(width: 20, height: 10)
+                .offset(x: b ? 9 : 0)
+                .animation(.ease(3), for: .all)
+                .id("own")
+        }.frame(width: a ? 200 : 100).animation(.ease(1), for: .all).id("glides")
+    }.justify(.center)
+}"#;
 
 type Read = Vec<(u32, Vec<loom_page::motion::Running>)>;
 
@@ -821,16 +1048,19 @@ fn a_child_is_told_a_glide_once_and_keeps_its_id_until_the_next() {
 
 #[test]
 fn a_child_that_a_gliding_container_leaves_in_place_plays_nothing() {
-    let source = r#"
-state wide = false
-on widen() { withAnimation(1) { wide = true } }
-VStack(alignment: .leading, spacing: 0) {
-    VStack(alignment: .trailing, spacing: 0) {
-        Rect().fill("red").frame(width: 20, height: 10).id("child")
-    }.frame(width: wide ? 200 : 100).id("glides")
-    Rect().fill("red").frame(width: 300, height: 10)
-}
-"#;
+    let source = r#"extern color red
+
+component Page {
+    state wide = false
+    public func widen() { withAnimation(.ease(1)) { wide = true } }
+
+    VStack {
+        VStack(alignment: .trailing) {
+            Rectangle().fill(.red).frame(width: 20, height: 10).id("child")
+        }.frame(width: wide ? 200 : 100).id("glides")
+        Rectangle().fill(.red).frame(width: 300, height: 10)
+    }.justify(.center)
+}"#;
     for (turned, leading, trailing) in [(false, 0, 1), (true, 1, 0)] {
         for (side, plays) in [(".leading", leading), (".trailing", trailing)] {
             let mut view = opened(&source.replace(".trailing", side), turned);
@@ -844,12 +1074,15 @@ VStack(alignment: .leading, spacing: 0) {
 
 #[test]
 fn a_view_without_an_offset_plays_none_when_it_gets_a_style() {
-    let source = r#"
-state a = false
-VStack {
-    Rect().frame(width: 100, height: 40).id("still").animation(duration: 1).opacity(a ? 0.5 : 1)
-}
-"#;
+    let source = r#"component Page(a: bool = false) {
+    VStack(spacing: 8, alignment: .center) {
+        Rectangle()
+            .frame(width: 100, height: 40)
+            .id("still")
+            .animation(.ease(1), for: .all)
+            .opacity(a ? 0.5 : 1)
+    }.justify(.center)
+}"#;
     for right_to_left in [false, true] {
         let mut view = opened(source, right_to_left);
         for (at, a) in [(1.0, true), (1.2, false)] {
@@ -865,30 +1098,58 @@ VStack {
 #[test]
 fn a_child_that_starts_to_move_halfway_through_a_glide_moves_as_a_mirror() {
     use loom_page::pointer::{DOWN, MOVE, UP};
-    let body = r##"
-state on = false
-state more = false
-state rows = range(3)
-VStack(alignment: .leading, spacing: 0) {
-    VStack(alignment: .leading, spacing: 0) {
-        KIDS
-        for r in rows key r { Text("row \(r)").frame(width: 80, height: 40) }.onMove { rows.move(from: from, to: to) }
-    }.frame(width: on ? 200 : 100).background("#eeeeee").animation(duration: 1)
-    Spacer()
-}
-"##;
+    let body = r#"extern color blue, red
+
+component Page(on: bool = false, more: bool = false) {
+    state rows = range(3)
+
+    VStack {
+        VStack {
+            KIDS
+            for r in rows {
+                Text("row \(r)").frame(width: 80, height: 40)
+            }
+            .onMove { e =>
+                rows.move(
+                    from: rows.findIndex(item => item == e.key),
+                    before: e.before == nil
+                        ? rows.count()
+                        : rows.findIndex(item => item == e.before)
+                )
+            }
+        }.frame(width: on ? 200 : 100).background(#eee).animation(.ease(1), for: .all)
+        Spacer()
+    }
+}"#;
     let kids = [
         (
             "an offset",
-            r#"Rect().fill("red").frame(width: 20, height: 10).offset(x: more ? 30 : 0).animation(duration: 0.4)"#,
+            r#"Rectangle()
+                .fill(.red)
+                .frame(width: 20, height: 10)
+                .offset(x: more ? 30 : 0)
+                .animation(.ease(0.4), for: .all)"#,
         ),
-        ("a slide", r#"if more { Rect().fill("red").frame(width: 20, height: 10).transition(.slideLeading) }"#),
+        (
+            "a slide",
+            r#"if more {
+                Rectangle()
+                    .fill(.red)
+                    .frame(width: 20, height: 10)
+                    .transition(.slide(.leading) + .fade, out: .fade)
+            }"#,
+        ),
         (
             "another place",
-            r#"HStack(spacing: 0) {
-            if more { Rect().fill("blue").frame(width: 30, height: 10).transition(.fade) }
-            Rect().fill("red").frame(width: 20, height: 10).animation(duration: 0.4)
-        }"#,
+            r#"HStack {
+                if more {
+                    Rectangle()
+                        .fill(.blue)
+                        .frame(width: 30, height: 10)
+                        .transition(.fade)
+                }
+                Rectangle().fill(.red).frame(width: 20, height: 10).animation(.ease(0.4), for: .all)
+            }"#,
         ),
     ];
     for (what, kid) in kids {
@@ -930,17 +1191,19 @@ VStack(alignment: .leading, spacing: 0) {
     assert_drawn_mirrored("a drag", &mut pair, 300.0, 9.0);
 }
 
-const STRIP: &str = r#"
-import scroll
-state seen = 0.0
-on jump() { scroll.toOffset("s", 0.0) }
-ScrollView(.horizontal, offset: $seen) {
-    HStack(spacing: 0) {
-        Rect().fill("red").frame(width: 100, height: 10).id("first")
-        Rect().fill("blue").frame(width: 200, height: 10)
-    }
-}.frame(width: 100, height: 10).id("s")
-"#;
+const STRIP: &str = r#"extern color blue, red
+
+component Page {
+    state seen = 0.0
+    public func jump() { scroll.to("s", offset: 0.0) }
+
+    ScrollView(.horizontal, offset: $seen) {
+        HStack {
+            Rectangle().fill(.red).frame(width: 100, height: 10).id("first")
+            Rectangle().fill(.blue).frame(width: 200, height: 10)
+        }
+    }.frame(width: 100, height: 10).id("s")
+}"#;
 
 fn scroll_of(view: &View) -> u32 {
     item(view, "s")
@@ -1000,16 +1263,19 @@ fn a_horizontal_scroll_at_its_start_is_at_zero_without_a_sign() {
 
 #[test]
 fn a_horizontal_list_from_right_to_left_lays_out_its_first_rows_at_the_right_edge() {
-    let source = r##"
-state items = []
-ScrollView(.horizontal) {
-    List(.horizontal, spacing: 4) {
-        for item in items key item.id {
-            Rect().fill("#336699").frame(width: 60).fillHeight().id("cell-\(item.id)")
+    let source = r#"type Item {
+    id: int
+}
+
+component Page(items: [Item] = []) {
+    ScrollView(.horizontal) {
+        List(.horizontal, spacing: 4) {
+            for item in items key item.id {
+                Rectangle().fill(#369).frame(width: 60).fillHeight().id("cell-\(item.id)")
+            }
         }
-    }
-}.frame(width: 400, height: 80).id("strip")
-"##;
+    }.frame(width: 400, height: 80).id("strip")
+}"#;
     let mut view = opened_at(source, 400.0, 80.0, true);
     let rows: Vec<Value> =
         (0..10_000).map(|i| Value::Record(Record::from_pairs(vec![("id".into(), Value::Int(i))]))).collect();
@@ -1041,14 +1307,15 @@ ScrollView(.horizontal) {
 
 #[test]
 fn a_pager_puts_its_first_page_on_the_right_and_pages_to_the_left() {
-    let source = r#"
-state page = 0
-Pager(selection: $page) {
-    Text("one").id("one")
-    Text("two").id("two")
-    Text("three").id("three")
-}.frame(width: 200, height: 100).id("s")
-"#;
+    let source = r#"component Page {
+    state page = 0
+
+    Pager($page) {
+        Text("one").id("one")
+        Text("two").id("two")
+        Text("three").id("three")
+    }.frame(width: 200, height: 100).id("s")
+}"#;
     let mut view = opened_at(source, 200.0, 100.0, true);
     assert_eq!([left(&view, "one"), left(&view, "two"), left(&view, "three")], [0.0, -200.0, -400.0]);
     let extent = view.layout().unwrap().extent(scroll_of(&view)).unwrap();
@@ -1071,16 +1338,19 @@ Pager(selection: $page) {
 
 #[test]
 fn a_left_to_right_list_in_a_right_to_left_scroll_starts_with_its_last_rows() {
-    let source = r##"
-state items = []
-ScrollView(.horizontal) {
-    List(.horizontal, spacing: 4) {
-        for item in items key item.id {
-            Rect().fill("#336699").frame(width: 60).fillHeight().id("cell-\(item.id)")
-        }
-    }.layoutDirection(.leftToRight)
-}.frame(width: 400, height: 80).id("strip")
-"##;
+    let source = r#"type Item {
+    id: int
+}
+
+component Page(items: [Item] = []) {
+    ScrollView(.horizontal) {
+        List(.horizontal, spacing: 4) {
+            for item in items key item.id {
+                Rectangle().fill(#369).frame(width: 60).fillHeight().id("cell-\(item.id)")
+            }
+        }.direction(.leftToRight)
+    }.frame(width: 400, height: 80).id("strip")
+}"#;
     let mut view = opened_at(source, 400.0, 80.0, true);
     let rows: Vec<Value> =
         (0..10_000).map(|i| Value::Record(Record::from_pairs(vec![("id".into(), Value::Int(i))]))).collect();
@@ -1101,20 +1371,39 @@ fn press(view: &mut View, action: u32, at: (f64, f64), now: f64) {
     view.update(now);
 }
 
-const REORDERED: &str = r#"
-state rows = range(30)
-state few = range(4)
-VStack(spacing: 0) {
-    ScrollView {
-        VStack(spacing: 4, alignment: .leading) {
-            for r in rows key r { Text("row \(r)").frame(width: 200 + r % 3 * 10, height: 40) }.onMove { rows.move(from: from, to: to) }
-        }.padding(leading: 16, trailing: 4, top: 8, bottom: 8)
-    }.frame(height: 200)
-    VStack(spacing: 0, alignment: .leading) {
-        for r in few key r { Text("few \(r)").frame(width: 120, height: 40) }.onMove { few.move(from: from, to: to) }
-    }.frame(width: 330, height: 160).padding(leading: 30)
-}
-"#;
+const REORDERED: &str = r#"component Page {
+    state rows = range(30)
+    state few = range(4)
+
+    VStack(alignment: .center) {
+        ScrollView {
+            VStack(spacing: 4) {
+                for r in rows {
+                    Text("row \(r)").frame(width: 200 + r % 3 * 10, height: 40)
+                }
+                .onMove { e =>
+                    rows.move(
+                        from: rows.findIndex(item => item == e.key),
+                        before: e.before == nil
+                            ? rows.count()
+                            : rows.findIndex(item => item == e.before)
+                    )
+                }
+            }.padding(top: 8, bottom: 8, leading: 16, trailing: 4)
+        }.frame(height: 200)
+        VStack {
+            for r in few {
+                Text("few \(r)").frame(width: 120, height: 40)
+            }
+            .onMove { e =>
+                few.move(
+                    from: few.findIndex(item => item == e.key),
+                    before: e.before == nil ? few.count() : few.findIndex(item => item == e.before)
+                )
+            }
+        }.justify(.center).frame(width: 330, height: 160).padding(leading: 30)
+    }.justify(.center)
+}"#;
 
 #[test]
 fn a_dragged_row_is_held_where_its_mirror_is() {
@@ -1155,16 +1444,28 @@ fn a_dragged_row_is_held_where_its_mirror_is() {
 #[test]
 fn drags_taps_and_presses_report_logical_points() {
     use loom_page::pointer::{DOWN, MOVE, UP};
-    let source = r#"
-state moved = 0.0
-state grab = 0.0
-state tapped = 0.0
-state pressed = 0.0
-VStack(spacing: 0) {
-    Rect().fill("red").frame(width: 100, height: 60).onDrag { moved = dx; grab = x }.id("pad")
-    Rect().fill("red").frame(width: 100, height: 60).onTap { tapped = x }.onPress { pressed = x }.id("tap")
-}
-"#;
+    let source = r#"extern color red
+
+component Page {
+    state moved = 0.0
+    state grab = 0.0
+    state tapped = 0.0
+    state pressed = 0.0
+
+    VStack {
+        Rectangle()
+            .fill(.red)
+            .frame(width: 100, height: 60)
+            .onDrag { e => moved = e.dx; grab = e.x }
+            .id("pad")
+        Rectangle()
+            .fill(.red)
+            .frame(width: 100, height: 60)
+            .onTap { e => tapped = e.x }
+            .onPress { e => pressed = e.x }
+            .id("tap")
+    }
+}"#;
     let read = |view: &View, name: &str| view.slots()[view.slot(name).unwrap()].as_double().unwrap();
     for right_to_left in [false, true] {
         let mut view = opened_at(source, 100.0, 120.0, right_to_left);
@@ -1191,13 +1492,13 @@ fn text_of(view: &View, text: &str) -> (Text, u32) {
 
 #[test]
 fn texts_and_items_tell_the_app_their_direction() {
-    let source = r#"
-VStack {
-    Text("plain")
-    Text("told").layoutDirection(.leftToRight)
-    Text("natural").textAlign(.natural)
-}
-"#;
+    let source = r#"component Page {
+    VStack(spacing: 8, alignment: .center) {
+        Text("plain")
+        Text("told").direction(.leftToRight)
+        Text("natural").textAlign(.natural)
+    }.justify(.center)
+}"#;
     for right_to_left in [false, true] {
         let view = opened(source, right_to_left);
         let (plain, flags) = text_of(&view, "plain");
@@ -1212,7 +1513,12 @@ VStack {
 
 #[test]
 fn a_text_that_changes_direction_is_measured_again() {
-    let mut view = opened("Text(\"words\")", false);
+    let mut view = opened(
+        r#"component Page {
+    Text("words")
+}"#,
+        false,
+    );
     let before = text_of(&view, "words").0.layout;
     view.set_theme(theme(true));
     view.update(1.0);
@@ -1234,19 +1540,35 @@ VStack(alignment: .leading, spacing: 0) {
 "#;
 
 #[test]
+fn a_mirrored_picture_mirrors_only_from_right_to_left() {
+    let source = r#"extern image arrow, logo
+
+component Page {
+    VStack {
+        Image(.arrow).frame(width: 16, height: 16).mirrored().id("arrow")
+        Image(.logo).frame(width: 16, height: 16).id("logo")
+    }
+}"#;
+    let view = opened_at(source, 60.0, 100.0, false);
+    assert!(view.drawing().unwrap().look_of(item(&view, "arrow")).unwrap().style.is_none());
+    let view = opened_at(source, 60.0, 100.0, true);
+    assert!(style(&view, "arrow").mirrored && !style(&view, "logo").mirrored);
+}
+
+#[test]
 fn flipped_items_mirror_only_from_right_to_left() {
-    let view = opened_at(FLIPPED, 60.0, 100.0, false);
+    let view = old_opened_at(FLIPPED, 60.0, 100.0, false);
     assert!(
         !style(&view, "row").mirrored && view.drawing().unwrap().look_of(item(&view, "arrow")).unwrap().style.is_none()
     );
-    let view = opened_at(FLIPPED, 60.0, 100.0, true);
+    let view = old_opened_at(FLIPPED, 60.0, 100.0, true);
     assert!(style(&view, "row").mirrored && style(&view, "arrow").mirrored && !style(&view, "logo").mirrored);
 }
 
 #[test]
 fn a_press_reaches_what_a_flipped_item_draws_there() {
     use loom_page::pointer::{DOWN, UP};
-    let mut view = opened_at(FLIPPED, 60.0, 100.0, true);
+    let mut view = old_opened_at(FLIPPED, 60.0, 100.0, true);
     assert_eq!(left(&view, "narrow"), 40.0, "laid out from the right");
     let id = view.items().id(item(&view, "narrow"));
     let corners = view.corners(id, f64::INFINITY).unwrap();
@@ -1261,9 +1583,30 @@ fn a_press_reaches_what_a_flipped_item_draws_there() {
 }
 
 #[test]
+fn an_item_reports_logical_points_also_from_outside_and_from_a_child() {
+    let source = r#"component Page {
+    state held = 0.0
+    state opened = 0.0
+
+    VStack {
+        HStack {
+            Button("a").onTap { }.frame(width: 20, height: 40)
+            Spacer()
+        }
+        .frame(width: 100, height: 40)
+        .onPinch { e => held = e.x }
+        .onMenu { e => opened = e.x }
+        Spacer()
+    }
+}"#;
+    for right_to_left in [false, true] {
+        let across = |x: f64| if right_to_left { 300.0 - x } else { x };
+        assert_logical_points(&mut opened_at(source, 300.0, 100.0, right_to_left), across);
+    }
+}
+
+#[test]
 fn a_flipped_item_reports_logical_points_also_from_outside_and_from_a_child() {
-    use loom_page::keys::Key;
-    use loom_page::pointer::{MAGNIFY, PHASE_BEGAN, PHASE_CHANGED, Pointer};
     let source = r#"
 state held = 0.0
 state opened = 0.0
@@ -1271,45 +1614,37 @@ VStack(spacing: 0, alignment: .leading) {
     HStack(spacing: 0) {
         Button("a") { }.frame(width: 20, height: 40)
         Spacer()
-    }.frame(width: 100, height: 40)FLIP.onMagnify { held = x }.onMenu { opened = x }
+    }.frame(width: 100, height: 40).flipsForRightToLeft().onMagnify { held = x }.onMenu { opened = x }
     Spacer()
 }
 "#;
+    assert_logical_points(&mut old_opened_at(source, 300.0, 100.0, true), |x| 200.0 + x);
+}
+
+fn assert_logical_points(view: &mut View, across: impl Fn(f64) -> f64) {
+    use loom_page::keys::Key;
+    use loom_page::pointer::{MAGNIFY, PHASE_BEGAN, PHASE_CHANGED, Pointer};
     let read = |view: &View, name: &str| view.slots()[view.slot(name).unwrap()].as_double().unwrap();
-    for (right_to_left, flips) in [(false, false), (true, false), (true, true)] {
-        let source = source.replace("FLIP", if flips { ".flipsForRightToLeft()" } else { "" });
-        let mut view = opened_at(&source, 300.0, 100.0, right_to_left);
-        for (phase, x) in [(PHASE_BEGAN, 10.0), (PHASE_CHANGED, 90.0), (PHASE_CHANGED, 105.0), (PHASE_CHANGED, -5.0)] {
-            let across = if flips {
-                200.0 + x
-            } else if right_to_left {
-                300.0 - x
-            } else {
-                x
-            };
-            view.pointer(&Pointer { action: MAGNIFY, x: across, y: 20.0, amount: 0.1, phase, ..Pointer::default() });
-            view.update(1.0);
-            assert_eq!(read(&view, "held"), x, "{right_to_left} {flips}");
-        }
-        for name in ["tab", "menu"] {
-            view.key(&Key { name, modifiers: 0, field: 0, down: true, repeats: false, sends: false }).unwrap();
-            view.update(2.0);
-        }
-        assert_eq!(read(&view, "opened"), 10.0, "{right_to_left} {flips}");
+    for (phase, x) in [(PHASE_BEGAN, 10.0), (PHASE_CHANGED, 90.0), (PHASE_CHANGED, 105.0), (PHASE_CHANGED, -5.0)] {
+        view.pointer(&Pointer { action: MAGNIFY, x: across(x), y: 20.0, amount: 0.1, phase, ..Pointer::default() });
+        view.update(1.0);
+        assert_eq!(read(view, "held"), x);
     }
+    for name in ["tab", "menu"] {
+        view.key(&Key { name, modifiers: 0, field: 0, down: true, repeats: false, sends: false }).unwrap();
+        view.update(2.0);
+    }
+    assert_eq!(read(view, "opened"), 10.0);
 }
 
 #[test]
 fn glyphs_never_flip() {
-    let libraries = Libraries::standard();
-    let options =
-        Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false, pixels: false };
-    for view in [r#"Text("Next")"#, r#"TextField("Name", text: $name)"#, r#"SearchField("Find", text: $name)"#] {
-        let source = format!("state name = \"\"\n{view}.flipsForRightToLeft()");
-        let error = compile(&source, &options).err().unwrap_or_else(|| panic!("{view} compiled"));
-        assert!(format!("{error:?}").contains("never mirror"), "{error:?}");
+    for view in [r#"Text("Next")"#, r#"TextField($name, placeholder: "Name")"#, r#"HStack { Text("Next") }"#] {
+        let source = format!("component Page {{ state name = \"\" {view}.mirrored() }}");
+        let error = next::compile(&source, &OPTIONS).err().unwrap_or_else(|| panic!("{view} compiled"));
+        assert!(error.message.contains(".mirrored` doesn't go on"), "{error:?}");
     }
-    assert!(compile("Image(\"arrow\").flipsForRightToLeft()", &options).is_ok());
+    assert!(next::compile("extern image arrow component Page { Image(.arrow).mirrored() }", &OPTIONS).is_ok());
 }
 
 fn text_of_id(view: &View, id: &str) -> String {
@@ -1321,7 +1656,10 @@ fn text_of_id(view: &View, id: &str) -> String {
 
 #[test]
 fn pages_read_the_direction_as_env_rtl() {
-    let source = r#"VStack { Text(env.rtl ? "right" : "left").id("t") }"#;
+    let source = r#"component Page {
+    VStack(spacing: 8, alignment: .center) { Text(env.rightToLeft ? "right" : "left").id("t") }
+        .justify(.center)
+}"#;
     assert_eq!(text_of_id(&opened(source, false), "t"), "left");
     let mut view = opened(source, true);
     assert_eq!(text_of_id(&view, "t"), "right");
@@ -1334,7 +1672,11 @@ fn pages_read_the_direction_as_env_rtl() {
 
 #[test]
 fn a_string_reads_env_rtl_too() {
-    let source = r#"VStack { Text("go \(env.rtl ? "left" : "right"), \("\(env.rtl)")").id("t") }"#;
+    let source = r#"component Page {
+    VStack(spacing: 8, alignment: .center) {
+        Text("go \(env.rightToLeft ? "left" : "right"), \("\(env.rightToLeft)")").id("t")
+    }.justify(.center)
+}"#;
     let mut view = opened(source, true);
     assert_eq!(text_of_id(&view, "t"), "go left, true");
     view.set_theme(theme(false));
@@ -1344,26 +1686,35 @@ fn a_string_reads_env_rtl_too() {
 
 #[test]
 fn only_a_page_that_reads_env_rtl_has_it() {
-    let view = opened(r#"Text("plain")"#, true);
+    let view = opened(
+        r#"component Page {
+    Text("plain")
+}"#,
+        true,
+    );
     assert!(view.slot("env.rtl").is_none());
-    let view = opened(r#"VStack { Text(env.rtl ? "a" : "b"); Text(env.rtl ? "c" : "d") }"#, true);
+    let view = opened(
+        r#"component Page {
+    VStack(spacing: 8, alignment: .center) {
+        Text(env.rightToLeft ? "a" : "b")
+        Text(env.rightToLeft ? "c" : "d")
+    }.justify(.center)
+}"#,
+        true,
+    );
     assert_eq!(view.document().state.iter().filter(|s| &*s.name == "env.rtl").count(), 1);
 }
 
 #[test]
 fn other_env_fields_are_unknown_names() {
-    let libraries = Libraries::standard();
-    let options =
-        Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false, pixels: false };
-    let error = compile(r#"Text(env.reduceMotion ? "a" : "b")"#, &options).err().expect("env.reduceMotion compiled");
+    let source = r#"component Page { Text(env.reduceMotion ? "a" : "b") }"#;
+    let error = next::compile(source, &OPTIONS).err().expect("env.reduceMotion compiled");
     assert!(format!("{error:?}").contains("env"), "{error:?}");
 }
 
 #[test]
 fn the_app_never_sees_env_rtl_in_a_contract() {
-    let libraries = Libraries::standard();
-    let options =
-        Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false, pixels: false };
-    let found = loom_compiler::contract("state n = 0\nText(env.rtl ? \"a\" : \"b\")", &options).unwrap();
-    assert_eq!(found.states.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["n"]);
+    let source = r#"component Page(n: int = 0) { Text(env.rightToLeft ? "a" : "b") }"#;
+    let found = next::contract(source, &OPTIONS).unwrap();
+    assert_eq!(found.parameters.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["n"]);
 }

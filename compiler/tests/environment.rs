@@ -5,7 +5,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use loom_compiler::libraries::{Libraries, Library};
-use loom_compiler::{Options, Prelude, compile};
+use loom_compiler::{Options, Prelude, compile, next};
 use loom_page::drawing::{CHANGE_CONTENT, Content, Look, Text};
 use loom_page::host::{Format, Host};
 use loom_page::layout::{Rect, TextSize};
@@ -123,16 +123,8 @@ fn documents() -> Vec<(PathBuf, Document)> {
 }
 
 fn page(source: &str) -> Document {
-    let libraries = Libraries::standard();
-    let options =
-        Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false, pixels: false };
-    let mut document = compile(&format!("title \"T\"\n{source}"), &options).unwrap_or_else(|e| panic!("{e}")).document;
-    for state in &mut document.state {
-        if let Some(name) = state.name.strip_prefix("env_") {
-            state.name = format!("env.{name}").into();
-        }
-    }
-    document
+    let options = next::Options { component: Some("Page"), ..next::Options::default() };
+    next::compile(source, &options).unwrap_or_else(|e| panic!("{e}\n{source}")).document
 }
 
 fn view(document: &Document, theme: Theme) -> (View, Rc<RefCell<Vec<String>>>) {
@@ -215,17 +207,23 @@ fn a_page_is_the_same_however_it_came_to_its_environment() {
     assert!(kept_rows < 20, "{kept_rows} pages kept rows that a new view doesn't build");
 }
 
-const MIXED: &str = r#"state on = false
-state typed = ""
-VStack(spacing: 4) {
-    Text("one").id("text")
-    TextField(text: $typed).id("field")
-    Toggle(isOn: $on).id("toggle")
-    Image("cat").frame(width: 10, height: 10).id("image")
-    Media("face").frame(width: 10, height: 10).id("media")
-    for i in range(50) key i { Rect().frame(width: 5, height: 5).id("rect\(i)") }
-}
-"#;
+const MIXED: &str = r#"extern image cat
+
+component Page {
+    state on = false
+    state typed = ""
+
+    VStack(spacing: 4, alignment: .center) {
+        Text("one").id("text")
+        TextField($typed).id("field")
+        Toggle($on).id("toggle")
+        Image(.cat).frame(width: 10, height: 10).id("image")
+        Surface("face").frame(width: 10, height: 10).id("media")
+        for i in range(50) {
+            Rectangle().frame(width: 5, height: 5).id("rect\(i)")
+        }
+    }.justify(.center)
+}"#;
 
 #[test]
 fn only_what_has_words_is_made_again_for_another_text_size_or_language() {
@@ -262,18 +260,21 @@ fn with_other_assets_all_images_and_texts_change() {
     assert!(!view.needs_update());
 }
 
-const PARTING: &str = r#"state away = false
-state typed = ""
-VStack(spacing: 4) {
-    VStack(spacing: 4) {
-        Text("one").id("text")
-        TextField(text: $typed).id("field")
-        Image("cat").frame(width: 10, height: 10).id("image")
-        Media("face").frame(width: 10, height: 10).id("media")
-    }.hidden(away).transition(.fade)
-    Text("stays").id("stays")
-}
-"#;
+const PARTING: &str = r#"extern image cat
+
+component Page(away: bool = false) {
+    state typed = ""
+
+    VStack(spacing: 4, alignment: .center) {
+        VStack(spacing: 4, alignment: .center) {
+            Text("one").id("text")
+            TextField($typed).id("field")
+            Image(.cat).frame(width: 10, height: 10).id("image")
+            Surface("face").frame(width: 10, height: 10).id("media")
+        }.hidden(away).transition(.fade)
+        Text("stays").id("stays")
+    }.justify(.center)
+}"#;
 
 #[test]
 fn what_leaves_when_the_environment_changes_has_the_new_one_when_it_comes_back() {
@@ -302,20 +303,21 @@ fn what_leaves_when_the_environment_changes_has_the_new_one_when_it_comes_back()
     }
 }
 
-const READER: &str = r#"state env_dark = false
-state env_highContrast = false
-state env_textScale = 1.0
-state env_powerSaving = false
-state env_active = false
-state env_radius = 12
-state kept = 1
-VStack(spacing: 0) {
-    Text("\(env_dark) \(env_highContrast) \(env_powerSaving) \(env_textScale)").id("words")
-    Rect().frame(width: env_radius, height: 5).id("rect")
-    Rect().frame(width: env_active ? 100 : 50, height: 5).animation(.linear(1)).id("moving")
-    for i in range(50) key i { Rect().frame(width: 5, height: 5) }
-}
-"#;
+const READER: &str = r#"environment radius: number = 12
+
+component Page(kept: int = 1) {
+    VStack(alignment: .center) {
+        Text("\(env.dark) \(env.highContrast) \(env.powerSaving) \(env.textScale)").id("words")
+        Rectangle().frame(width: env.radius, height: 5).id("rect")
+        Rectangle()
+            .frame(width: env.active ? 100 : 50, height: 5)
+            .animation(.linear(1), for: .all)
+            .id("moving")
+        for i in range(50) {
+            Rectangle().frame(width: 5, height: 5)
+        }
+    }.justify(.center)
+}"#;
 
 #[test]
 fn a_page_reads_what_is_around_it() {
@@ -338,7 +340,7 @@ fn a_page_reads_what_is_around_it() {
     view.surround(around(|_| {}));
     view.update(NOW);
     assert_eq!(words(&view), "false false false 1");
-    assert_eq!(state(&view, "env.radius"), Value::Int(12));
+    assert_eq!(state(&view, "env.radius"), Value::Double(12.0));
 }
 
 #[test]
@@ -382,7 +384,7 @@ fn a_reloaded_page_takes_the_environment_and_not_the_old_values() {
     let asked = Rc::default();
     view.reload(Arc::new(Logic::prepare(&document)), document, Box::new(App(Rc::clone(&asked))));
     view.update(NOW);
-    assert_eq!(state(&view, "env.width"), Value::Int(12));
+    assert_eq!(state(&view, "env.width"), Value::Double(12.0));
     assert_eq!(state(&view, "kept"), Value::Int(5));
     assert_eq!(*asked.borrow(), ["it"]);
 }
@@ -400,35 +402,65 @@ fn a_value_of_another_kind_is_named_with_both_kinds() {
     assert_eq!(around(|a| a.values = vec![("unread".into(), Value::Null)]).misfit(&document), None);
 }
 
-const MOVING: &str = r#"state env_radius = 12
-state wide = false
-state shown = false
-state word = "one"
-on widen() { withAnimation(1) { wide = !wide } }
-on show() { withAnimation(1) { shown = !shown } }
-on say() { word = "two" }
-VStack(spacing: 0) {
-    Rect().frame(width: 300, height: 1)
-    Rect().background(.card).frame(width: 10, height: 5).animation(duration: 1, curve: "linear").id("own")
-    Rect().background(.card).frame(width: env_radius, height: 5).colorAnimation(duration: 1, curve: "linear").id("colored")
-    Rect().background(.card).frame(width: env_radius, height: 5).id("plain")
-    Text("four").animation(duration: 1, curve: "linear").id("text")
-    Text("four").id("jumps")
-    Rect().background(.card).frame(width: wide ? 100 : 50, height: 5).id("widened")
-    Rect().frame(width: 5, height: 5)
-        .keyframes(background: [.card, .text], opacity: [1, 0], duration: 2, repeat: true).id("pulse")
-    if shown { Rect().background(.card).frame(width: 5, height: 5).id("shown") }
-    if env_radius > 20 {
-        Rect().frame(width: 5, height: 5).transition(.fade).animation(duration: 1, curve: "linear").id("comes")
-        Rect().frame(width: 7, height: 5).animation(duration: 1, curve: "linear").matchedGeometry("flies").id("flies")
-    } else {
-        Rect().frame(width: 5, height: 5).transition(.fade).id("goes")
-        Rect().frame(width: 9, height: 5).animation(duration: 1, curve: "linear").matchedGeometry("flies")
-    }
-    Text(env_radius > 20 ? "large" : word).contentTransition("fade").id("swapped")
-    Spacer()
+const MOVING: &str = r#"extern color card, text
+
+environment radius: number = 12
+
+component Page {
+    state wide = false
+    state shown = false
+    state word = "one"
+    public func widen() { withAnimation(.ease(1)) { wide = !wide } }
+    public func show() { withAnimation(.ease(1)) { shown = !shown } }
+    public func say() { word = "two" }
+
+    VStack(alignment: .center) {
+        Rectangle().frame(width: 300, height: 1)
+        Rectangle()
+            .fill(.card)
+            .frame(width: 10, height: 5)
+            .animation(.linear(1), for: .all)
+            .id("own")
+        Rectangle()
+            .fill(.card)
+            .frame(width: env.radius, height: 5)
+            .animation(.linear(1), for: .color)
+            .id("colored")
+        Rectangle().fill(.card).frame(width: env.radius, height: 5).id("plain")
+        Text("four").animation(.linear(1), for: .all).id("text")
+        Text("four").id("jumps")
+        Rectangle().fill(.card).frame(width: wide ? 100 : 50, height: 5).id("widened")
+        Rectangle()
+            .frame(width: 5, height: 5)
+            .keyframes(opacity: [1, 0], background: [.card, .text], duration: 2, repeat: .forever)
+            .id("pulse")
+        if shown { Rectangle().fill(.card).frame(width: 5, height: 5).id("shown") }
+        if env.radius > 20 {
+            Rectangle()
+                .frame(width: 5, height: 5)
+                .transition(.fade)
+                .animation(.linear(1), for: .all)
+                .id("comes")
+            Rectangle()
+                .frame(width: 7, height: 5)
+                .animation(.linear(1), for: .all)
+                .matchedGeometry("flies")
+                .id("flies")
+        } else {
+            Rectangle().frame(width: 5, height: 5).transition(.fade).id("goes")
+            Rectangle()
+                .frame(width: 9, height: 5)
+                .animation(.linear(1), for: .all)
+                .matchedGeometry("flies")
+        }
+        Text(env.radius > 20 ? "large" : word).textTransition(.fade).id("swapped")
+        Spacer()
+    }PAGE
+}"#;
+
+fn moving(structural: &str) -> Document {
+    page(&MOVING.replace("PAGE", structural))
 }
-"#;
 
 const LIGHT: u32 = 0xffff_ffff;
 const DARK: u32 = 0xff33_3333;
@@ -467,7 +499,7 @@ fn grey(color: u32) -> f64 {
 
 #[test]
 fn what_has_an_animation_moves_to_the_new_environment_and_the_rest_jumps() {
-    let (mut view, _) = view(&page(MOVING), carded(LIGHT, 12));
+    let (mut view, _) = view(&moving(""), carded(LIGHT, 12));
     surrounded(&mut view, carded(DARK, 30));
     view.update(NOW + 1.0);
     let own = runs(&view, "own");
@@ -484,9 +516,9 @@ fn what_has_an_animation_moves_to_the_new_environment_and_the_rest_jumps() {
 
 #[test]
 fn nothing_comes_or_goes_with_an_animation_when_the_environment_changes() {
-    for structural in ["", "meta structuralAnimation = 0.5\n"] {
+    for structural in ["", ".contentAnimation(.easeOut(0.5))"] {
         for (first, second) in [(12, 30), (30, 12)] {
-            let (mut view, _) = view(&page(&format!("{structural}{MOVING}")), carded(LIGHT, first));
+            let (mut view, _) = view(&moving(structural), carded(LIGHT, first));
             surrounded(&mut view, carded(LIGHT, second));
             view.send("widen", &[]);
             view.send("show", &[]);
@@ -509,7 +541,7 @@ fn nothing_comes_or_goes_with_an_animation_when_the_environment_changes() {
 
 #[test]
 fn a_text_that_was_measured_before_the_environment_changed_does_not_play() {
-    let (mut view, _) = view(&page(MOVING), carded(LIGHT, 12));
+    let (mut view, _) = view(&moving(""), carded(LIGHT, 12));
     view.send("say", &[]);
     view.measure(NOW + 1.0);
     surrounded(&mut view, carded(DARK, 12));
@@ -522,7 +554,7 @@ fn a_text_that_was_measured_before_the_environment_changed_does_not_play() {
 
 #[test]
 fn what_was_moving_coming_or_going_goes_on_to_the_new_values() {
-    let (mut view, _) = view(&page(MOVING), carded(LIGHT, 12));
+    let (mut view, _) = view(&moving(""), carded(LIGHT, 12));
     view.send("widen", &[]);
     view.send("show", &[]);
     view.update(NOW + 1.0);
@@ -555,13 +587,21 @@ fn what_was_moving_coming_or_going_goes_on_to_the_new_values() {
     assert_eq!((back.start, back.end()), (NOW + 5.5, NOW + 6.5));
 }
 
-const RETURNING: &str = r#"state env_radius = 12
-state away = false
-on leave() { away = true }
-VStack {
-    Rect().frame(width: 5, height: 5).hidden(away && env_radius <= 20).transition(.fade).animation(duration: 1, curve: "linear").id("back")
-}
-"#;
+const RETURNING: &str = r#"environment radius: number = 12
+
+component Page {
+    state away = false
+    public func leave() { away = true }
+
+    VStack(spacing: 8, alignment: .center) {
+        Rectangle()
+            .frame(width: 5, height: 5)
+            .hidden(away && env.radius <= 20)
+            .transition(.fade)
+            .animation(.linear(1), for: .all)
+            .id("back")
+    }.justify(.center)
+}"#;
 
 #[test]
 fn what_the_environment_brings_back_turns_around_where_it_is() {
@@ -577,7 +617,7 @@ fn what_the_environment_brings_back_turns_around_where_it_is() {
 
 #[test]
 fn key_frames_that_play_take_the_new_colors_and_keep_their_time() {
-    let (mut view, _) = view(&page(MOVING), carded(LIGHT, 12));
+    let (mut view, _) = view(&moving(""), carded(LIGHT, 12));
     let tracks = |view: &View| view.animations().tracks(item(view, "pulse").unwrap()).to_vec();
     let before = tracks(&view);
     assert_eq!(before.iter().map(|t| t.property).collect::<Vec<_>>(), [OPACITY, BACKGROUND]);
@@ -598,7 +638,7 @@ fn key_frames_that_play_take_the_new_colors_and_keep_their_time() {
 
 #[test]
 fn a_theme_of_a_view_a_new_size_and_a_reload_play_nothing() {
-    let document = page(MOVING);
+    let document = moving("");
     let is_still =
         |view: &View| view.drawing().unwrap().entries().iter().all(|e| view.animations().runs(e.item).is_empty());
     let (mut view, _) = view(&document, carded(LIGHT, 12));
