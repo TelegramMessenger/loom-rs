@@ -14,7 +14,7 @@ use loom_page::drawing::{
     CHANGE_ADDED, CHANGE_CHILDREN, CHANGE_CONTENT, CHANGE_FRAME, CHANGE_STYLE, Content, Drawing, Entry, Kind, Look,
     TAKES_FOCUS, Text,
 };
-use loom_page::host::{Format, Host};
+use loom_page::host::{Format, Host, RowPlace};
 use loom_page::items::{ADDED, CHILDREN, Items, NO_ITEM, PROPS};
 use loom_page::keys::Key;
 use loom_page::layout::{Env, Extent, Layout, Rect, Sticky, TextSize};
@@ -1008,7 +1008,7 @@ component Page(chats: [Chat] = [], gap: int = 0) {
     r#"type Chat { id: int, head: bool, text: string }
 
 component Page(chats: [Chat] = [], gap: int = 2) {
-    public func jump(n: int) { scroll.to("list") }
+    public func jump(n: int) { scroll.to("list", row: n) }
 
     ScrollView(anchor: .end) {
         List(spacing: gap) {
@@ -1288,6 +1288,12 @@ impl Host for LongHost {
         let revised = self.revised.borrow();
         let row = |&id: &i64| revised_row(id, revised.get(&id).copied().unwrap_or(0));
         rows.iter().skip(first as usize).take(count as usize).map(row).collect()
+    }
+
+    fn row_with_key(&mut self, list: u64, key: &Value) -> RowPlace {
+        let data = self.data.borrow();
+        let place = data.get(&list).and_then(|rows| rows.iter().position(|&id| *key == Value::Int(id)));
+        place.map_or(RowPlace::Nowhere, |row| RowPlace::At(row as u64))
     }
 
     fn measure_text(&mut self, text: &Text, max_width: f64) -> TextSize {
@@ -1622,7 +1628,8 @@ fn long_lists_follow_the_app() {
                     6 => {
                         let n = random.below(len + 2);
                         log.push(format!("jump {n}"));
-                        view.send("jump", &[Value::Int(n as i64)]);
+                        let id = data.borrow()[&list].get(n).copied().unwrap_or(-1);
+                        view.send("jump", &[Value::Int(id)]);
                     }
                     7 => {
                         size.0 = 200.0 + random.below(400) as f64;
@@ -3396,7 +3403,7 @@ const POINTED: [Pointed; 14] = [
                         .opacity(still ? 0.5 : 1)
                 }
             }.onMove { e =>
-                emit moved(e.key, e.before, shown[shown.findIndex(row => row.id == e.key)].id)
+                emit moved(e.key, e.before, shown.findIndex(row => row.id == e.key))
                 let done = await api.confirm("", "")
             }
         }
@@ -3424,7 +3431,7 @@ const POINTED: [Pointed; 14] = [
                             .movable(!(heads && c.head || c.id % every == 0 || closed > 0 && c.id == closed))
                     }
                 }.onMove { e =>
-                    emit moved(e.key, e.before, g.rows[g.rows.findIndex(row => row.id == e.key)].id)
+                    emit moved(e.key, e.before, g.rows.findIndex(row => row.id == e.key))
                     let done = await api.confirm("", "")
                 }
             }
@@ -3955,6 +3962,12 @@ impl Reordering<'_> {
         self.page.page.contains("tab == 0")
     }
 
+    fn row_said(&self, args: &[Value]) -> Option<i64> {
+        let said = args.get(2)?.as_int()?;
+        let is_place = !self.page.is_old && !self.page.page.contains("e.before, e.key)");
+        if is_place { Some(self.rows().get(said as usize).copied().unwrap_or(-1)) } else { Some(said) }
+    }
+
     fn swap(&mut self) {
         if self.swaps() {
             self.list = 15 - self.list;
@@ -4118,7 +4131,7 @@ impl Reordering<'_> {
         while let Some(event) = self.view.next_event() {
             match event {
                 Event::Named { name, args } if &*name == "moved" => {
-                    if let (Some(id), Some(dropped)) = (args.get(2).and_then(Value::as_int), self.dropped)
+                    if let (Some(id), Some(dropped)) = (self.row_said(&args), self.dropped)
                         && id != dropped
                     {
                         return Err(format!("onMove ran for {id}, not for {dropped}"));
@@ -4964,9 +4977,11 @@ component Page(chats: [Chat] = []) {
 
 const OLD_LIFTED: &str = r#"title "Rows"
 state chats = []
+state others = []
+state tab = 0
 ScrollView {
     List(spacing: 0) {
-        for c in chats key c.id {
+        for c in tab == 0 ? chats : others key c.id {
             Text(lifted ? "up" : "row").frame(width: 200, height: 40).moveDisabled(c.head)
         }.onMove { emit("moved", from, to) }
     }
@@ -5086,6 +5101,14 @@ fn an_old_page_says_which_row_is_up_and_the_two_places_of_a_move() {
     assert_eq!(page.said(), [[Value::Int(2), Value::Int(4)]]);
     page.update();
     assert_eq!(up(&page), None);
+    page.data.borrow_mut().insert(2, (1..=9).collect());
+    page.set("others", long_value(2, 9, 0));
+    page.update();
+    page.lift(6);
+    assert_eq!(up(&page), Some(5));
+    page.set("tab", Value::Int(1));
+    page.update();
+    assert_eq!(up(&page), None, "another list has no row up");
 }
 
 #[test]
@@ -5506,7 +5529,7 @@ component Page {
 
     HStack(spacing: 8) {
         List { for m, i in rows key m { Text("\(i):\(m)") } }
-        List { for m, i in rows key m { VStack(spacing: 8, alignment: .center) { let n = i * 10; Text("\(n):\(m)") } } }
+        List { for m, i in rows key m { VStack(spacing: 8, alignment: .center) { let n = i * 10; Text("\(n):\(m)").opacity(n < 0 ? 0.5 : 1) } } }
         List { for m in rows key m { Text("\(m)") } }
     }.justify(.center)
 }
@@ -5728,20 +5751,20 @@ const PLAIN_ROW: &str = r#"if c.head { Text("head \(c.id)").frame(height: 24).id
                 else { Text("row \(c.id)").frame(height: 20 + c.id % 5 * 9).id("r\(c.id)") }"#;
 
 const ROWS_BEHIND_A_LET: [&str; 3] = [
-    r#"let head = c.head
+    r#"let head = c.head && c.id >= 0
                 let name = "r\(c.id)"
-                if head { Text(name).frame(height: 24).id(name).sticky() }
+                if head { Text(name).frame(height: 24).opacity(head ? 1 : 0).id(name).sticky() }
                 else if c.id % 31 == 0 { Text(name).frame(height: 20 + c.id % 5 * 9).id(name).sticky() }
                 else { Text(name).frame(height: 20 + c.id % 5 * 9).id(name) }"#,
-    r#"if c.head { let head = c.id; let name = "r\(head)"; Text(name).frame(height: 24).id(name).sticky() }
+    r#"if c.head { let head = c.id + 1; let name = "r\(head - 1)"; Text(name).frame(height: 24).opacity(head < 0 ? 0 : 1).id(name).sticky() }
                 else {
                     let left = c.id % 31
                     let name = "r\(c.id)"
                     if left == 0 { Text(name).frame(height: 20 + c.id % 5 * 9).id(name).sticky() }
-                    else { Text(name).frame(height: 20 + c.id % 5 * 9).id(name) }
+                    else { Text(name).frame(height: 20 + c.id % 5 * 9).opacity(left > 0 ? 1 : 0).id(name) }
                 }"#,
     r#"let name = "r\(c.id)"
-                if c.head { let head = c.id; Text("\(name) \(head)").frame(height: 24).id(name).sticky() }
+                if c.head { let head = c.id + 1; Text("\(name) \(head)").frame(height: 24).opacity(head < 0 ? 0 : 1).id(name).sticky() }
                 else if c.id % 31 == 0 { Named(c: c).accessibility(label: name).id(name).sticky() }
                 else { Named(c: c).accessibility(label: name).id(name) }"#,
 ];
@@ -5773,11 +5796,11 @@ fn a_list_with_lets_shows_what_it_shows_without() {
     let rounds: usize =
         std::env::var("LOOM_FUZZ_ITERATIONS").ok().and_then(|s| s.parse().ok()).map_or(4, |n: usize| (n / 200).max(4));
     let mut random = Random(0xBB67_AE85_84CA_A73B);
-    let (mut headers, mut jumps) = (0, 0);
-    for round in 0..rounds {
-        let is_old = round % 4 == 3;
-        let [plain, behind] = if is_old { OLD_ROWS } else { [PLAIN_ROW, ROWS_BEHIND_A_LET[round % 4]] };
-        let len = [1, 40, 1500, 20_000][random.below(4)];
+    let (mut headers, mut jumps) = ([0; 4], 0);
+    for round in 0..rounds * 4 {
+        let (pair, len) = (round % 4, [1, 40, 1500, 20_000][round / 4 % 4]);
+        let is_old = pair == 3;
+        let [plain, behind] = if is_old { OLD_ROWS } else { [PLAIN_ROW, ROWS_BEHIND_A_LET[pair]] };
         let data: Shared = Rc::default();
         data.borrow_mut().insert(1, (0..len).collect());
         let owned = random.below(2) == 0;
@@ -5842,12 +5865,13 @@ fn a_list_with_lets_shows_what_it_shows_without() {
                 (scrolls, header_of(view, 1), visible(view, 700.0))
             });
             jumps += usize::from(jump.is_some() && !shown[0].0.is_empty());
-            headers += usize::from(shown[0].1.is_some());
+            headers[pair] += usize::from(shown[0].1.is_some());
             assert_eq!(shown[1], shown[0], "\n{}", log.join("\n"));
         }
     }
-    assert!(headers > rounds, "only {headers} headers");
-    assert!(jumps > rounds, "only {jumps} jumps");
+    println!("{headers:?} headers, {jumps} jumps");
+    assert!(headers.iter().all(|&headers| headers > rounds), "only {headers:?} headers");
+    assert!(jumps > rounds * 4, "only {jumps} jumps");
 }
 
 const KEPT_PAGE: &str = r#"
