@@ -56,6 +56,8 @@ namespace loom
     ContextPart::~ContextPart()
     {
         m_text_changes.revoke();
+        m_color_changes.revoke();
+        m_power_changes.revoke();
         if (m_context)
         {
             for (auto const* event : m_events)
@@ -93,15 +95,40 @@ namespace loom
         {
             status = m_windows[i]->Root();
         }
-        m_text_changes = m_settings.TextScaleFactorChanged(winrt::auto_revoke, [part = weak_from_this(), queue = m_queue](auto const&, auto const&) {
-            queue.TryEnqueue(winrt::UIDispatching::DispatcherQueuePriority::Low, [part] {
-                if (auto kept = part.lock())
-                {
-                    kept->Enlarge();
-                }
-            });
-        });
+        Watch();
         return status;
+    }
+
+    void ContextPart::Watch()
+    {
+        auto hears = [this](void (ContextPart::*changed)()) {
+            return [part = weak_from_this(), queue = m_queue, changed](auto const&, auto const&) {
+                queue.TryEnqueue(winrt::UIDispatching::DispatcherQueuePriority::Low, [part, changed] {
+                    if (auto kept = part.lock())
+                    {
+                        (*kept.*changed)();
+                    }
+                });
+            };
+        };
+        m_text_changes = m_settings.TextScaleFactorChanged(winrt::auto_revoke, hears(&ContextPart::Enlarge));
+        m_color_changes = m_settings.ColorValuesChanged(winrt::auto_revoke, hears(&ContextPart::Changed));
+        m_power_changes = winrt::Windows::System::Power::PowerManager::EnergySaverStatusChanged(winrt::auto_revoke, hears(&ContextPart::Changed));
+    }
+
+    void ContextPart::Changed()
+    {
+        Surround();
+    }
+
+    ContextPart::Known ContextPart::KnownNow() const
+    {
+        using namespace winrt::Windows::System::Power;
+        HIGHCONTRASTW contrast{ sizeof(contrast) };
+        bool contrasts = SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(contrast), &contrast, 0) && (contrast.dwFlags & HCF_HIGHCONTRASTON);
+        bool saves = m_told.power_saving == LOOM_PRESENTER_FOLLOWS ? PowerManager::EnergySaverStatus() == EnergySaverStatus::On
+                                                                   : m_told.power_saving == LOOM_PRESENTER_ON;
+        return { m_told.assets, saves, contrasts };
     }
 
     LoomApp ContextPart::Wrapped()
@@ -431,11 +458,12 @@ namespace loom
 
     LoomStatus ContextPart::Surround(LoomPresenterSurroundings const& surroundings)
     {
-        if (surroundings.assets == m_assets_now)
+        Told told{ surroundings.assets, surroundings.power_saving };
+        if (told == m_told)
         {
             return LOOM_OK;
         }
-        m_assets_now = surroundings.assets;
+        m_told = told;
         return m_context ? Surround() : LoomStatus(LOOM_OK);
     }
 
@@ -446,8 +474,13 @@ namespace loom
             Later(0, [this] { Surround(); });
             return LOOM_OK;
         }
-        bool renews = m_assets_now != m_assets_shown;
-        m_assets_shown = m_assets_now;
+        auto known = KnownNow();
+        if (m_known == known)
+        {
+            return LOOM_OK;
+        }
+        bool renews = m_known && m_known->assets != known.assets;
+        m_known = known;
         if (renews)
         {
             m_glyphs.clear();
@@ -461,7 +494,10 @@ namespace loom
         LoomEnvironment now{};
         now.colors = Plain;
         now.color_count = std::size(Plain);
-        now.assets = m_assets_shown;
+        now.assets = known.assets;
+        now.power_saving = known.power_saving;
+        now.high_contrast = known.high_contrast;
+        now.parts = LOOM_ENVIRONMENT_POWER_SAVING | LOOM_ENVIRONMENT_HIGH_CONTRAST;
         return loom_context_environment(m_context, &now);
     }
 

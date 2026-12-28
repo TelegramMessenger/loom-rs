@@ -95,6 +95,7 @@ namespace loom
 
         void Wake();
         void Laid();
+        void Present(winrt::UIXaml::XamlRoot const& root, bool isPresent);
         void Plan();
         void Rest();
         bool Update();
@@ -104,6 +105,9 @@ namespace loom
         void Settle();
         void Renew();
         void Retheme();
+        void Follow(winrt::Microsoft::UI::WindowId window);
+        void Unfollow();
+        void Activated();
         void Stop();
         void Frame();
         void Fail(LoomStatus status);
@@ -125,6 +129,11 @@ namespace loom
         std::unique_ptr<WindowRenderer> m_renderer;
         std::vector<Presenter*> m_pages;
         int m_walks = 0;
+
+        int m_present = 0;
+        winrt::Microsoft::UI::WindowId m_followed{};
+        winrt::UIInput::InputActivationListener m_activation{ nullptr };
+        winrt::event_token m_activations{};
 
         winrt::UIXaml::DispatcherTimer m_timer{ nullptr };
         winrt::event_token m_frames{};

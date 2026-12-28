@@ -43,8 +43,12 @@ typedef struct LoomPresenterAssets {
     bool (*glyph)(void* context, LoomString name, LoomGlyph* glyph);
 } LoomPresenterAssets;
 
+typedef uint32_t LoomPresenterChoice;
+enum { LOOM_PRESENTER_FOLLOWS, LOOM_PRESENTER_ON, LOOM_PRESENTER_OFF };
+
 typedef struct LoomPresenterSurroundings {
     uint64_t assets;
+    LoomPresenterChoice power_saving;
 } LoomPresenterSurroundings;
 
 typedef struct LoomPresenterOwner {

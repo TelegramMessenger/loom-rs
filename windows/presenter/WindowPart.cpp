@@ -50,6 +50,7 @@ namespace loom
         try
         {
             Stop();
+            Unfollow();
         }
         catch (...)
         {
@@ -334,6 +335,68 @@ namespace loom
         if (m_renderer)
         {
             m_renderer->Rescale(m_scale);
+        }
+    }
+
+    void WindowPart::Present(XamlRoot const& root, bool isPresent)
+    {
+        m_present += isPresent ? 1 : -1;
+        if (isPresent)
+        {
+            auto around = root ? root.ContentIslandEnvironment() : nullptr;
+            Follow(around ? around.AppWindowId() : winrt::Microsoft::UI::WindowId{});
+        }
+        else if (!m_present)
+        {
+            Follow({});
+        }
+    }
+
+    void WindowPart::Follow(winrt::Microsoft::UI::WindowId window)
+    {
+        if (window == m_followed)
+        {
+            return;
+        }
+        Unfollow();
+        m_followed = window;
+        m_activation = window.Value ? winrt::UIInput::InputActivationListener::GetForWindowId(window) : nullptr;
+        if (m_activation)
+        {
+            m_activations = m_activation.InputActivationChanged([this](auto const&, auto const&) { Activated(); });
+        }
+        Activated();
+    }
+
+    void WindowPart::Unfollow()
+    {
+        if (m_activation)
+        {
+            m_activation.InputActivationChanged(m_activations);
+            m_activation = nullptr;
+        }
+    }
+
+    void WindowPart::Activated()
+    {
+        bool active = m_activation && m_activation.State() == winrt::UIInput::InputActivationState::Activated;
+        if (active == m_settings.active)
+        {
+            return;
+        }
+        m_settings.active = active;
+        if (!m_root)
+        {
+            return;
+        }
+        m_due = true;
+        if (m_context->IsBusy())
+        {
+            Wake();
+        }
+        else
+        {
+            Settle();
         }
     }
 

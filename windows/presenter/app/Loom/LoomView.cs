@@ -58,6 +58,12 @@ namespace Loom
 
         public static LoomFormatter? Formatter { get; set; } = new LoomFormatter();
 
+        public static bool? PowerSaving
+        {
+            get => LoomContext.PowerSaving;
+            set => LoomContext.Surround(() => LoomContext.PowerSaving = value);
+        }
+
         public static void AssetsChanged() => LoomContext.Surround(() => LoomContext.Assets++);
 
         public bool IsOpen => _view.IsOpen;

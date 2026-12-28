@@ -425,10 +425,18 @@ namespace Loom
         public void* Glyph;
     }
 
+    public enum LoomPresenterChoice : uint
+    {
+        Follows,
+        On,
+        Off
+    }
+
     [StructLayout(LayoutKind.Sequential)]
     public struct LoomPresenterSurroundings
     {
         public ulong Assets;
+        public LoomPresenterChoice PowerSaving;
     }
 
     [StructLayout(LayoutKind.Sequential)]

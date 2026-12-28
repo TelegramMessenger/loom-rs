@@ -6,9 +6,12 @@
 #include "Text.h"
 #include "loom_presenter.h"
 
+#include <winrt/Windows.System.Power.h>
+
 #include <deque>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -119,7 +122,27 @@ namespace loom
             std::function<void()> call;
         };
 
+        struct Told
+        {
+            uint64_t assets = 0;
+            LoomPresenterChoice power_saving = LOOM_PRESENTER_FOLLOWS;
+
+            bool operator==(Told const& other) const = default;
+        };
+
+        struct Known
+        {
+            uint64_t assets = 0;
+            bool power_saving = false;
+            bool high_contrast = false;
+
+            bool operator==(Known const& other) const = default;
+        };
+
         LoomApp Wrapped();
+        void Watch();
+        void Changed();
+        Known KnownNow() const;
         bool Measure(LoomCaller const& caller, LoomMeasure const& what, LoomTextSize& size);
         void Enlarge();
         LoomStatus Surround();
@@ -131,11 +154,13 @@ namespace loom
         LoomPresenterAssets m_assets{};
         Fonts m_fonts;
         std::unique_ptr<Texts> m_texts;
-        uint64_t m_assets_now = 0;
-        uint64_t m_assets_shown = 0;
+        Told m_told;
+        std::optional<Known> m_known;
         std::unordered_map<std::string, std::shared_ptr<Bitmap const>> m_glyphs;
         winrt::Windows::UI::ViewManagement::UISettings m_settings;
         winrt::Windows::UI::ViewManagement::UISettings::TextScaleFactorChanged_revoker m_text_changes;
+        winrt::Windows::UI::ViewManagement::UISettings::ColorValuesChanged_revoker m_color_changes;
+        winrt::Windows::System::Power::PowerManager::EnergySaverStatusChanged_revoker m_power_changes;
         winrt::UIDispatching::DispatcherQueue m_queue = winrt::UIDispatching::DispatcherQueue::GetForCurrentThread();
 
         std::vector<WindowPart*> m_windows;

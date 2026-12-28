@@ -89,6 +89,12 @@ namespace loom
             }
         };
         attempt([this] { Close(); });
+        attempt([this] {
+            if (m_present)
+            {
+                Window().Present(nullptr, false);
+            }
+        });
         attempt([this] { m_speech->Detach(); });
         attempt([this] {
             if (auto port = std::exchange(m_engine, {}))
@@ -609,6 +615,11 @@ namespace loom
             m_rooted.Changed(m_root_changes);
         }
         m_rooted = m_loaded ? Host().XamlRoot() : nullptr;
+        if (m_present != m_loaded)
+        {
+            m_present = m_loaded;
+            Window().Present(m_rooted, m_present);
+        }
         if (m_rooted)
         {
             m_root_changes = m_rooted.Changed([this](auto const&, auto const&) {

@@ -77,6 +77,8 @@ namespace Loom
 
         public static ulong Assets { get; set; }
 
+        public static bool? PowerSaving { get; set; }
+
         public static LoomContext Shared => _shared ??= new LoomContext(LoomLibraries.Shared);
 
         public LoomArena Texts { get; } = new();
@@ -149,12 +151,18 @@ namespace Loom
                 return;
             }
 
-            var surroundings = new LoomPresenterSurroundings();
+            ulong assets;
+            bool? saves;
             lock (_all)
             {
-                surroundings.Assets = Assets;
+                (assets, saves) = (Assets, PowerSaving);
             }
 
+            var surroundings = new LoomPresenterSurroundings
+            {
+                Assets = assets,
+                PowerSaving = saves switch { null => LoomPresenterChoice.Follows, true => LoomPresenterChoice.On, false => LoomPresenterChoice.Off }
+            };
             LoomNative.loom_presenter_surroundings(_native, &surroundings);
         }
 

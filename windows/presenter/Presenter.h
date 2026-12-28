@@ -210,6 +210,7 @@ namespace loom
         winrt::UIXaml::XamlRoot m_rooted{ nullptr };
         winrt::event_token m_root_changes{};
         bool m_loaded = false;
+        bool m_present = false;
         bool m_shows = true;
 
         LoomPresenterApp m_owner{};
