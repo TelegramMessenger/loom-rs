@@ -151,6 +151,7 @@ A key that is written out and that no `extern string` declares is a mistake, onc
 | `env.reducedMotion` | `true` when the user wants [less motion](motion.md#less-motion) |
 | `env.powerSaving` | `true` while the system saves power |
 | `env.active` | `true` while the window is in front |
+| `env.enabled` | `false` inside a view that is [turned off](input.md#disabled) |
 
 A `state` can start from one of them with `once`, and keeps it: `state wasDark = once(env.dark)`. Only `env.reducedMotion` can't be a first value.
 
@@ -178,3 +179,38 @@ The app gives the values by name, and may change them while the page is open. Th
 - **The default stands on its own.** It is worked out before the page opens, so it can't read `env` or ask the app.
 - **A name is declared once.** Put a value that several files read into one file, and import that file.
 - **The app has to give the same kind of value:** a number for a `number`, a text for a `string`. With another kind the page doesn't open.
+
+### `.environment`
+
+```text
+.environment(name: T, …)
+```
+
+Sets declared values for everything inside a view, however deep: the views in its block, and all of a component. The app's value still counts everywhere else.
+
+<!--
+shows Ann, gap 4
+shows Ben, gap 12
+-->
+```loom
+environment gap: number = 4
+
+component Person(name: string) {
+    Text("\(name), gap \(env.gap)").padding(env.gap)
+}
+
+component Page {
+    VStack {
+        Person("Ann")
+        VStack {
+            Person("Ben")
+        }.environment(gap: 12)
+    }
+}
+```
+
+- **The view itself reads what is around it**, in its arguments and its other modifiers. So `.environment(gap: env.gap * 2)` doubles the gap for what is inside.
+- **What a component is given reads what is around its place** in the component: its `content` and its slots.
+- **A component's own `let`, `state` and `func` read what is around the component.** A function or a `let` of a file reads what is around the place that uses it.
+- **A page sets only values that a file declares.** The others come from the user and the system. For two of them there is a modifier: [`.disabled`](input.md#disabled) and [`.direction`](layout.md#direction).
+- **`env.rightToLeft` is the direction of the whole page**, also inside a `.direction`.

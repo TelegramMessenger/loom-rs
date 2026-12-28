@@ -111,6 +111,7 @@
 27 Modifier onLink() { url: string => actions needed }
 27 Modifier onChange() { now: T => actions needed } on Pager Toggle CheckBox RadioButton Slider Segments ComboBox TextField
 27 Modifier disabled([condition] bool = true) inherited
+27 Modifier environment(name: T needed many) on VStack HStack ZStack Grid Wrap Group ViewThatFits Text ScrollView List Pager Button Toggle CheckBox RadioButton Segments ComboBox Option
 27 Modifier focusable([condition] bool = true)
 27 Modifier cursor([shape] Cursor needed)
 28 Modifier animation([curve] curve needed, for: AnimationKind needed)
@@ -320,6 +321,7 @@ titled button Text.lineLimit n: 1
 10 env.reducedMotion: bool
 10 env.powerSaving: bool
 10 env.active: bool
+10 env.enabled: bool
 word state
 word once
 word public

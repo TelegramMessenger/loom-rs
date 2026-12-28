@@ -384,7 +384,7 @@ impl Ahead {
             match modifier {
                 Modifier::BuiltIn { block, .. } => self.block(block),
                 Modifier::On { action, .. } => self.action(action),
-                Modifier::Extern { .. } => {}
+                Modifier::Extern { .. } | Modifier::Environment { .. } => {}
             }
         }
     }

@@ -16,6 +16,7 @@ mod own_rows;
 mod page;
 mod scope;
 mod spans;
+mod surroundings;
 mod views;
 mod waits;
 
@@ -46,6 +47,8 @@ const MOST_LOCALS: i32 = limits::ACTION_LOCALS as i32;
 type Result<T> = std::result::Result<T, Box<Mistake>>;
 
 pub fn document(page: &Page, files: &Files, mistakes: &mut Vec<Mistake>) -> Option<Document> {
+    let handed = surroundings::with_values_handed_down(page);
+    let page = handed.as_ref().unwrap_or(page);
     let ahead = ahead::with_calls_ahead(page);
     match Writer::new(ahead.as_ref().unwrap_or(page), files).document() {
         Ok(document) => Some(document),

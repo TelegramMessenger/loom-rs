@@ -269,6 +269,13 @@ impl<'a> Show<'a> {
                     let names = external.parameters.iter().map(|p| p.name.as_str());
                     self.line(&format!(".extern {}({})", external.path(), self.by_place(names, given)));
                 }
+                Modifier::Environment { values, .. } => {
+                    let one = |(name, value): &(EnvironmentName, Expr)| {
+                        format!("{}: {}", self.page.environment_name(*name), self.expr(value))
+                    };
+                    let values: Vec<String> = values.iter().map(one).collect();
+                    self.line(&format!(".environment({})", values.join(", ")));
+                }
             }
         }
     }

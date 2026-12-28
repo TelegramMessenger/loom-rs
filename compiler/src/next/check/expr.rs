@@ -429,8 +429,8 @@ impl<'a> Checker<'a> {
     }
 
     fn environment(&mut self, name: &Name, place: Place) -> Expr {
-        let path = format!("env.{}", name.text);
         if let Some(value) = table::environment(&name.text) {
+            self.changes_environment |= value.name == "enabled";
             let read = ExprKind::Environment(EnvironmentName::Own(value.name));
             return made(read, Type::read(value.ty).unwrap_or(Type::Wrong), place);
         }
@@ -438,21 +438,7 @@ impl<'a> Checker<'a> {
             let read = ExprKind::Environment(EnvironmentName::Declared(EnvironmentId(*id as u32)));
             return made(read, self.world.environments[*id].ty.clone(), place);
         }
-        let mut mistake = Mistake::error(name.place, format!("There is no {}", quoted(&path)));
-        let elsewhere = self.world.environments.iter().find(|one| one.tree.name.text == name.text);
-        if let Some(one) = elsewhere {
-            let declared = one.tree.name.place;
-            let file = quoted(&self.files.name(declared.file));
-            mistake = mistake.help(format!("Import {file}, which declares it")).note(declared, "It is declared here");
-        } else {
-            let known = self.world.environment_names(self.file).into_iter();
-            let known = known.chain(table::ENVIRONMENT.iter().map(|value| value.name));
-            mistake = mistake.help(match closest(&name.text, known) {
-                Some(near) => format!("Write `env.{near}`"),
-                None => format!("Declare it at the top of the file: `environment {}: number = 0`", name.text),
-            });
-        }
-        self.stranger(&path, mistake);
+        self.no_environment(name, false);
         wrong(place)
     }
 

@@ -168,7 +168,7 @@ fn what_a_titled_button_has_can_be_written_and_is_there_once() {
 #[test]
 fn a_group_takes_only_what_reaches_its_children() {
     let taken: Vec<&str> = MODIFIERS.iter().filter(|e| e.fits("Group")).map(|e| e.name).collect();
-    assert_eq!(taken, ["hidden", "direction", "font", "foreground", "lineHeight", "disabled"]);
+    assert_eq!(taken, ["hidden", "direction", "font", "foreground", "lineHeight", "disabled", "environment"]);
     assert!(!modifier("padding").unwrap().fits("Span"));
     assert!(modifier("foreground").unwrap().fits("Span"));
     assert!(!modifier("fill").unwrap().fits("Text"));

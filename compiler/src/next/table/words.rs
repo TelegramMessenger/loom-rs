@@ -48,4 +48,5 @@ pub static ENVIRONMENT: &[EnvironmentValue] = &[
     value("reducedMotion", "bool", "The user wants less motion"),
     value("powerSaving", "bool", "The system saves power"),
     value("active", "bool", "The window is in front"),
+    value("enabled", "bool", "False inside what `.disabled` turns off"),
 ];

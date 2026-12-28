@@ -311,7 +311,7 @@ Text(isTyping ? "Type a name" : "")
 .disabled(bool = true)
 ```
 
-Turns off the view and everything inside: no taps, no keys, no Tab. A button with a title fades by itself.
+Turns off the view and everything inside: no taps, no keys, no Tab. A button with a title fades by itself. A view inside reads [`env.enabled`](app.md#what-the-system-says) to look different too.
 
 <!--
 tap Send

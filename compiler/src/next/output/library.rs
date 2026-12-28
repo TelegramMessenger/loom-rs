@@ -141,6 +141,7 @@ impl<'a> Writer<'a> {
             "reducedMotion" => return self.reduced_motion(e.place),
             "scale" => return Ok(self.scale()),
             "rightToLeft" => return Ok(Instr::Slot(self.hidden(DIRECTION_SLOT, Value::Bool(false)))),
+            "enabled" => return Ok(Instr::Push(Value::Bool(true))),
             "textScale" => Value::Double(1.0),
             _ => Value::Bool(false),
         };

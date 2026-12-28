@@ -197,7 +197,7 @@ A value is nothing, true or false, a whole number, a number, a string, a list or
 
 The environment is what a page looks like and how it reads: colors and fonts by name, light or dark, the direction, the size of the user's text and the language. The app sets it for the context, and can set a part of it again for one root or one port. The nearest value counts.
 
-A page reads it as `env.dark`, `env.highContrast`, `env.rightToLeft`, `env.textScale`, `env.reducedMotion` and `env.powerSaving`, and from the settings of its root `env.scale` and `env.active`. A page that reads none of them does nothing when only they change.
+A page reads it as `env.dark`, `env.highContrast`, `env.rightToLeft`, `env.textScale`, `env.reducedMotion` and `env.powerSaving`, and from the settings of its root `env.scale` and `env.active`. A page that reads none of them does nothing when only they change. A page of the new language also declares values of its own, such as `environment gap: number = 4`, and reads them as `env.gap`. The app gives them by that name in `values`, and a name that it doesn't give has the page's default. A value of another kind than the declared one gives `LOOM_BAD_PAGE` for a new port, and `LOOM_BAD_CALL` for a new environment.
 
 The context's environment must have the color `text`, which text without a color of its own takes. The engine replaces the names, so the app gets plain colors back.
 

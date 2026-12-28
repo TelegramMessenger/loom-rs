@@ -31,6 +31,7 @@ pub struct Page {
     pub types: Vec<Declared>,
     pub constants: Vec<Constant>,
     pub environments: Vec<Environment>,
+    pub changes_environment: bool,
     pub functions: Vec<Function>,
     pub components: Vec<Component>,
     pub externs: Vec<Extern>,
@@ -261,6 +262,7 @@ pub enum Modifier {
     BuiltIn { name: &'static str, given: Vec<Given>, block: Option<Block>, place: Place },
     On { name: &'static str, given: Vec<Given>, action: Action, place: Place },
     Extern { modifier: ExternId, given: Vec<Option<Expr>>, place: Place },
+    Environment { values: Vec<(EnvironmentName, Expr)>, place: Place },
 }
 
 #[derive(Clone, Debug, PartialEq)]

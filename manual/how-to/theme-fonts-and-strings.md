@@ -215,4 +215,4 @@ A page whose first line is `// converted` reads its surroundings as `env.dark`, 
 | `env.scale` | The scale that the view was resized with |
 | `env.reducedMotion` | `less_motion` in the theme |
 
-The others keep their defaults, whatever the app does: `env.textScale` is 1, and `env.highContrast`, `env.powerSaving` and `env.active` are `false`. A port has all of them, from [its environment](../../docs/INTERFACE.md#the-environment).
+The others keep their defaults, whatever the app does: `env.textScale` is 1, and `env.highContrast`, `env.powerSaving` and `env.active` are `false`. A value that a page declares with `environment` keeps its default too, apart from what the page itself sets with `.environment`. A port has all of them, from [its environment](../../docs/INTERFACE.md#the-environment).

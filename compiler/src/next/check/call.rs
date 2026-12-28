@@ -117,6 +117,10 @@ impl<'f> Takes<'f> {
         }
     }
 
+    pub fn named(name: &'f Name, ty: Type) -> Takes<'f> {
+        Takes { place: Some(name.place), ..Takes::value(&name.text, ty, false).labelled() }
+    }
+
     pub fn state(name: &'static str, first: &'static Argument) -> Takes<'static> {
         Takes { name, labelled: true, needed: false, ..Takes::of(first) }
     }

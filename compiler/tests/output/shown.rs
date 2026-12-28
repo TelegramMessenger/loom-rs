@@ -237,6 +237,24 @@ impl Shown {
         self.update();
     }
 
+    pub fn texts(&self) -> Vec<String> {
+        let drawing = self.view.drawing().unwrap();
+        let text = |look: &Look| match &look.content {
+            Content::Text(t) => Some(t.runs.iter().map(|run| &*run.text).collect()),
+            _ => None,
+        };
+        drawing.entries().iter().filter_map(|entry| text(drawing.look(entry))).collect()
+    }
+
+    pub fn ids_of(&self, text: &str) -> Vec<u64> {
+        let drawing = self.view.drawing().unwrap();
+        let is_it = |look: &Look| match &look.content {
+            Content::Text(t) => t.runs.iter().map(|run| &*run.text).collect::<String>() == text,
+            _ => false,
+        };
+        drawing.entries().iter().filter(|entry| is_it(drawing.look(entry))).map(|entry| entry.id).collect()
+    }
+
     pub fn place_of(&self, text: &str) -> (f64, f64) {
         self.places_of(text).next().unwrap_or_else(|| panic!("no {text}\n{}", self.told()))
     }

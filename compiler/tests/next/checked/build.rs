@@ -9,6 +9,7 @@ pub fn page() -> Page {
         types: Vec::new(),
         constants: Vec::new(),
         environments: Vec::new(),
+        changes_environment: false,
         functions: Vec::new(),
         components: Vec::new(),
         externs: Vec::new(),

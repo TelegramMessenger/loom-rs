@@ -205,6 +205,7 @@ An **instance** is a component where it stands on the page: two rows are two ins
 | `.onLink` | A link in the text | |
 | `.onChange` | A control changed | |
 | `.disabled` | Turns off everything inside | |
+| `.environment` | Values of `env` for what is inside | |
 | `.focusable` | Whether Tab stops here | |
 | `.cursor` | The pointer's shape over it | |
 
@@ -330,3 +331,4 @@ An **instance** is a component where it stands on the page: two rows are two ins
 | `env.reducedMotion` | The user wants less motion |
 | `env.powerSaving` | The system saves power |
 | `env.active` | The window is in front |
+| `env.enabled` | False inside what `.disabled` turns off |

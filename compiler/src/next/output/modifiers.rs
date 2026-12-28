@@ -25,7 +25,7 @@ impl<'a> Set<'a> {
         let (name, given, does, block, place) = match modifier {
             Modifier::BuiltIn { name, given, block, place } => (*name, given, None, block.as_ref(), *place),
             Modifier::On { name, given, action, place } => (*name, given, Some(action), None, *place),
-            Modifier::Extern { .. } => return None,
+            Modifier::Extern { .. } | Modifier::Environment { .. } => return None,
         };
         let given = given.iter().map(|given| (given.name, &given.value, scope.clone())).collect();
         Some(Set { name, given, does: does.map(|does| (does, scope.clone())), block, from: scope.clone(), place })

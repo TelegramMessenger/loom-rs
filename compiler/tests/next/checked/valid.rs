@@ -470,8 +470,9 @@ impl<'a> Valid<'a> {
         for event in component.sends.iter().filter(|id| !used.heard.iter().any(|heard| heard.event == **id)) {
             self.sends(*event);
         }
-        if used.modifiers.is_empty() {
-            return;
+        let is_of_what_is_inside = |modifier: &Modifier| matches!(modifier, Modifier::Environment { .. });
+        if used.modifiers.iter().all(is_of_what_is_inside) {
+            return self.modifiers("", &used.modifiers, &Ties::default());
         }
         match self.roots(used.component, &mut HashMap::new()) {
             Some(roots) => {
@@ -515,6 +516,16 @@ impl<'a> Valid<'a> {
                 }
                 Modifier::Extern { modifier, given, .. } => {
                     self.external(*modifier, &[CodeKind::Modifier], given);
+                }
+                Modifier::Environment { values, .. } => {
+                    self.once("a view's environment", values.iter().map(|(name, _)| self.page.environment_name(*name)));
+                    for (name, value) in values {
+                        let ty = match name {
+                            EnvironmentName::Declared(id) => &self.page.environment(*id).ty,
+                            EnvironmentName::Own(name) => return self.fail(format!("a view sets env.{name}")),
+                        };
+                        self.goes("a view's environment", value, ty);
+                    }
                 }
             }
         }

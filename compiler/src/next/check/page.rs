@@ -25,6 +25,7 @@ struct Parts {
     types: Vec<Declared>,
     constants: Vec<Option<Constant>>,
     environments: Vec<Environment>,
+    changes_environment: bool,
     functions: Vec<Option<Function>>,
     components: Vec<Option<Component>>,
     externs: Vec<Extern>,
@@ -236,6 +237,7 @@ impl Checker<'_> {
             types,
             constants,
             environments,
+            changes_environment: self.changes_environment,
             functions: self.functions.iter_mut().map(|function| function.take().map(|function| *function)).collect(),
             components: self.finished.iter_mut().map(|one| one.take().map(|one| one.component)).collect(),
             externs,
@@ -266,8 +268,11 @@ impl Parts {
                 let ty = key.map_or(&self.locals[item.0 as usize].ty, |key| &key.ty);
                 seen.keys.insert(Key::of(ty));
             }
-            Id::Environment(EnvironmentName::Declared(id)) => open.push(Part::Environment(id.0)),
-            Id::Environment(EnvironmentName::Own(_)) | Id::AppText(_) | Id::Outside => {}
+            Id::Environment(EnvironmentName::Declared(id)) | Id::Sets(EnvironmentName::Declared(id)) => {
+                open.push(Part::Environment(id.0));
+            }
+            Id::Environment(EnvironmentName::Own(_)) | Id::Sets(EnvironmentName::Own(_)) => {}
+            Id::Awaited(_) | Id::AppText(_) | Id::Outside => {}
         };
         let mut walk = Walk(&mut see);
         match part {
@@ -381,6 +386,7 @@ impl Parts {
             types,
             constants,
             environments,
+            changes_environment: self.changes_environment,
             functions,
             components,
             externs,
@@ -417,9 +423,16 @@ impl Numbers {
                     (&known.key, known.values, known.is_plural) == (&text.key, text.values, text.is_plural)
                 })
             })),
-            Id::Environment(EnvironmentName::Declared(id)) => renumber(&mut id.0, &self.environments),
-            Id::Environment(EnvironmentName::Own(_)) | Id::Inside(_) | Id::OfView(_) | Id::RowsOf(..) | Id::Outside => {
+            Id::Environment(EnvironmentName::Declared(id)) | Id::Sets(EnvironmentName::Declared(id)) => {
+                renumber(&mut id.0, &self.environments);
             }
+            Id::Environment(EnvironmentName::Own(_))
+            | Id::Sets(EnvironmentName::Own(_))
+            | Id::Awaited(_)
+            | Id::Inside(_)
+            | Id::OfView(_)
+            | Id::RowsOf(..)
+            | Id::Outside => {}
         }
     }
 }

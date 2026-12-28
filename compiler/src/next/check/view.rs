@@ -155,7 +155,10 @@ impl<'a> Checker<'a> {
         for modifier in self.modifiers(&[root], &each.modifiers.iter().collect::<Vec<_>>()) {
             match modifier {
                 Modifier::On { name: "onMove", action, .. } => moved = Some(action),
-                Modifier::BuiltIn { place, .. } | Modifier::On { place, .. } | Modifier::Extern { place, .. } => {
+                Modifier::BuiltIn { place, .. }
+                | Modifier::On { place, .. }
+                | Modifier::Extern { place, .. }
+                | Modifier::Environment { place, .. } => {
                     self.error(place, "Only `.onMove` stands after a `for`", "Put it on the views in it");
                 }
             }
@@ -402,10 +405,12 @@ impl<'a> Checker<'a> {
             Value::Expr(e) => e.ty.clone(),
             Value::Binding(target) => self.type_at(target),
         });
-        let modifiers: Vec<&tree::Modifier> = call.modifiers.iter().collect();
+        let mut others: Vec<&tree::Modifier> = call.modifiers.iter().collect();
+        let mut modifiers = self.surroundings(call, &mut others);
         let shown = ty.as_ref().map(tied).unwrap_or_default();
         let root = Root { view: entry.name, shown, within: None, is_justified: false };
-        self.modifiers(&[root], &modifiers)
+        modifiers.extend(self.modifiers(&[root], &others));
+        modifiers
     }
 
     fn told_path(&mut self, given: &[Given]) {
@@ -488,8 +493,9 @@ impl<'a> Checker<'a> {
         };
         (self.holder, self.chosen) = outside;
         self.told_slots(id, call, &known, &slots);
-        let (heard, others) = self.heard(id, call);
-        let modifiers = self.outer(id, &others);
+        let (heard, mut others) = self.heard(id, call);
+        let mut modifiers = self.surroundings(call, &mut others);
+        modifiers.extend(self.outer(id, &others));
         let component = ComponentId(id as u32);
         Some(View::Component(Use { component, given, content, slots, modifiers, heard, place: call.place }))
     }

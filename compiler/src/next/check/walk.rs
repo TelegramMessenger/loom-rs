@@ -11,7 +11,9 @@ pub enum Id<'m> {
     Event(&'m mut EventId),
     Environment(&'m mut EnvironmentName),
     AppText(&'m Expr),
-    Inside(&'m Expr),
+    Sets(&'m mut EnvironmentName),
+    Awaited(&'m mut Awaited),
+    Inside(&'m mut Expr),
     OfView(&'m Expr),
     RowsOf(LocalId, Option<&'m Expr>),
     Outside,
@@ -116,14 +118,14 @@ impl Walk<'_> {
         all.iter_mut().flatten().for_each(|e| self.expr(e));
     }
 
-    fn value(&mut self, value: &mut Value) {
+    pub fn value(&mut self, value: &mut Value) {
         match value {
             Value::Expr(e) => self.expr(e),
             Value::Binding(target) => self.target(target),
         }
     }
 
-    fn given(&mut self, given: &mut [Given]) {
+    pub fn given(&mut self, given: &mut [Given]) {
         given.iter_mut().for_each(|given| self.value(&mut given.value));
     }
 
@@ -219,7 +221,7 @@ impl Walk<'_> {
         }
     }
 
-    fn modifiers(&mut self, modifiers: &mut [Modifier]) {
+    pub fn modifiers(&mut self, modifiers: &mut [Modifier]) {
         for modifier in modifiers {
             match modifier {
                 Modifier::BuiltIn { name, given, block, .. } => {
@@ -236,6 +238,12 @@ impl Walk<'_> {
                 Modifier::Extern { modifier, given, .. } => {
                     (self.0)(Id::Extern(modifier));
                     self.some(given);
+                }
+                Modifier::Environment { values, .. } => {
+                    for (name, value) in values {
+                        (self.0)(Id::Sets(name));
+                        self.expr(value);
+                    }
                 }
             }
         }
@@ -290,6 +298,7 @@ impl Walk<'_> {
     }
 
     fn awaited(&mut self, what: &mut Awaited) {
+        (self.0)(Id::Awaited(what));
         match what {
             Awaited::Extern { function, given } => {
                 (self.0)(Id::Extern(function));

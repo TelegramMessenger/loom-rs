@@ -549,6 +549,7 @@ impl<'a> Checker<'a> {
         let (name, given) = match made {
             Modifier::BuiltIn { name, given, .. } | Modifier::On { name, given, .. } => (*name, given),
             Modifier::Extern { .. } => return self.set_by_the_app(set, modifier),
+            Modifier::Environment { .. } => return,
         };
         let of = match table::repeats(name) {
             Repeats::Always => return,

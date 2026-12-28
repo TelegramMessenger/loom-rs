@@ -900,6 +900,62 @@ fn a_value_of_the_environment_has_one_name_a_type_and_a_default() {
 }
 
 #[test]
+fn a_view_sets_only_the_page_s_own_values() {
+    let page = |modifier: &str| {
+        format!(
+            "environment gap: number = 4\nenvironment name: string = \"\"\ncomponent Page {{ state x = 1 VStack {{ Text(\"\\(env.gap)\") }}{modifier} }}\n"
+        )
+    };
+    has_no_mistake(&page(".environment(gap: 5, name: \"a\")"));
+    for (modifier, wanted) in [
+        (
+            ".environment(gap: «\"a\")",
+            "`gap` takes a number, not a string / `number(\"a\")` gives one, or `nil` when the text isn't one",
+        ),
+        (".environment(«gab: 5)", "There is no `env.gab` / Write `gap:`"),
+        (
+            ".environment(«theme: 5)",
+            "There is no `env.theme` / Declare it at the top of the file: `environment theme: number = 0`",
+        ),
+        (".environment(«5)", "`.environment` takes this value with its label / There is `gap` and `name`"),
+        (".environment(«gap: $x)", "`gap` takes a value, and not `$x` / Write `x`, without the `$`"),
+        (".environment(gap: 5, «gap: 6)", "`gap:` is given twice / Leave one out / It is given here first"),
+        (
+            ".«environment()",
+            "`.environment` changes nothing / Write the name of a value, and what it is inside: `.environment(gap: 4)`",
+        ),
+        (".environment(«enabled: false)", "A page can't set `env.enabled` / Write `.disabled(…)`"),
+        (".environment(«rightToLeft: true)", "A page can't set `env.rightToLeft` / Write `.direction(…)`"),
+        (
+            ".environment(«dark: true)",
+            "A page can't set `env.dark` / Declare a value of your own at the top of the file, and set that one",
+        ),
+        (
+            ".environment(gap: 5) «{ Text(\"\") }",
+            "`.environment` takes no block / Write `.environment(…)`, and the views in the block of the view",
+        ),
+        (
+            ".environment(gap: 5).«environment(name: \"a\")",
+            "`.environment` stands here twice / Write one, with all the values: `.environment(a: 1, b: 2)` / The first is here",
+        ),
+    ] {
+        tells(&page(modifier), wanted);
+    }
+    let gap = "environment gap: number = 4\n";
+    tells(
+        &format!("{gap}component Page {{ Text(\"\\(env.gap)\").«environment(gap: 5) }}"),
+        "`Text` holds no views, so nothing reads this / Put it on the view around what reads it",
+    );
+    tells(
+        "component Page { VStack { Text(\"\") }.«environment(5) }",
+        "`.environment` sets values that a file declares, and here is none \
+         / Declare one at the top of the file: `environment gap: number = 4`",
+    );
+    let several = "component Two { Text(\"\\(env.gap)\") Text(\"b\") }";
+    has_no_mistake(&format!("{gap}{several}\ncomponent Page {{ VStack {{ Two().environment(gap: 5) }} }}"));
+}
+
+#[test]
 fn a_file_reads_the_environment_of_the_files_that_it_imports() {
     let gap = "environment gap: number = 4\ncomponent Gap { Text(\"\\(env.gap)\") }\n";
     let page = |head: &str, read: &str| format!("{head}component Page {{ Text(\"\\(env.{read})\") }}\n");

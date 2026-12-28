@@ -12,9 +12,10 @@ mod order;
 mod page;
 mod path;
 mod statement;
+mod surroundings;
 mod tell;
 mod view;
-mod walk;
+pub(super) mod walk;
 mod world;
 
 use std::collections::{HashMap, HashSet};
@@ -33,6 +34,7 @@ use super::table;
 use ask::Asked;
 pub use ask::{Answer, Item as Offer, What, ask};
 pub use capitals::told_once;
+use close::closest;
 pub use look::look;
 use names::Names;
 use view::{Holder, Root, Sent};
@@ -182,6 +184,7 @@ struct Checker<'a> {
     defaults: Vec<Vec<Option<Expr>>>,
     members: Vec<Members>,
     environments: Vec<Expr>,
+    changes_environment: bool,
     extern_defaults: Vec<Vec<Option<Expr>>>,
     finished: Vec<Option<Finished>>,
     names: Names<'a>,
@@ -242,6 +245,7 @@ impl<'a> Checker<'a> {
             defaults: world.types.iter().map(|item| (0..fields(&item.shape)).map(|_| None).collect()).collect(),
             members: Vec::new(),
             environments: Vec::new(),
+            changes_environment: false,
             extern_defaults: Vec::new(),
             finished: world.components.iter().map(|_| None).collect(),
             names: Names::default(),

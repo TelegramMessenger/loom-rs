@@ -141,3 +141,152 @@ fn a_function_a_constant_and_a_component_read_the_environment() {
     page.click("inner 1 21");
     assert_eq!(page.did(), "save[Double(21.0)]\n");
 }
+
+const GAP: &str = "environment gap: number = 4 environment name: string = \"none\"
+    component Read(of: string) { Text(\"\\(of) \\(env.gap) \\(env.name)\") }
+    component Box { VStack { content } }
+    component Wide { VStack { content }.environment(gap: 9) }
+    component Row { HStack { slot icon(2) { Text(\"bare \\(env.gap)\") } content }.environment(gap: 30) }
+    let half = env.gap / 2
+    func told(n: number) -> string = \"told \\(env.gap + n) \\(half)\"
+    ";
+
+fn shows(body: &str, wanted: &[&str]) {
+    let page = whole(&format!("{GAP}component Main {{ {body} }}"));
+    assert_eq!(page.texts(), wanted, "{body}");
+}
+
+#[test]
+fn a_view_sets_the_environment_of_what_is_inside_it() {
+    shows("VStack { Read(\"a\") Read(\"b\").environment(gap: 5) Read(\"c\") }", &["a 4 none", "b 5 none", "c 4 none"]);
+    shows(
+        "VStack { VStack { Text(\"\\(env.gap)\") Read(\"a\") }.environment(gap: env.gap + 1, name: \"x\").padding(env.gap) }",
+        &["5", "a 5 x"],
+    );
+    shows(
+        "VStack { VStack { Read(\"a\") VStack { Read(\"b\") }.environment(gap: env.gap * 2) }.environment(gap: 5) }",
+        &["a 5 none", "b 10 none"],
+    );
+    shows(
+        "VStack { if env.gap == 4 { Read(\"a\") } for i in [1, 2] key i { Read(\"\\(i)\").environment(gap: i) } }
+            .environment(name: \"in\")",
+        &["a 4 in", "1 1 in", "2 2 in"],
+    );
+}
+
+#[test]
+fn what_a_component_is_given_reads_what_is_around_its_place() {
+    shows("Box { Read(\"a\") Text(\"\\(env.gap)\") }.environment(gap: 5)", &["a 5 none", "5"]);
+    shows("Wide { Read(\"a\") Text(\"\\(env.gap)\") }", &["a 9 none", "9"]);
+    shows("Wide { Box { Wide { Read(\"a\") }.environment(gap: 1) Read(\"b\") } }", &["a 9 none", "b 9 none"]);
+    shows("Row { Read(\"a\") }", &["bare 30", "a 30 none"]);
+    shows(
+        "Row { icon: { n => Text(\"\\(n) \\(env.gap)\") Read(\"i\") } Read(\"a\") }",
+        &["2 30", "i 30 none", "a 30 none"],
+    );
+}
+
+#[test]
+fn a_function_and_a_constant_read_what_is_around_the_place_that_uses_them() {
+    shows(
+        "let own = told(1) VStack { Text(own) Text(told(2)) Text(\"\\(half)\") }.environment(gap: 10)",
+        &["told 5 2", "told 12 5", "5"],
+    );
+    shows(
+        "func mine() -> string = told(3) VStack { Text(mine()) Text([1, 2].map(n => told(n)).join(\", \")) }
+            .environment(gap: 20)",
+        &["told 7 2", "told 21 10, told 22 10"],
+    );
+}
+
+#[test]
+fn an_action_reads_what_is_around_its_view() {
+    let page = format!(
+        "{GAP}func keep(n: number) {{ save(n + env.gap) }}
+        component Tap {{ Text(\"tap\").onTap {{ save(env.gap); keep(100) }} }}
+        component Main {{
+            state wide = 7
+            VStack {{ Text(\"wider\").onTap {{ wide += 1; save(env.gap) }} Tap() }}.environment(gap: wide)
+        }}"
+    );
+    let mut page = whole(&page);
+    page.click("tap");
+    assert_eq!(page.did(), "save[Int(7)]\nsave[Double(107.0)]\n");
+    page.click("wider");
+    page.click("tap");
+    assert!(page.did().ends_with("save[Int(8)]\nsave[Double(108.0)]\n"), "{}", page.did());
+}
+
+#[test]
+fn a_value_that_is_set_follows_its_state_and_the_app() {
+    let body = "state wide = false VStack { Read(\"a\").onTap { wide = !wide } }.environment(gap: wide ? 40 : env.gap)";
+    let mut page = whole(&format!("{GAP}component Main {{ {body} }}"));
+    page.click("a 4 none");
+    page.place_of("a 40 none");
+    page.click("a 40 none");
+    give(&mut page, &[("gap", Value::Int(6)), ("name", Value::string("app"))]);
+    page.place_of("a 6 app");
+}
+
+#[test]
+fn enabled_is_false_inside_what_is_disabled() {
+    let on = "component On(of: string) { Text(env.enabled ? \"\\(of) on\" : \"\\(of) off\") }";
+    let read = |body: &str| whole(&format!("{on} component Main {{ {body} }}")).texts();
+    assert_eq!(read("VStack { On(\"a\") Text(\"\\(env.enabled)\") }"), ["a on", "true"]);
+    assert_eq!(read("VStack { On(\"a\").disabled() On(\"b\").disabled(false) }"), ["a off", "b on"]);
+    let nested = "VStack { VStack { On(\"a\") }.disabled(false) VStack { On(\"b\") } }.disabled(env.enabled)";
+    assert_eq!(read(nested), ["a off", "b off"]);
+    let body =
+        "state busy = false VStack { Text(\"turn\").onTap { busy = !busy } HStack { On(\"a\") }.disabled(busy) }";
+    let mut page = whole(&format!("{on} component Main {{ {body} }}"));
+    page.place_of("a on");
+    page.click("turn");
+    page.place_of("a off");
+}
+
+#[test]
+fn a_page_that_sets_a_value_that_nobody_reads_is_the_page_without_it() {
+    let page = |set: &str| {
+        let read = "component Inner { slot icon Text(\"b\") content }";
+        let body = format!("VStack {{ Inner {{ icon: {{ Text(\"i\") }} Text(\"c\") }}{set} }}{set}");
+        document(&format!("environment gap: number = 4 {read} component Main {{ {body} }}"))
+    };
+    assert_eq!(format!("{:?}", page(".environment(gap: 5)")), format!("{:?}", page("")));
+}
+
+#[test]
+fn the_blocks_of_every_kind_take_a_value() {
+    for body in [
+        "Text { Span(\"\\(env.gap) \\(env.gap)\") }.environment(gap: wide + 1)",
+        "List { for i in [1] key i { Text(\"\\(env.gap) \\(env.gap)\") } }.environment(gap: wide + 1).frame(height: 90)",
+        "ScrollView { Text(\"\\(env.gap) \\(env.gap)\") }.environment(gap: wide + 1).frame(height: 90)",
+        "Button { Text(\"\\(env.gap) \\(env.gap)\") }.environment(gap: wide + 1)",
+        "Pager($page) { for i in [1] key i { Text(\"\\(env.gap) \\(env.gap)\") } }.environment(gap: wide + 1).frame(height: 90)",
+    ] {
+        let page = whole(&format!("{GAP}component Main {{ state wide = 6 state page = 1 {body} }}"));
+        assert_eq!(page.texts(), ["7 7"], "{body}");
+    }
+    for option in ["Option(1) { Text(\"\\(env.gap)\") }.environment(gap: 5)", "Option(1) { Text(\"\\(env.gap)\") }"] {
+        let body = format!("state picked = 1 Segments($picked) {{ {option} }}.environment(gap: 6)");
+        document(&format!("{GAP}component Main {{ {body} }}"));
+    }
+}
+
+#[test]
+fn what_stands_outside_of_an_if_inside_a_set_value_stays() {
+    let page = "
+        environment gap: number = 4
+        component Part { VStack { if env.gap > 5 { Text(\"wide\") } Text(\"part\").transition(.fade) } }
+        component Main {
+            state gap = 1
+            VStack { Text(\"turn\").onTap { gap = 10 - gap } VStack { Part() }.environment(gap: gap) }
+        }";
+    let mut page = whole(page);
+    let part = |page: &Shown| page.ids_of("part");
+    let first = part(&page);
+    for words in [vec!["turn", "wide", "part"], vec!["turn", "part"]] {
+        page.click("turn");
+        assert_eq!(page.texts(), words);
+        assert_eq!(part(&page), first);
+    }
+}

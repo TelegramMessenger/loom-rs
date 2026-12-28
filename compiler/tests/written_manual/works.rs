@@ -15,6 +15,7 @@ extern source battery(id: int) -> number
 extern action copy(text: string)
 extern modifier ripple(color: color)
 extern string Send
+environment name: number = 4
 
 component Page(rows: [int], counts: [string: int], words: [string], maybe: int?) {
     state isOn = false
@@ -118,6 +119,14 @@ const MORE_SAMPLES: [(&str, &str); 6] = [
     ("Span", "Text { Span(\"Tea\")@ }"),
     ("for", "List { for n in many key n { Text(\"\\(n)\") }@ }"),
     ("Option", "Segments($pick) { Option(1) { Text(\"Tea\") }@ }"),
+];
+
+const HOLDING: [(&str, &str); 5] = [
+    ("Text", "Text { Span(\"Tea\") }"),
+    ("Button", "Button { Text(\"Tea\") }"),
+    ("Toggle", "Toggle($isOn) { Text(\"Tea\") }"),
+    ("CheckBox", "CheckBox($isOn) { Text(\"Tea\") }"),
+    ("RadioButton", "RadioButton($pick, 2) { Text(\"Tea\") }"),
 ];
 
 const PAIRS: [(&str, &str); 45] = [
@@ -658,6 +667,11 @@ pub fn trials() -> Vec<(String, String)> {
                     PLACES.iter().for_each(|place| put(place.replace('@', &calls[0])));
                     calls.into_iter().for_each(put);
                 }
+                Kind::Modifier if entry.name == "environment" => form.on.iter().for_each(|view| {
+                    let holding = HOLDING.iter().find(|(name, _)| name == view).map(|(_, code)| format!("{code}@"));
+                    let code = holding.unwrap_or_else(|| on(view, "@"));
+                    put(code.replace("\"Tea\"", "\"\\(env.name)\"").replace('@', &format!(".{}", calls[0])));
+                }),
                 Kind::Modifier => {
                     let views: Vec<&str> = if form.on.contains(&"*") {
                         let more = MORE_SAMPLES.iter().take(3);
