@@ -3,7 +3,7 @@ use std::rc::Rc;
 use loom_page::drawing::Content;
 use loom_page::keys::{Key, Taken};
 use loom_page::layout::Motion;
-use loom_page::pointer::SHIFT;
+use loom_page::pointer::{CONTROL, SHIFT};
 use loom_page::view::{Event, To, WHOLE};
 use loom_page::{LongList, Value};
 
@@ -96,7 +96,6 @@ fn a_return_in_a_field_is_left_to_the_app_which_says_when_it_sends() {
 }
 
 #[test]
-#[should_panic(expected = r#"left: ("[\"key\" \"key\" \"shifted\"]", "\"Hi\"")"#)]
 fn a_return_in_a_field_sends_or_adds_a_line_though_the_page_names_the_key() {
     let source = r#"component Page {
     state log: [string] = []
@@ -122,6 +121,47 @@ fn a_return_in_a_field_sends_or_adds_a_line_though_the_page_names_the_key() {
     }
     let wanted = (r#"["sent"]"#.into(), r#""Hi, you""#.into());
     assert_eq!((page.get("log"), page.get("draft")), wanted, "the field comes first");
+}
+
+#[test]
+fn a_page_hears_the_returns_that_a_field_does_nothing_with() {
+    let source = r#"component Page {
+    state log: [string] = []
+    state name = ""
+    state draft = ""
+
+    VStack {
+        TextField($name).id("plain")
+        TextField($name).id("sends").onSubmit { log.append("sent") }
+        TextField($draft).lineLimit(5).id("tall")
+        TextField($draft).lineLimit(5).id("tall and sends").onSubmit { log.append("sent") }
+    }
+    .onKey("Enter") { log.append("key") }
+    .onKey("Shift+Enter") { log.append("shifted") }
+    .onKey("Mod+Enter") { log.append("with Mod") }
+}"#;
+    let mut page = Page::open(source, (400.0, 600.0));
+    let (all, with_mod) = (r#"["key" "shifted" "with Mod"]"#, r#"["with Mod"]"#);
+    for (field, says_when_it_sends, wanted) in [
+        ("plain", true, all),
+        ("plain", false, all),
+        ("sends", true, with_mod),
+        ("sends", false, with_mod),
+        ("tall", true, r#"["key" "with Mod"]"#),
+        ("tall", false, with_mod),
+        ("tall and sends", true, with_mod),
+        ("tall and sends", false, with_mod),
+    ] {
+        let id = page.id(field);
+        for modifiers in [0, SHIFT, CONTROL] {
+            let sends = says_when_it_sends && (!field.starts_with("tall") || modifiers != SHIFT);
+            page.view.key(&Key { name: "return", modifiers, field: id, down: true, repeats: false, sends }).unwrap();
+            page.update();
+        }
+        assert_eq!(page.get("log"), wanted, "{field}, {says_when_it_sends}");
+        let log = page.view.slot("log").unwrap();
+        page.view.set(log, Value::list(Vec::new()));
+    }
 }
 
 #[test]

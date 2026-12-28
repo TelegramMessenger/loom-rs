@@ -105,6 +105,7 @@ struct Writer<'a> {
     sources: Vec<Source>,
     structural: Option<f64>,
     takes_tab: bool,
+    fields_keep_return: bool,
     within: usize,
     branches: Vec<events::Branch<'a>>,
     is_upright: bool,

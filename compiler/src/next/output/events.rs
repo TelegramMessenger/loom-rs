@@ -457,6 +457,7 @@ impl<'a> Writer<'a> {
         if !has_field {
             return Ok(());
         }
+        self.fields_keep_return = keys.iter().any(|key| key.field.is_none() && key.press.key == "return");
         self.takes(".fieldKey", &keys, 3, true)?;
         let root = &mut self.nodes[root as usize];
         if root.prop(PropKey::Id).is_none() {

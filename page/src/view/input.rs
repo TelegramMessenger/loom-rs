@@ -4,11 +4,13 @@ use std::rc::Rc;
 
 use super::drag::Drag;
 use super::{Cx, Event, Place, View};
-use crate::drawing::{Content, ControlKind, IS_DISABLED};
+use crate::drawing::{Content, ControlKind, Field, IS_DISABLED};
 use crate::items::NO_ITEM;
 use crate::keys::{self, Key as Press, Taken};
 use crate::layout::{Aim, Paged};
-use crate::pointer::{DOWN, FOCUSES, HeldMenu, KEEPS, MOUSE, Pointer, PointerResult, Pointing, Run, Scene, USED};
+use crate::pointer::{
+    COMMAND, CONTROL, DOWN, FOCUSES, HeldMenu, KEEPS, MOUSE, Pointer, PointerResult, Pointing, Run, Scene, USED,
+};
 use crate::{PropKey, PropValue, Value, vm};
 
 impl View {
@@ -218,7 +220,11 @@ impl View {
         }
         let Some(d) = &self.drawing else { return false };
         let field = d.0.entries().iter().find(|e| e.id == key.field);
-        let Some(field) = field.filter(|e| matches!(d.0.look(e).content, Content::Field(_))) else { return false };
+        let Some(field) = field else { return false };
+        let Content::Field(shown) = &d.0.look(field).content else { return false };
+        if self.is_return_of_the_field(key, field.item, shown) {
+            return false;
+        }
         let mut item = field.item;
         let id = loop {
             if item == NO_ITEM {
@@ -232,6 +238,14 @@ impl View {
         };
         let args = [Value::string(key.name), Value::string(&id), Value::Bool(key.sends), key.held()];
         self.tell_taking(".fieldKey", &args)
+    }
+
+    fn is_return_of_the_field(&self, key: &Press, item: u32, shown: &Field) -> bool {
+        let adds_a_line = shown.max_lines != 1 && !key.sends;
+        key.name == "return"
+            && key.modifiers & (CONTROL | COMMAND) == 0
+            && (adds_a_line || self.prop_action(item, PropKey::OnTap).is_some())
+            && self.document.meta.get("fieldsKeepReturn").is_some_and(Value::is_truthy)
     }
 
     pub(super) fn scroll_by_key(&mut self, aim: Aim, animated: bool) -> bool {

@@ -73,6 +73,7 @@ impl<'a> Writer<'a> {
             sources: Vec::new(),
             structural: None,
             takes_tab: false,
+            fields_keep_return: false,
             within: 0,
             branches: Vec::new(),
             is_upright: true,
@@ -131,6 +132,7 @@ impl<'a> Writer<'a> {
         }
         let animation = self.structural.map(|seconds| ("structuralAnimation".into(), Value::Double(seconds)));
         let tab = self.takes_tab.then(|| ("takesTab".into(), Value::Bool(true)));
+        let fields_first = self.fields_keep_return.then(|| ("fieldsKeepReturn".into(), Value::Bool(true)));
         let functions = self.known_functions.values().chain(&self.functions_inside).copied().collect();
         self.extra.needed = mem::take(&mut self.needed).into();
         self.extra.first = mem::take(&mut self.first).into();
@@ -147,7 +149,7 @@ impl<'a> Writer<'a> {
             functions: self.functions,
             handlers: self.handlers,
             sources: self.sources.into(),
-            meta: Record::from_pairs(animation.into_iter().chain(tab).chain(self.declared.told())),
+            meta: Record::from_pairs(animation.into_iter().chain(tab).chain(fields_first).chain(self.declared.told())),
             extra: Some(Box::new(self.extra)),
         })
     }

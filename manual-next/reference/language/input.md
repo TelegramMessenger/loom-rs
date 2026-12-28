@@ -264,6 +264,7 @@ component Page {
 - The keys are `Enter`, which is Return on a Mac, `Space`, `Tab`, `Escape`, `Left`, `Right`, `Up`, `Down`, `PageUp`, `PageDown`, `Home`, `End`, `Backspace`, `Delete`, `Insert`, `F1` to `F12`, and every letter, digit and sign.
 - The key is written out, and can't be worked out.
 - A letter, a digit or a sign needs `Mod`, `Ctrl` or `Cmd` before it. A field takes only [some of the keys](../../instead.md#the-pointer-and-the-keyboard), and Return there is [`.onSubmit`](controls.md#onsubmit).
+- While the user types in a field, the field comes first: the page's `"Enter"`, `"Shift+Enter"` and `"Alt+Enter"` don't run in a field with `.onSubmit`, nor where they add a line, in a field with `.lineLimit`. In a field that does nothing with them they run, and with `Mod` they always do.
 - While `when:` is `false`, the key goes on to whoever else wants it.
 - A key that is held comes again and again.
 
