@@ -883,21 +883,25 @@ fn an_action_of_a_page_that_asks_for_no_keys_has_its_own_names_there() {
 }
 
 #[test]
-fn load_more_follows_a_local_of_a_row_to_the_states_behind_it() {
-    for (before, busy) in
-        [("for busy in [loading] key 1 {", "busy"), ("for tab in [[id: 1, busy: loading]] key tab.id {", "tab.busy")]
-    {
+fn load_more_follows_a_local_to_the_states_behind_it() {
+    for (before, busy, after) in [
+        ("let busy = loading", "busy", ""),
+        ("let busy = loading let still = busy || !hasMore", "still", ""),
+        ("for busy in [loading] key 1 {", "busy", "}"),
+        ("for tab in [[id: 1, busy: loading]] key tab.id {", "tab.busy", "}"),
+    ] {
         let mut view = opened(&format!(
             "state rows = 3
 state asked = 0
 state loading = false
+state hasMore = true
 state unread = 0
 on atOnce(n) {{ loading = true rows = n loading = false }}
 on nothing() {{ loading = true loading = false }}
 on other() {{ unread = unread + 1 }}
 on loadMore(id) {{ asked = asked + 1 }}
 VStack {{ {before} ScrollView {{ for i in range(rows) key i {{ Text(\"\\(i)\").frame(height: 50) }} }}
-    .frame(height: 400).loadMore(threshold: 100, loading: {busy}) }} }}"
+    .frame(height: 400).loadMore(threshold: 100, loading: {busy}) {after} }}"
         ));
         let mut now = START;
         let asked = [("", None), ("atOnce", Some(6)), ("other", None), ("atOnce", Some(7)), ("nothing", None)].map(
@@ -955,4 +959,132 @@ VStack(spacing: 0) {
         .find_map(|e| if let Event::Scroll { id, to, motion } = e { Some((id, to, motion)) } else { None });
     assert_eq!(back, Some((fixed, 0.0, Motion::Page)));
     assert_eq!(slot(&page, "bounces"), Value::list(vec![Value::Double(1.0), Value::Double(0.0)]));
+}
+
+fn loads_of(view: &mut View, slot: usize) -> Vec<(String, f64)> {
+    let (id, item) = {
+        let drawing = view.drawing().unwrap();
+        drawing.entries().iter().find(|e| drawing.look(e).kind == Kind::Scroll).map(|e| (e.id, e.item)).unwrap()
+    };
+    let max = view.layout().unwrap().extent(item).unwrap().max;
+    let mut found: Vec<(String, f64)> = Vec::new();
+    let mut at = 0.0;
+    while at <= max {
+        view.scrolled(id, at, at);
+        view.update(START + 1.0 + at);
+        let Value::List(names) = view.slots()[slot].clone() else { panic!() };
+        for name in names.iter().skip(found.len()) {
+            found.push((name.text(), at));
+        }
+        at += 50.0;
+    }
+    found
+}
+
+#[test]
+fn load_more_on_a_stack_measures_to_its_end_and_says_its_id() {
+    let loads = |views: &str| {
+        let views = views.replace("ROWS", "for i in range(40) key i { Text(\"\\(i)\").frame(height: 50) }");
+        let mut view = opened(&format!("state asked = []\non loadMore(id) {{ asked = asked + [id] }}\n{views}"));
+        let slot = view.slot("asked").unwrap();
+        loads_of(&mut view, slot).iter().map(|(id, at)| format!("{id} {at}")).collect::<Vec<_>>().join(", ")
+    };
+    let below = "Rect().frame(height: 2000)";
+    let [a, b] = ["a", "b"].map(|id| format!("VStack(spacing: 0) {{ ROWS }}.loadMore(id: \"{id}\", threshold: 100)"));
+    assert_eq!(loads(&format!("ScrollView {{ VStack(spacing: 0) {{ {a} }} }}")), "a 1300");
+    assert_eq!(loads(&format!("ScrollView {{ VStack(spacing: 0) {{ {a} {below} }} }}")), "a 1300");
+    assert_eq!(loads(&format!("ScrollView {{ VStack(spacing: 0) {{ {below} {a} }} }}")), "a 3300");
+    assert_eq!(loads(&format!("ScrollView {{ VStack(spacing: 0) {{ {a} {b} }} }}")), "a 1300, b 3300");
+    let few = "VStack(spacing: 0) { Text(\"One\").frame(height: 50) }.loadMore(id: \"few\", threshold: 100)";
+    assert_eq!(loads(&format!("ScrollView {{ VStack(spacing: 0) {{ {few} {below} }} }}")), "few 0");
+}
+
+fn asks_with_0_5_and_0_rows(views: &str) -> [i64; 3] {
+    let views = views.replace("ROWS", "for i in range(rows) key i { Text(\"\\(i)\").frame(height: 50) }");
+    let views = views.replace("MORE", "loadMore(threshold: 600, token: rows)");
+    let head = "state rows = 0\nstate asked = 0\non fill(n) { rows = n }\non loadMore(id) { asked = asked + 1 }";
+    let mut page = Page::open(&format!("{head}\n{views}"));
+    [0, 5, 0].map(|rows| {
+        page.view.send("fill", &[Value::Int(rows)]);
+        for _ in 0..4 {
+            page.now += 1.0;
+            page.view.update(page.now);
+        }
+        page.int("asked")
+    })
+}
+
+#[test]
+fn an_empty_stack_asks_for_its_first_rows() {
+    let stack = "VStack(spacing: 0) { ROWS }.MORE";
+    for page in [
+        format!("ScrollView {{ {stack} }}"),
+        format!("ScrollView {{ VStack(spacing: 0) {{ {stack} Rect().frame(height: 2000) }} }}"),
+        format!("ScrollView {{ VStack(spacing: 0) {{ Text(\"Title\") {stack} }} }}"),
+        format!("ScrollView {{ {stack} }}.contentInsets(top: 48)"),
+        format!("ScrollView(anchor: .bottom) {{ {stack} }}"),
+    ] {
+        assert_eq!(asks_with_0_5_and_0_rows(&page), [1, 2, 3], "{page}");
+    }
+}
+
+#[test]
+fn what_lies_in_a_sideways_scroll_view_never_asks_for_more() {
+    for list in ["List { ROWS }.MORE", "VStack(spacing: 0) { ROWS }.MORE", "List { ROWS }.padding(8).MORE"] {
+        assert_eq!(asks_with_0_5_and_0_rows(&format!("ScrollView(.horizontal) {{ {list} }}")), [0; 3], "{list}");
+    }
+}
+
+#[test]
+fn geometry_that_keeps_changing_is_told_twice_in_an_update() {
+    let mut page = Page::open(
+        "state g = 0
+state flips = 0
+state other = 0
+VStack {
+    Text(\"x\").frame(width: g.width == 100 ? 50 : 100, height: 10).geometry($g).onChange { flips = flips + 1 }
+}",
+    );
+    let other = page.view.slot("other").unwrap();
+    assert_eq!(page.int("flips"), 2);
+    page.view.set(other, Value::Int(1));
+    page.view.update(START + 0.1);
+    assert_eq!(page.int("flips"), 2);
+    page.view.set(other, Value::Int(2));
+    page.view.update(START + 1.0);
+    assert_eq!(page.int("flips"), 3);
+}
+
+#[test]
+fn a_header_that_sticks_on_a_condition_stays_in_sight() {
+    for (what, row) in [
+        ("no let", "Text(\"row \\(c.n)\").frame(height: 50).sticky(c.n % 1500 == 0)"),
+        ("a let", "let head = c.n % 1500 == 0; Text(\"row \\(c.n)\").frame(height: 50).sticky(head)"),
+        (
+            "a let beside a let",
+            "let n = c.n; let head = n % 1500 == 0; Text(\"row \\(n)\").frame(height: 50).sticky(head)",
+        ),
+    ] {
+        let source =
+            format!("state chats = []\nScrollView {{ List(spacing: 0) {{ for c in chats key c.id {{ {row} }} }} }}");
+        for in_state in [false, true] {
+            let mut view = opened(&source);
+            let row = |n: i64| Record::from_pairs([("id", n), ("n", n)].map(|(k, v)| (Rc::from(k), Value::Int(v))));
+            let rows = if in_state {
+                Value::list((0..500).map(|n| Value::Record(row(n))).collect())
+            } else {
+                Value::LongList(Rc::new(LongList { id: 9, len: 500, version: 0 }))
+            };
+            view.set(view.slot("chats").unwrap(), rows);
+            view.update(START + 1.0);
+            view.scrolled(scroll_id(&view), 10_000.0, 10_000.0);
+            view.update(START + 2.0);
+            let texts = shown_texts(&view);
+            assert!(texts.contains(&"row 200".to_string()), "{what}, in state {in_state}: {texts:?}");
+            let drawing = view.drawing().unwrap();
+            let header = drawing.entries().iter().find(|e| text_in(drawing.look(e)) == "row 0").map(|e| e.item);
+            let sticky = header.and_then(|item| view.layout().unwrap().sticky(item));
+            assert!(sticky.is_some(), "{what}, in state {in_state}: {texts:?}");
+        }
+    }
 }

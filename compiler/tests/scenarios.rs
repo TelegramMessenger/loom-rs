@@ -1426,6 +1426,7 @@ const FOLLOWING: &str = r#"component Page {
     public func offset(id: string, o: int) { scroll.to(id, offset: o, animated: false) }
 
     VStack {
+        Rectangle().frame(height: 260)
         ScrollView(offset: $y) {
             VStack {
                 for i in range(count) {
@@ -1493,7 +1494,7 @@ fn scrolls_follow_the_page_and_the_app() {
     assert_eq!(f.slot("y"), "0");
     assert_eq!(
         f.slot("g"),
-        r#"{"contentHeight": 200 "contentWidth": 0 "fromBottom": 100 "fromTrailing": 0 "height": 100 "rootX": 0 "rootY": 0 "width": 400 "x": 0 "y": 0}"#
+        r#"{"contentHeight": 200 "contentWidth": 0 "fromBottom": 100 "fromTrailing": 0 "height": 100 "rootX": 0 "rootY": 260 "width": 400 "x": 0 "y": 0}"#
     );
     let layout = f.view.layout().unwrap();
     let extent = layout.extent(f.item("feed")).unwrap();
@@ -1829,7 +1830,7 @@ fn a_branch_at_the_root_is_laid_out_as_if_it_were_written_there() {
         |body| [String::new(), format!("if tab == 1 {{ Text(\"other\") }} else if tab == 0 {{\n{body}\n}}")],
         |body| [String::new(), format!("if rows > 0 {{ if tab == 0 {{\n{body}\n}} }}")],
         |body| [format!("{HELD}if first && !(more && !first) {{\n{body}\n}}"), PART.to_string()],
-        |body| [format!("let first = tab\n{body}"), format!("if tab == 0 {{ {PART} }}")],
+        |body| [format!("{HELD}Group {{\n{body}\n}}.disabled(first && !first)"), format!("if tab == 0 {{ {PART} }}")],
         |body| [body.to_string(), format!("if tab == 0 {{ {PART} }} else {{ Text(\"a\") Text(\"b\") }}")],
     ];
     let stacked = SEVERAL.map(|body| format!("{STACK} {{\n{body}\n}}"));
@@ -1970,7 +1971,7 @@ fn a_branch_at_the_root_is_measured_as_if_it_were_written_there() {
         |body| [String::new(), format!("if tab == 0 {{ Group {{ {body} }} }}")],
         |body| [String::new(), format!("if tab == 0 {{ if rows > 0 {{ {body} }} }}")],
         |body| [body.to_string(), format!("if tab == 0 {{ {PART} }}")],
-        |body| [format!("let first = tab\n{body}"), PART.to_string()],
+        |body| [format!("{HELD}Group {{ {body} }}.disabled(first && !first)"), PART.to_string()],
         |body| [format!("{HELD}if first && !(more && !first) {{ {body} }}"), PART.to_string()],
     ];
     const FREE: f64 = f64::INFINITY;
@@ -3966,12 +3967,14 @@ fn load_more_notices_only_the_states_that_it_reads() {
 }
 
 #[test]
-fn load_more_without_loading_or_with_a_token_asks_as_before() {
+fn load_more_asks_again_once_when_was_false() {
     assert_eq!(asks("", "within: 100, when: hasMore", &["more off", "grow 4", "more on", "atOnce 6"]), [1, 1, 1, 2, 2]);
     let list =
         format!("List {{ {ROWS} }}.frame(height: 400).onLoadMore(within: 100, when: !loading) {{ emit asked() }}");
     let steps = ["other", "nothing", "atOnce 3", "atOnce 4", "busy", "answer 4", "busy", "answer 5"];
     assert_eq!(asks_of(&format!("{ASKS}\n{list}\n}}"), &steps), [1, 1, 1, 1, 2, 2, 3, 3, 4]);
+    let beside = format!("{ASKS}\nVStack {{ Text(\"\\(unread)\") {list} }}\n}}");
+    assert_eq!(asks_of(&beside, &["counts", "atOnce 4"]), [1, 1, 2]);
 }
 
 fn first_loads(views: &str) -> Vec<(String, f64)> {
