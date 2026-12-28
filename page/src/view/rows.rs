@@ -2,11 +2,12 @@ use std::mem;
 use std::rc::Rc;
 
 use super::gates::Shown;
+use super::state::{SEARCHED, State};
 use super::{Event, Found, Place, Unbuilt, View};
 use crate::items::{Cx, NO_ITEM, OWNED, RowEdit};
 use crate::layout::{Aim, Env, Layout};
 use crate::limits::{LONG_LIST_ROWS, ROWS_READ_FOR_A_KEY};
-use crate::{LongList, NodeKind, PropKey, PropValue, Record, Value, vm};
+use crate::{LongList, NodeKind, PropKey, PropValue, Value, vm};
 
 fn long_len(value: &Value, id: u64) -> Option<u64> {
     match value {
@@ -17,27 +18,68 @@ fn long_len(value: &Value, id: u64) -> Option<u64> {
     }
 }
 
-fn with_len(value: &Value, id: u64, len: u64) -> Option<Value> {
+pub(super) struct LongIn {
+    list: u64,
+    slot: u32,
+    path: Box<[u32]>,
+}
+
+fn find_long_lists(value: &Value, path: &mut Vec<u32>, found: &mut impl FnMut(u64, &[u32])) {
+    let mut each = |values: &[Value]| {
+        for (at, value) in (0..).zip(values).filter(|(_, value)| can_hold_long_lists(value)) {
+            path.push(at);
+            find_long_lists(value, path, found);
+            path.pop();
+        }
+    };
     match value {
-        Value::LongList(l) if l.id == id => {
-            Some(Value::LongList(Rc::new(LongList { id, len, version: l.version.wrapping_add(1) })))
+        Value::List(items) => each(items),
+        Value::Record(record) => each(record.values()),
+        Value::LongList(list) => found(list.id, path),
+        _ => {}
+    }
+}
+
+fn can_hold_long_lists(value: &Value) -> bool {
+    matches!(value, Value::List(_) | Value::Record(_) | Value::LongList(_))
+}
+
+fn inside_mut<'a>(mut value: &'a mut Value, path: &[u32]) -> Option<&'a mut Value> {
+    for &at in path {
+        value = match value {
+            Value::List(items) => Rc::make_mut(items).get_mut(at as usize)?,
+            Value::Record(record) => record.value_mut(at as usize)?,
+            _ => return None,
+        };
+    }
+    Some(value)
+}
+
+fn has_long_list(value: &Value) -> bool {
+    match value {
+        Value::LongList(_) => true,
+        Value::List(items) => items.iter().any(has_long_list),
+        Value::Record(record) => record.values().iter().any(has_long_list),
+        _ => false,
+    }
+}
+
+fn set_len(value: &mut Value, id: u64, len: u64) -> bool {
+    let mut paths = Vec::new();
+    find_long_lists(value, &mut Vec::new(), &mut |list, path| {
+        if list == id {
+            paths.push(path.to_vec());
         }
-        Value::List(items) => {
-            let changed: Vec<Option<Value>> = items.iter().map(|v| with_len(v, id, len)).collect();
-            changed.iter().any(Option::is_some).then(|| {
-                Value::list(
-                    changed.into_iter().zip(items.iter()).map(|(c, v)| c.unwrap_or_else(|| v.clone())).collect(),
-                )
-            })
-        }
-        Value::Record(r) => {
-            let changed: Vec<Option<Value>> = r.iter().map(|(_, v)| with_len(v, id, len)).collect();
-            changed.iter().any(Option::is_some).then(|| {
-                let pairs = r.iter().zip(changed).map(|((k, v), c)| (k.clone(), c.unwrap_or_else(|| v.clone())));
-                Value::Record(Record::from_pairs(pairs))
-            })
-        }
-        _ => None,
+    });
+    for path in &paths {
+        set_len_at(value, path, len);
+    }
+    !paths.is_empty()
+}
+
+fn set_len_at(value: &mut Value, path: &[u32], len: u64) {
+    if let Some(Value::LongList(list)) = inside_mut(value, path) {
+        *list = Rc::new(LongList { len, version: list.version.wrapping_add(1), ..**list });
     }
 }
 
@@ -151,9 +193,14 @@ impl View {
         if list & OWNED != 0 {
             return Err("no long list has that id");
         }
+        self.find_long_lists();
+        let from = self.long_lists.partition_point(|one| one.list < list);
+        let to = self.long_lists.partition_point(|one| one.list <= list);
         let known = self.edits.iter().find(|e| e.list == list).map(|e| e.len);
         let mut len = known
-            .or_else(|| self.slots.iter().find_map(|v| long_len(v, list)))
+            .or_else(|| {
+                self.long_lists[from..to].first().and_then(|one| long_len(&self.slots[one.slot as usize], list))
+            })
             .or_else(|| self.items.long_len(list))
             .or_else(|| self.items.find_in_instances(&self.logic.plans, |v| long_len(v, list)))
             .ok_or("no long list has that id")?;
@@ -176,13 +223,32 @@ impl View {
             }
             None => self.edits.push(RowEdit { list, changes: changes.to_vec(), len, moved: NO_ITEM }),
         }
-        for s in 0..self.slots.len() {
-            if let Some(v) = with_len(&self.slots[s], list, len) {
-                self.give(s, v);
-            }
+        for k in from..to {
+            let one = &self.long_lists[k];
+            let slot = one.slot as usize;
+            set_len_at(&mut self.slots[slot], &one.path, len);
+            let View { slots, dirty, changed, fresh, watch, .. } = self;
+            State { slots, dirty, changed, fresh, watch }.mark(slot);
+            self.dirty[slot] |= SEARCHED;
+            self.note_given(slot);
         }
-        self.items.change_in_instances(&self.logic.plans, |v| with_len(v, list, len));
+        self.items.change_in_instances(&self.logic.plans, |v| set_len(v, list, len), has_long_list);
         Ok(())
+    }
+
+    fn find_long_lists(&mut self) {
+        let View { slots, dirty, long_lists, .. } = self;
+        if dirty.iter().all(|flags| flags & SEARCHED != 0) {
+            return;
+        }
+        long_lists.retain(|one| dirty[one.slot as usize] & SEARCHED != 0);
+        for (slot, flags) in dirty.iter_mut().enumerate().filter(|(_, flags)| **flags & SEARCHED == 0) {
+            *flags |= SEARCHED;
+            find_long_lists(&slots[slot], &mut Vec::new(), &mut |list, path| {
+                long_lists.push(LongIn { list, slot: slot as u32, path: path.into() });
+            });
+        }
+        long_lists.sort_unstable_by_key(|one| (one.list, one.slot));
     }
 
     pub fn rows_held(&self, list: u64, from: u64) -> Option<(u64, u64)> {

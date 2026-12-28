@@ -8,6 +8,9 @@ use crate::limits::{COLLECTION_ITEMS, VALUE_NODES};
 use crate::time;
 use crate::{Document, Record, Value, vm};
 
+pub(super) const CHANGED: u8 = 1;
+pub(super) const SEARCHED: u8 = 2;
+
 pub(super) fn same(old: &Value, new: &Value) -> bool {
     match (old, new) {
         (Value::List(a), Value::List(b)) => Rc::ptr_eq(a, b) || a == b,
@@ -25,20 +28,19 @@ fn admits(v: &Value) -> bool {
 
 pub(super) struct State<'a> {
     pub(super) slots: &'a mut [Value],
-    pub(super) dirty: &'a mut [bool],
+    pub(super) dirty: &'a mut [u8],
     pub(super) changed: &'a mut Vec<u32>,
     pub(super) fresh: &'a mut [u64],
     pub(super) watch: &'a mut Option<Box<Watch>>,
 }
 
 impl State<'_> {
-    fn mark(&mut self, slot: usize) {
+    pub(super) fn mark(&mut self, slot: usize) {
         time::mark(self.fresh, slot);
         if let Some(watch) = self.watch {
             watch.touch(slot);
         }
-        if !self.dirty[slot] {
-            self.dirty[slot] = true;
+        if mem::replace(&mut self.dirty[slot], CHANGED) & CHANGED == 0 {
             self.changed.push(slot as u32);
         }
     }

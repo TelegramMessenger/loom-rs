@@ -458,16 +458,71 @@ List { for r in rows key asked(r.id) { Text(r.title) } }.grow() }.fillHeight()";
 }
 
 #[test]
-#[should_panic(expected = "A9: 50004 allocations")]
 fn a_change_of_a_long_list_leaves_the_other_lists_alone() {
     let tree =
         "VStack { Text(\"\\(others.count())\") List { for r in rows key r.id { Text(r.title) } }.grow() }.fillHeight()";
     let (mut page, _) = showing("state others: [Row] = []", tree, long(ROWS));
     page.set("others", in_state(ROWS));
-    let before = page.done();
-    page.view.rows_changed(LIST, &[(0, 0, 1)]).unwrap();
-    let Done { allocations, .. } = page.done() - before;
-    assert!(allocations <= 8, "A9: {allocations} allocations");
+    for _ in 0..2 {
+        let calls = allocations_of_calls(&mut page);
+        assert!(calls[0] <= 8 && calls[1] <= 2, "{calls:?}");
+        page.settle();
+    }
+}
+
+fn allocations_of_calls(page: &mut Page) -> [u64; 3] {
+    [0, 1, 2].map(|_| {
+        let before = page.done();
+        page.view.rows_changed(LIST, &[(0, 0, 1)]).unwrap();
+        (page.done() - before).allocations
+    })
+}
+
+#[test]
+fn a_change_of_a_long_list_leaves_the_lists_of_components_alone() {
+    let source = "component Part(rows: [Row], others: [Row]) { state kept = once(others) state n = 0
+VStack { Text(\"\\(kept.count()) \\(rows.count()) \\(n)\") } }
+component Main { state rows: [Row] = [] state others: [Row] = [] state shows = false
+VStack { if shows { Part(rows: rows, others: others) } } }";
+    let mut page = Page::open(converted(source), &[]);
+    page.set("rows", long(ROWS));
+    page.set("others", in_state(ROWS));
+    page.set("shows", Value::Bool(true));
+    let calls = allocations_of_calls(&mut page);
+    assert!(calls[0] <= 8 && calls[1] <= 2, "{calls:?}");
+}
+
+#[test]
+fn a_change_of_a_long_list_inside_other_values_reaches_each_place_that_holds_it() {
+    let source = "type Chat { id: int, first: [Row], all: [[Row]] }
+component Main { state rows: [Row] = [] state chats: [Chat] = [] state one: [Chat] = []
+VStack { Text(\"\\(rows.count())\") for c in chats key c.id { Text(\"\\(c.first.count()) \\(c.all[1].count())\") }
+for c in one key c.id { Text(\"\\(c.first.count())\") } } }";
+    let list = |id: u64, len: u64| Value::LongList(Rc::new(LongList { id, len, version: 0 }));
+    let chat = |id: i64, first: Value, second: Value| {
+        let pairs = [("id", Value::Int(id)), ("first", first), ("all", Value::list(vec![Value::list(vec![]), second]))];
+        Value::Record(Record::from_pairs(pairs.map(|(k, v)| (Rc::from(k), v))))
+    };
+    let mut page = Page::open(converted(source), &[]);
+    page.set("rows", list(1, 10));
+    page.set("chats", Value::list(vec![chat(0, list(1, 10), list(2, 20)), chat(1, list(3, 30), list(1, 10))]));
+    page.set("one", Value::list(vec![chat(0, list(2, 20), list(1, 10))]));
+    let texts = |page: &Page| {
+        let values = |item| page.view.items().values(item).first().and_then(Value::as_str).map(str::to_owned);
+        page.view.drawing().unwrap().entries().iter().filter_map(|e| values(e.item)).collect::<Vec<_>>()
+    };
+    assert_eq!(texts(&page), ["10", "10 20", "30 10", "20"]);
+    let mut change = |list: u64| {
+        page.during(|page| page.view.rows_changed(list, &[(0, 0, 1)]).unwrap());
+        texts(&page)
+    };
+    assert_eq!(change(1), ["11", "11 20", "30 11", "20"]);
+    assert_eq!(change(2), ["11", "11 21", "30 11", "21"]);
+    assert_eq!(change(1), ["12", "12 21", "30 12", "21"]);
+    page.set("rows", list(3, 31));
+    assert!(page.view.rows_changed(4, &[(0, 0, 1)]).is_err());
+    page.during(|page| page.view.rows_changed(3, &[(0, 0, 1)]).unwrap());
+    assert_eq!(texts(&page), ["32", "12 21", "32 12", "21"]);
 }
 
 #[test]

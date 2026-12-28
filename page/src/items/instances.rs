@@ -121,6 +121,7 @@ struct Instance {
     settled: u32,
     held: Cell<u16>,
     is_due: bool,
+    has_no_long_list: bool,
 }
 
 #[derive(Default)]
@@ -177,6 +178,7 @@ impl Tables {
     fn note(&mut self, name: Name, changed: u64) {
         let instance = self.instance(name);
         instance.changed |= changed;
+        instance.has_no_long_list = false;
         if !mem::replace(&mut instance.is_due, true) {
             let depth = instance.depth as usize;
             self.owe(depth, name);
@@ -348,28 +350,37 @@ impl Items {
     pub(crate) fn find_in_instances<T>(&self, plans: &Plans, found: impl Fn(&Value) -> Option<T>) -> Option<T> {
         let tables = self.instances.0.as_ref()?;
         (0..).zip(&tables.pools).filter(|(_, pool)| pool.count > 0).find_map(|(component, pool)| {
-            let live = pool.instances.iter().zip(pool.values.chunks(pool.count)).filter(|(one, _)| one.item != NO_ITEM);
+            let live = pool.instances.iter().zip(pool.values.chunks(pool.count));
+            let live = live.filter(|(one, _)| one.item != NO_ITEM && !one.has_no_long_list);
             live.flat_map(|(one, values)| plans.kept_or_asked(component, one).map(|slot| &values[slot]))
                 .find_map(&found)
         })
     }
 
-    pub(crate) fn change_in_instances(&mut self, plans: &Plans, changed: impl Fn(&Value) -> Option<Value>) {
+    pub(crate) fn change_in_instances(
+        &mut self,
+        plans: &Plans,
+        change: impl Fn(&mut Value) -> bool,
+        has_long_list: impl Fn(&Value) -> bool,
+    ) {
         let Some(tables) = &mut self.instances.0 else { return };
         for component in 0..tables.pools.len() as u32 {
             for at in 0..tables.pools[component as usize].instances.len() as u32 {
                 let pool = &mut tables.pools[component as usize];
-                if pool.instances[at as usize].item == NO_ITEM {
+                let instance = &pool.instances[at as usize];
+                if instance.item == NO_ITEM || instance.has_no_long_list {
                     continue;
                 }
                 let start = at as usize * pool.count;
-                let mut slots = 0;
-                for slot in plans.kept_or_asked(component, &pool.instances[at as usize]) {
-                    if let Some(new) = changed(&pool.values[start + slot]) {
-                        pool.values[start + slot] = new;
+                let (mut slots, mut has_none) = (0, true);
+                for slot in plans.kept_or_asked(component, instance) {
+                    let value = &mut pool.values[start + slot];
+                    if change(value) {
                         slots |= slot_bit(slot);
                     }
+                    has_none = has_none && !has_long_list(value);
                 }
+                pool.instances[at as usize].has_no_long_list = has_none;
                 if slots != 0 {
                     tables.note(Name { component, at }, slots);
                 }
@@ -438,6 +449,7 @@ impl Items {
             settled: ALL,
             held: Cell::new(0),
             is_due: false,
+            has_no_long_list: false,
         };
         let index = match pool.free.pop() {
             Some(index) => {
@@ -628,6 +640,7 @@ impl Items {
             if !same(&run[slot], &value) {
                 run[slot] = value;
                 changed |= slot_bit(slot);
+                self.instances.tables().instance(name).has_no_long_list = false;
             }
         }
         let is_edited = self.instances.tables().edited.iter().any(|one| one.0 == name);

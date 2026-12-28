@@ -1,7 +1,7 @@
 use std::mem;
 
 use super::drag::Drag;
-use super::state::State;
+use super::state::{CHANGED, State};
 use super::{Event, OSCILLATION, Published, ROW_PASSES, View};
 use crate::drawing::{CHANGE_ANIMATIONS, Parting};
 use crate::handlers::NONE;
@@ -303,7 +303,7 @@ impl View {
         let relabel = !again && mem::take(&mut self.relabel);
         let mask = self.changed_mask() | if relabel { ENVIRONMENT } else { 0 };
         for &s in &self.changed {
-            self.dirty[s as usize] = false;
+            self.dirty[s as usize] &= !CHANGED;
         }
         if let Some(gates) = &mut self.gates {
             gates.note(&self.changed, &self.slots);

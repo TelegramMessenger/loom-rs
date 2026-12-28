@@ -143,7 +143,8 @@ pub struct View {
     logic: Arc<Logic>,
     document: Document,
     slots: Vec<Value>,
-    dirty: Vec<bool>,
+    dirty: Vec<u8>,
+    long_lists: Vec<rows::LongIn>,
     changed: Vec<u32>,
     animation: f64,
     curve: Option<Box<Curve>>,
@@ -286,7 +287,8 @@ impl View {
         machine.set_host(Box::new(Environment::new(&document, host, items.stops())));
         let names = logic.handlers.names.iter().map(|n| Rc::from(&**n)).collect();
         let mut view = View {
-            dirty: vec![false; slots.len()],
+            dirty: vec![0; slots.len()],
+            long_lists: Vec::new(),
             slots,
             changed: Vec::new(),
             animation: 0.0,

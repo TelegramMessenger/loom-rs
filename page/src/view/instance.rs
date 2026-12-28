@@ -12,7 +12,7 @@ pub(super) struct Inside {
     name: Name,
     values: Vec<Value>,
     run: Range<usize>,
-    dirty: Vec<bool>,
+    dirty: Vec<u8>,
     changed: Vec<u32>,
     fresh: Vec<u64>,
     watch: Option<Box<Watch>>,
@@ -33,7 +33,7 @@ impl View {
         inside.name = name;
         (inside.values, inside.run) = self.items.take_instance(name);
         if inside.dirty.len() < inside.run.len() {
-            inside.dirty.resize(inside.run.len(), false);
+            inside.dirty.resize(inside.run.len(), 0);
             inside.fresh.resize(time::words(inside.run.len()), 0);
         }
         inside
@@ -43,7 +43,7 @@ impl View {
     pub(super) fn leave(&mut self, mut inside: Box<Inside>) {
         let mut changed = 0;
         for slot in inside.changed.drain(..) {
-            inside.dirty[slot as usize] = false;
+            inside.dirty[slot as usize] = 0;
             changed |= slot_bit(slot as usize);
         }
         inside.fresh.fill(0);

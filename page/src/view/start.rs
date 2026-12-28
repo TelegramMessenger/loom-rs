@@ -188,7 +188,7 @@ impl View {
             self.send(&name, &args);
         }
         self.build_waiting_items();
-        self.dirty.fill(false);
+        self.dirty.fill(0);
         self.changed.clear();
         self.edits.clear();
         self.start_sources();

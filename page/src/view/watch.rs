@@ -41,13 +41,17 @@ impl View {
 
     pub fn give(&mut self, slot: usize, value: Value) -> bool {
         let changed = self.set(slot, value);
+        self.note_given(slot);
+        changed
+    }
+
+    pub(super) fn note_given(&mut self, slot: usize) {
         if let Some(watch) = &mut self.watch {
             watch.touched.retain(|&s| s != slot as u32);
         }
         if let Some(start) = &mut self.start {
             start.give(slot);
         }
-        changed
     }
 
     pub(super) fn report_states(&mut self) {

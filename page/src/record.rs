@@ -157,6 +157,10 @@ impl Record {
         self.inner.shape.index_of(key).map(|i| &self.inner.values[i])
     }
 
+    pub(crate) fn value_mut(&mut self, at: usize) -> Option<&mut Value> {
+        self.values_mut().get_mut(at)
+    }
+
     pub fn iter(&self) -> impl Iterator<Item = (&Rc<str>, &Value)> {
         self.inner.shape.keys.iter().zip(self.inner.values.iter())
     }
