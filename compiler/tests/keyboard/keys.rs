@@ -97,6 +97,35 @@ fn a_return_in_a_field_is_left_to_the_app_which_says_when_it_sends() {
 }
 
 #[test]
+#[should_panic(expected = r#"left: ("[\"key\" \"key\" \"shifted\"]", "\"Hi\"")"#)]
+fn a_return_in_a_field_sends_or_adds_a_line_though_the_page_names_the_key() {
+    let source = r#"component Page {
+    state log: [string] = []
+    state draft = "Hi"
+
+    VStack {
+        TextField($draft, placeholder: "Message").lineLimit(5).id("draft").onSubmit { log.append("sent") }
+    }
+    .onKey("Enter") { log.append("key") }
+    .onKey("Shift+Enter") { log.append("shifted") }
+}"#;
+    let mut page = Page::open(source, (400.0, 600.0));
+    let field = page.id("draft");
+    for (modifiers, repeats) in [(0, false), (0, true), (SHIFT, false)] {
+        let sends = modifiers == 0;
+        let key = Key { name: "return", modifiers, field, down: true, repeats, sends };
+        let is_the_app_s = page.view.key(&key).unwrap() == Taken::Unused;
+        if is_the_app_s && !repeats {
+            let text = if sends { "Hi" } else { "Hi, you" };
+            page.view.changed(field, Value::string(text), sends).unwrap();
+        }
+        page.update();
+    }
+    let wanted = (r#"["sent"]"#.into(), r#""Hi, you""#.into());
+    assert_eq!((page.get("log"), page.get("draft")), wanted, "the field comes first");
+}
+
+#[test]
 fn signs_and_function_keys_have_names() {
     let mut page = Page::open(FIELDS, (400.0, 600.0));
     for key in ["f1", "f12", "insert", "ctrl++", "ctrl+?", "cmd+\u{e9}"] {
