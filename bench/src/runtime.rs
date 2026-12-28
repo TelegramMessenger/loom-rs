@@ -9,11 +9,13 @@ static ALLOCATOR: loom_engine::Allocator = loom_engine::Allocator;
 #[cfg(all(windows, feature = "directwrite"))]
 mod directwrite {
     use std::cell::RefCell;
+    use std::ffi::c_void;
     use std::path::Path;
+    use std::ptr;
     use std::rc::Rc;
 
     use loom_bench::scenario::{Measure, Script, Steps, Texts};
-    use loom_engine::ffi::LoomRun;
+    use loom_engine::ffi::{LoomApp, LoomRun, LoomTextSize, views};
     use loom_page::drawing::Text;
     use loom_page::layout::TextSize;
 
@@ -22,9 +24,24 @@ mod directwrite {
         runs: RefCell<Vec<LoomRun>>,
     }
 
+    unsafe extern "C" fn measure_text(at: *mut c_void, text: *const views::LoomText, size: *mut views::LoomTextSize) {
+        let app = unsafe { &*at.cast::<LoomApp>() };
+        let Some(ask) = app.measure_text else { return };
+        let mut measured =
+            LoomTextSize { width: 0.0, height: 0.0, baseline: 0.0, last_baseline: 0.0, lines: 0, line_end: 0.0 };
+        unsafe { ask(app.context, text.cast(), &mut measured) };
+        let LoomTextSize { width, height, baseline, last_baseline, lines, .. } = measured;
+        unsafe { *size = views::LoomTextSize { width, height, baseline, last_baseline, lines } };
+    }
+
     impl Measure for DirectWrite {
         fn measure(&self, text: &Text, max_width: f64) -> TextSize {
-            unsafe { loom_engine::measure_text(self.texts.app(), &mut self.runs.borrow_mut(), text, max_width) }
+            let app = views::LoomApp {
+                context: ptr::from_ref(self.texts.app()).cast_mut().cast(),
+                measure_text: Some(measure_text),
+                ..unsafe { std::mem::zeroed() }
+            };
+            unsafe { loom_engine::measure_text(&app, &mut self.runs.borrow_mut(), text, max_width) }
         }
 
         fn forget(&self, layout: u64) {
