@@ -151,7 +151,21 @@ fn an_update_with_nothing_to_do_allocates_nothing() {
     assert_eq!(idle_allocations(LAID_OUT, false, true), 0);
     assert_eq!(idle_allocations(REORDERED, false, false), 0);
     assert_eq!(idle_allocations(REORDERED, true, false), 0);
+    assert_eq!(idle_allocations(MEASURED, false, false), 0);
 }
+
+const MEASURED: &str = r#"component Page {
+    state list = Frame()
+    state row = Frame()
+
+    ScrollView {
+        VStack {
+            Text("Tea").geometry($row)
+            for n in range(40) { Text("Row \(n)").frame(height: 40) }
+        }
+    }
+    .geometry($list)
+}"#;
 
 const REORDERED: &str = r#"type Chat { id: int, name: string }
 

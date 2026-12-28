@@ -6,6 +6,7 @@ use crate::heights::Heights;
 use crate::host::Host;
 use crate::items::{Items, NO_ITEM};
 use crate::{Document, LongList, NodeKind};
+pub use report::Geometry;
 use shape::Shape;
 
 mod containers;

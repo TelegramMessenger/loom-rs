@@ -428,29 +428,23 @@ impl View {
                 write(scroll_slot, layout.offset_value(item));
             }
             if geometry_slot != NONE {
-                let value = layout.geometry(item);
+                let shown = layout.geometry(item);
+                let value = Some(shown);
                 let id = items.id(item);
                 let at = match published.iter().position(|p| p.item == item && p.id == id) {
                     Some(at) => at,
                     None => {
-                        published.push(Published {
-                            item,
-                            id,
-                            value: Value::Null,
-                            previous: Value::Null,
-                            at: 0.0,
-                            is_measured,
-                        });
+                        published.push(Published { item, id, value: None, previous: None, at: 0.0, is_measured });
                         published.len() - 1
                     }
                 };
                 let p = &mut published[at];
                 let bounced = guarded && value == p.previous && now - p.at < OSCILLATION;
                 if value != p.value && !bounced {
-                    p.previous = mem::replace(&mut p.value, value.clone());
+                    p.previous = mem::replace(&mut p.value, value);
                     p.at = now;
                     p.is_measured = is_measured;
-                    write(geometry_slot, value);
+                    write(geometry_slot, shown.record());
                 }
             }
             if !wrote {
@@ -462,7 +456,8 @@ impl View {
             }
             let node = &document.nodes[items.node(item) as usize];
             if let Some(PropValue::Action(action)) = node.prop(PropKey::OnChange) {
-                let value = if node.kind.is_scroll() { layout.offset_value(item) } else { layout.geometry(item) };
+                let value =
+                    if node.kind.is_scroll() { layout.offset_value(item) } else { layout.geometry(item).record() };
                 runs.push((*action as u32, item, value));
             }
         }

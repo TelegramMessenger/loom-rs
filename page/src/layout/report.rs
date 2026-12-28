@@ -1,9 +1,25 @@
 use std::mem;
-use std::rc::Rc;
 
 use super::shape::number;
 use super::{FRAMED, FRESH, HELD, Layout, MOVED, NONE, RETEXT, Rect};
 use crate::{NodeKind, Record, Value};
+
+const MEASURES: [&str; 10] =
+    ["width", "height", "rootX", "rootY", "x", "y", "contentWidth", "contentHeight", "fromBottom", "fromTrailing"];
+
+#[derive(Clone, Copy, PartialEq)]
+pub struct Geometry {
+    measures: [f64; MEASURES.len()],
+    scrolls: bool,
+}
+
+impl Geometry {
+    pub fn record(&self) -> Value {
+        let count = if self.scrolls { MEASURES.len() } else { 4 };
+        let pairs = MEASURES.iter().zip(self.measures).take(count);
+        Value::Record(Record::from_pairs(pairs.map(|(&name, v)| (name.into(), number(v)))))
+    }
+}
 
 impl Layout {
     pub fn selected(&self, item: u32) -> i64 {
@@ -84,7 +100,7 @@ impl Layout {
         number(self.offset(item).unwrap_or(0.0))
     }
 
-    pub fn geometry(&self, item: u32) -> Value {
+    pub fn geometry(&self, item: u32) -> Geometry {
         let n = &self.nodes[item as usize];
         let (mut x, mut y) = (0.0, 0.0);
         let mut at = item;
@@ -94,28 +110,21 @@ impl Layout {
             y += f.y;
             at = self.nodes[at as usize].parent;
         }
-        let mut pairs: Vec<(Rc<str>, Value)> = vec![
-            ("width".into(), number(n.frame.width)),
-            ("height".into(), number(n.frame.height)),
-            ("rootX".into(), number(x)),
-            ("rootY".into(), number(y)),
-        ];
+        let mut measures = [0.0; MEASURES.len()];
+        measures[..4].copy_from_slice(&[n.frame.width, n.frame.height, x, y]);
+        let mut scrolls = false;
         if n.kind.is_scroll()
             && let Some(s) = self.scrolls.get(n.scroll as usize).filter(|s| s.id == n.id && !s.free)
         {
             let across = n.kind == NodeKind::Hscroll;
             let (ox, oy) = if across { (s.at, 0.0) } else { (0.0, s.at) };
             let max_y = (s.content.h - n.frame.height).max(0.0);
-            pairs.extend([
-                ("x".into(), number(ox)),
-                ("y".into(), number(oy)),
-                ("contentWidth".into(), number(s.content.w)),
-                ("contentHeight".into(), number(s.content.h)),
-                ("fromBottom".into(), number((max_y - oy).max(0.0))),
-                ("fromTrailing".into(), number((s.content.w - n.frame.width - ox).max(0.0))),
-            ]);
+            let (from_bottom, from_trailing) = (max_y - oy, s.content.w - n.frame.width - ox);
+            let scrolled = [ox, oy, s.content.w, s.content.h, from_bottom.max(0.0), from_trailing.max(0.0)];
+            measures[4..].copy_from_slice(&scrolled);
+            scrolls = true;
         }
-        Value::Record(Record::from_pairs(pairs))
+        Geometry { measures: measures.map(|v| if v.is_finite() { v } else { 0.0 }), scrolls }
     }
 
     pub(super) fn report(&mut self, rounded: bool) {

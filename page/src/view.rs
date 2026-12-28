@@ -11,7 +11,7 @@ use crate::drawing::Drawing;
 use crate::handlers::{Handlers, NONE};
 use crate::host::{Host, NoHost};
 use crate::items::{Cx, Items, Plans, RowEdit};
-use crate::layout::{Aim, Layout, Motion, Move, Window};
+use crate::layout::{Aim, Geometry, Layout, Motion, Move, Window};
 use crate::library::Environment;
 use crate::limits::APP_EXPRESSION_STEPS;
 use crate::look::Theme;
@@ -102,8 +102,8 @@ pub const ROW_PASSES: usize = 4;
 struct Published {
     item: u32,
     id: u64,
-    value: Value,
-    previous: Value,
+    value: Option<Geometry>,
+    previous: Option<Geometry>,
     at: f64,
     is_measured: bool,
 }
