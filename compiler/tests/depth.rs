@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::thread;
 
 use loom_compiler::libraries::Libraries;
-use loom_compiler::{Options, compile};
+use loom_compiler::{Options, compile, next};
 use loom_page::host::NoHost;
 use loom_page::keys::Key;
 use loom_page::look::Theme;
@@ -158,4 +158,37 @@ fn play_deep(source: String, least: usize, least_said: usize) {
     let (depth, taps) = outcome.unwrap();
     assert!(depth > least, "only {depth} deep");
     assert_eq!(taps, Some(1));
+}
+
+#[test]
+fn the_deepest_components_with_states_open_change_and_leave() {
+    let levels = 26;
+    let mut page = String::from("component Level0(n: int) { state own = 1 Text(\"\\(n + own)\") }\n");
+    for level in 1..levels {
+        let inner = level - 1;
+        page += &format!("component Level{level}(n: int) {{ state own = 1 VStack {{ Level{inner}(n: n + own) }} }}\n");
+    }
+    page += &format!("component Main(n: int = 0) {{ VStack {{ Level{}(n: n) }} }}", levels - 1);
+    let options = next::Options { component: Some("Main"), ..next::Options::default() };
+    let compiled = Alone(next::compile(&page, &options).unwrap().document);
+    let text = thread::Builder::new()
+        .stack_size(stack() / 8)
+        .spawn(move || {
+            let alone = compiled;
+            let document = alone.0;
+            let mut view =
+                View::drawn(Arc::new(Logic::prepare(&document)), document, Box::new(NoHost), Theme::default());
+            view.resize(400.0, 600.0, 1.0);
+            view.update(1.0);
+            let n = view.slot("n").unwrap();
+            view.set(n, Value::Int(5));
+            view.update(2.0);
+            let drawing = view.drawing().unwrap();
+            let look = drawing.look(drawing.entries().last().unwrap());
+            format!("{look:?}")
+        })
+        .unwrap()
+        .join()
+        .expect("the stack overflowed");
+    assert!(text.contains("\"31\""), "{text}");
 }

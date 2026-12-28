@@ -8,6 +8,7 @@ mod expressions;
 mod faults;
 mod follows;
 mod functions;
+mod instances;
 mod library;
 mod looks;
 mod made;
@@ -21,12 +22,12 @@ mod surroundings;
 mod views;
 mod waits;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use loom_page::{Action, Document, Expr, Extra, Handler, Instr, Node, NodeKind, Source, StateSlot, Value, limits};
 
-use super::checked::{self, FunctionId, LocalId, Page, View};
+use super::checked::{self, ComponentId, FunctionId, LocalId, Page, View};
 use super::files::Files;
 use super::mistake::Mistake;
 use super::place::Place;
@@ -62,6 +63,16 @@ pub fn document(page: &Page, files: &Files, mistakes: &mut Vec<Mistake>) -> Opti
 
 struct Writer<'a> {
     page: &'a Page,
+    opened: ComponentId,
+    bodies: HashMap<(ComponentId, bool), (i32, bool)>,
+    bodies_alone: HashMap<usize, i32>,
+    needed: Vec<i32>,
+    first: Vec<loom_page::FirstValue>,
+    components: Vec<loom_page::Component>,
+    body_places: Vec<Place>,
+    is_in_body: bool,
+    inside_bodies: HashSet<i32>,
+    functions_inside: Vec<i32>,
     counts: measure::Counts,
     kinds: functions::Kinds,
     exprs: Vec<Expr>,
@@ -97,6 +108,7 @@ struct Writer<'a> {
     within: usize,
     branches: Vec<events::Branch<'a>>,
     is_upright: bool,
+    asks_direction: bool,
     scrolls: Option<NodeKind>,
     scroll_around: Option<ScrollAround<'a>>,
     in_milliseconds: Vec<i32>,
@@ -113,8 +125,6 @@ struct Writer<'a> {
     handlers: Vec<Handler>,
     nodes: Vec<Node>,
     functions: Vec<Rc<str>>,
-    needed: Vec<i32>,
-    first: Vec<loom_page::FirstValue>,
     extra: Extra,
 }
 

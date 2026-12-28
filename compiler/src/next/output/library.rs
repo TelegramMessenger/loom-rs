@@ -43,7 +43,7 @@ impl<'a> Writer<'a> {
             ("time.now", _) => {
                 let slot = self.hidden(TIME, Value::Double(0.0));
                 self.extra.time = Some(slot);
-                code.push(Instr::Slot(slot));
+                code.push(self.page_slot(slot));
                 return Ok(true);
             }
             ("time.seconds", _) => {
@@ -114,6 +114,10 @@ impl<'a> Writer<'a> {
         Ok(())
     }
 
+    fn page_slot(&self, slot: i32) -> Instr {
+        if self.is_in_body { Instr::PageSlot(slot) } else { Instr::Slot(slot) }
+    }
+
     fn hidden(&mut self, name: &str, initial: Value) -> i32 {
         let known = self.hidden.iter().position(|slot| &*slot.name == name);
         let at = known.unwrap_or_else(|| {
@@ -125,11 +129,13 @@ impl<'a> Writer<'a> {
 
     pub(super) fn pixels(&mut self, points: f64) -> Instr {
         self.scale();
-        Instr::Slot(self.hidden(&format!("#px:{points}"), super::expressions::number(points)))
+        let slot = self.hidden(&format!("#px:{points}"), super::expressions::number(points));
+        self.page_slot(slot)
     }
 
     fn scale(&mut self) -> Instr {
-        Instr::Slot(self.hidden(SCALE, Value::Double(1.0)))
+        let slot = self.hidden(SCALE, Value::Double(1.0));
+        self.page_slot(slot)
     }
 
     pub(super) fn environment(&mut self, e: &Expr, name: EnvironmentName) -> Result<Instr> {
@@ -140,12 +146,16 @@ impl<'a> Writer<'a> {
         let initial = match name {
             "reducedMotion" => return self.reduced_motion(e.place),
             "scale" => return Ok(self.scale()),
-            "rightToLeft" => return Ok(Instr::Slot(self.hidden(DIRECTION_SLOT, Value::Bool(false)))),
+            "rightToLeft" => {
+                let slot = self.hidden(DIRECTION_SLOT, Value::Bool(false));
+                return Ok(self.page_slot(slot));
+            }
             "enabled" => return Ok(Instr::Push(Value::Bool(true))),
             "textScale" => Value::Double(1.0),
             _ => Value::Bool(false),
         };
-        Ok(Instr::Slot(self.hidden(&format!("{ENVIRONMENT_SLOT}{name}"), initial)))
+        let slot = self.hidden(&format!("{ENVIRONMENT_SLOT}{name}"), initial);
+        Ok(self.page_slot(slot))
     }
 
     fn declared_environment(&mut self, one: &'a Environment) -> Result<Instr> {
@@ -157,9 +167,11 @@ impl<'a> Writer<'a> {
                 return Err(Box::new(Mistake::error(one.default.place, message).help(help)));
             };
             self.declared.add(self.page, &one.name, &one.ty);
-            return Ok(Instr::Slot(self.hidden(&slot, default)));
+            let slot = self.hidden(&slot, default);
+            return Ok(self.page_slot(slot));
         }
-        Ok(Instr::Slot(self.hidden(&slot, Value::Null)))
+        let slot = self.hidden(&slot, Value::Null);
+        Ok(self.page_slot(slot))
     }
 
     fn reduced_motion(&mut self, place: Place) -> Result<Instr> {
@@ -169,7 +181,7 @@ impl<'a> Writer<'a> {
             let function = self.app_function("motion.reduced");
             self.add_source(Source { slot, function, args: Vec::new() }, place)?;
         }
-        Ok(Instr::Slot(slot))
+        Ok(self.page_slot(slot))
     }
 
     pub(super) fn whole_pixels(

@@ -323,7 +323,7 @@ impl<'a> Writer<'a> {
             let origin = self.lets.get(&local).map(|follower| follower.origin);
             match (origin, scope.bound(local)) {
                 (Some(Origin::Index(each)), _) if has_own_key(each) => true,
-                (_, Some(Bound::Given(at, scope) | Bound::Held(_, at, scope))) => {
+                (_, Some(Bound::Given(at, scope) | Bound::Held(_, at, scope) | Bound::Follows(_, at, scope))) => {
                     self.is_from_a_row_s_index(at, &scope, seen)
                 }
                 _ => false,

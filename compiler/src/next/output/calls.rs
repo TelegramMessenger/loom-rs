@@ -150,7 +150,7 @@ impl<'a> Writer<'a> {
     }
 
     fn is_page_s(&self, function: &Function) -> bool {
-        function.of == Some(self.page.opened)
+        function.of == Some(self.opened)
     }
 
     pub(super) fn is_written_here(&self, id: FunctionId, given: &'a [Option<Expr>], scope: &Scope<'a>) -> bool {
@@ -209,7 +209,7 @@ impl<'a> Writer<'a> {
     fn is_shared(&self, function: &Function) -> bool {
         let takes_function =
             |parameter: &super::checked::Parameter| matches!(self.page.local(parameter.local).ty, Type::Function(..));
-        function.of.is_none_or(|of| of == self.page.opened) && !function.parameters.iter().any(takes_function)
+        function.of.is_none_or(|of| of == self.opened) && !function.parameters.iter().any(takes_function)
     }
 
     fn fits_here(&self, id: FunctionId, given: &'a [Option<Expr>], scope: &Scope<'a>) -> bool {

@@ -253,6 +253,9 @@ impl<'a> Writer<'a> {
         }
         let index = self.actions.len() as i32;
         self.known_actions.insert(action.clone(), index);
+        if self.is_in_body {
+            self.inside_bodies.insert(index);
+        }
         self.actions.push(action);
         index
     }
@@ -1102,7 +1105,7 @@ impl<'a> Writer<'a> {
         ops: &mut Ops,
     ) -> Result<i32> {
         let Some(heard) = self.heard(event, scope) else {
-            let is_it = |function: &Function| function.is_public && function.of == Some(self.page.opened);
+            let is_it = |function: &Function| function.is_public && function.of == Some(self.opened);
             let event = self.page.event(event);
             if self.page.functions.iter().any(|function| is_it(function) && function.name == event.name) {
                 return Err(later(self.at, "An event and a public func with one name"));
@@ -1525,10 +1528,12 @@ impl<'a> Writer<'a> {
                 Origin::Case(switch, _) => self.ask(&switch.value, scope, Reading::default(), &mut asked),
                 Origin::Item(each) | Origin::Index(each) => self.ask_row(each, scope, &mut asked),
                 Origin::Parameter | Origin::Slot => match scope.bound(local) {
-                    Some(Bound::Given(value, user) | Bound::Held(_, value, user)) if user.is_beside(scope) => {
+                    Some(Bound::Given(value, user) | Bound::Held(_, value, user) | Bound::Follows(_, value, user))
+                        if user.is_beside(scope) =>
+                    {
                         self.ask(value, scope, Reading::default(), &mut asked);
                     }
-                    Some(Bound::Given(value, user) | Bound::Held(_, value, user)) => {
+                    Some(Bound::Given(value, user) | Bound::Held(_, value, user) | Bound::Follows(_, value, user)) => {
                         given.push(Again { local, value, user, times: if is_stale { times } else { 2 } });
                         continue;
                     }
@@ -1550,7 +1555,11 @@ impl<'a> Writer<'a> {
                     scope.refreshed(local, written_out);
                 }
                 Origin::Parameter | Origin::Slot => {
-                    let Some(Bound::Given(value, _) | Bound::Held(_, value, _)) = scope.bound(local) else { continue };
+                    let Some(Bound::Given(value, _) | Bound::Held(_, value, _) | Bound::Follows(_, value, _)) =
+                        scope.bound(local)
+                    else {
+                        continue;
+                    };
                     let gone = self.gone_of(value, scope);
                     scope.is_gone_if(local, gone);
                     let (bound, written_out) = self.fresh_value(local, value, is_once, scope, flow, ops)?;
@@ -1722,7 +1731,12 @@ impl<'a> Writer<'a> {
     fn add_states_of(&self, bound: &Bound<'a>, states: &mut States) {
         match bound {
             Bound::State(slot) => states.found.push(*slot),
-            Bound::Local(_) | Bound::Held(..) | Bound::Lost | Bound::Fixed(_) | Bound::Event(_) => {}
+            Bound::Local(_)
+            | Bound::Held(..)
+            | Bound::Follows(..)
+            | Bound::Lost
+            | Bound::Fixed(_)
+            | Bound::Event(_) => {}
             Bound::Given(e, scope) => self.add_states(e, scope, states),
             Bound::Payload(of) => self.add_states_of(of, states),
             Bound::Part(target, scope, _) => {

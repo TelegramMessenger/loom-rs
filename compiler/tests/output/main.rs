@@ -21,6 +21,7 @@ mod follows;
 mod given;
 mod gone;
 mod input;
+mod instances;
 mod kept;
 mod layers;
 mod library;

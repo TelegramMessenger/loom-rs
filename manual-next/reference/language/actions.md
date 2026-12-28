@@ -126,7 +126,7 @@ component SearchPage {
 }
 ```
 
-- Only the page's own component has such functions, and only the app and the page call them.
+- Only the page's own component has such functions, also when others have states. Only the app and the page call them.
 - It gives nothing back. It may wait, and send events.
 - An event and a public function can't have one name.
 - What *is* so is a parameter instead, such as `isShown: bool`.

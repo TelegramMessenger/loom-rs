@@ -4,11 +4,11 @@ use std::path::{Path, PathBuf};
 
 use loom_compiler::dump::{dump, value};
 use loom_compiler::libraries::{Libraries, Library};
-use loom_compiler::{Options, Prelude, compile};
+use loom_compiler::{Options, Prelude, compile, next};
 use loom_page::machine::{Machine, Program};
 use loom_page::{
-    ActionOp, Change, Document, Expr, Extra, FaultCode, FaultPlace, FirstValue, Instr, Overlap, Prop, PropKey,
-    PropValue, Value, file, vm,
+    Action, ActionOp, Change, Document, Expr, Extra, FaultCode, FaultPlace, FirstValue, Instr, NodeKind, Overlap, Prop,
+    PropKey, PropValue, Value, file, vm,
 };
 
 fn corpus() -> PathBuf {
@@ -121,6 +121,11 @@ fn survives_broken_files() {
 #[test]
 fn survives_broken_files_of_format_5() {
     breaks_files(|| vec![("format 5".into(), file::write(&extended()), String::new())]);
+}
+
+#[test]
+fn survives_broken_files_of_format_7() {
+    breaks_files(|| vec![("format 7".into(), file::write(&with_components()), String::new())]);
 }
 
 fn breaks_files(pages: impl FnOnce() -> Vec<(String, Vec<u8>, String)> + Send + 'static) {
@@ -470,6 +475,144 @@ fn a_place_has_a_file_name_of_4_kilobytes_at_most() {
     assert_eq!(read(4096).unwrap().extra.unwrap().places[0].file.len(), 4096);
     let refused = read(4097).unwrap_err().to_string();
     assert!(refused.contains("a place in a file with too long a name"), "{refused}");
+}
+
+fn with_components() -> Document {
+    let source = "// converted
+environment gap: int = 4
+component Inner(title: string) {
+    event done(title: string)
+    state n = once(title.count())
+    state isOpen = false
+    let both = \"\\(title) \\(n) \\(env.gap)\"
+    HStack {
+        Text(both).onTap { n = n + 1 }
+        if isOpen { Text(both) } else { Text(title).onTap { withAnimation(.ease(0.3)) { isOpen = !isOpen } } }
+        Text(\"done\").onTap { emit done(title) }
+    }
+}
+component Outer(all: [int]) {
+    state last = \"\"
+    VStack { for i in all key i { Inner(title: \"\\(i)\\(last)\") } Text(\"all\").onTap { last = \"!\" } }
+}
+component Main(all: [int] = [1, 2]) {
+    VStack { Outer(all: all) Inner(title: \"a\") }
+}";
+    let options = next::Options { component: Some("Main"), ..next::Options::default() };
+    next::compile(source, &options).unwrap_or_else(|error| panic!("{error}")).document
+}
+
+#[test]
+fn a_page_with_components_round_trips_in_format_7() {
+    let document = with_components();
+    assert_eq!(document.components().len(), 2);
+    let bytes = file::write(&document);
+    assert_eq!(bytes[4..6], 7u16.to_le_bytes());
+    let read = file::read(&bytes).unwrap();
+    assert_eq!(read.extra, document.extra);
+    assert_eq!(dump(&read, &[]), dump(&document, &[]));
+    assert_eq!(file::write(&read), bytes);
+    let mut older = bytes.clone();
+    older[4..6].copy_from_slice(&6u16.to_le_bytes());
+    assert!(file::read(&older).is_err());
+}
+
+fn refused(change: impl FnOnce(&mut Document)) -> String {
+    let mut document = with_components();
+    change(&mut document);
+    file::read(&file::write(&document)).err().map_or_else(|| "it loads".into(), |error| error.to_string())
+}
+
+fn uses(document: &Document) -> Vec<usize> {
+    (0..document.nodes.len()).filter(|&n| document.nodes[n].kind == NodeKind::Component).collect()
+}
+
+fn root_of(document: &Document, component: usize) -> usize {
+    document.components()[component].root as usize
+}
+
+fn with_an_op(document: &mut Document, op: ActionOp) {
+    let n = root_of(document, 0);
+    let action = document.actions.len() as i32;
+    document.actions.push(Action { ops: vec![op], overlap: Overlap::Together });
+    document.nodes[n].props.push(Prop::new(PropKey::OnTap, PropValue::Action(action)));
+}
+
+#[test]
+fn a_component_holds_only_what_it_can_have() {
+    type Change = fn(&mut Document);
+    let changes: [(Change, &str); 10] = [
+        (
+            |d| {
+                let used = uses(d)[0];
+                d.nodes[used].props.pop();
+            },
+            "bad use of a component",
+        ),
+        (
+            |d| {
+                let used = uses(d)[0];
+                d.nodes[used].props[0].value = PropValue::Constant(Value::Int(2));
+            },
+            "bad use of a component",
+        ),
+        (
+            |d| {
+                let inside = uses(d).into_iter().find(|&n| d.nodes[n].component() == Some(0)).unwrap();
+                d.nodes[inside].props[0].value = PropValue::Constant(Value::Int(1));
+            },
+            "a component can't hold this view",
+        ),
+        (
+            |d| {
+                let n = root_of(d, 0);
+                d.nodes[n].kind = NodeKind::ForEach;
+            },
+            "a component without a view of its own",
+        ),
+        (
+            |d| {
+                let n = root_of(d, 0);
+                d.nodes[n].kind = NodeKind::List;
+            },
+            "a component can't hold this view",
+        ),
+        (
+            |d| {
+                let n = root_of(d, 0);
+                d.nodes[n].props.push(Prop::new(PropKey::Binding, PropValue::Binding(1)));
+            },
+            "a component can't bind this",
+        ),
+        (
+            |d| {
+                let slot = d.components()[0].count() as i32;
+                with_an_op(d, ActionOp::Toggle { slot });
+            },
+            "a state that isn't there",
+        ),
+        (|d| with_an_op(d, ActionOp::CancelTimer { expr: 0 }), "a component can't wait"),
+        (
+            |d| {
+                with_an_op(d, ActionOp::Toggle { slot: 0 });
+                d.actions.last_mut().unwrap().overlap = Overlap::Latest;
+            },
+            "a component can't wait",
+        ),
+        (
+            |d| {
+                d.exprs.push(Expr::new(vec![Instr::PageSlot(0)]));
+                let (root, expr) = (d.root as usize, d.exprs.len() as i32 - 1);
+                d.nodes[root].props.push(Prop::new(PropKey::Opacity, PropValue::Expr(expr)));
+            },
+            "the page reads its own state from outside",
+        ),
+    ];
+    for (n, (change, why)) in changes.into_iter().enumerate() {
+        let refused = refused(change);
+        assert!(refused.contains(why), "{n}: {refused}, and not {why}");
+    }
+    assert_eq!(refused(|d| with_an_op(d, ActionOp::Toggle { slot: 1 })), "it loads");
 }
 
 #[test]

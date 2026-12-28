@@ -127,7 +127,7 @@ impl<'a> Writer<'a> {
             Bound::Payload(of) => self.is_plain_bound(of, depth),
             Bound::Part(_, _, Some(_)) => true,
             Bound::Part(target, scope, None) => target.steps.is_empty() && scope.bound(target.local).is_some(),
-            Bound::Held(..) => true,
+            Bound::Held(..) | Bound::Follows(..) => true,
             Bound::Lost | Bound::Event(_) => false,
         }
     }

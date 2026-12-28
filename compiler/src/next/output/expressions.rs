@@ -317,6 +317,7 @@ impl<'a> Writer<'a> {
                     code.push(Instr::Slot(*slot));
                 }
             }
+            Bound::Follows(slot, ..) => code.push(Instr::Slot(*slot)),
             Bound::Local(local) | Bound::Held(local, ..) | Bound::Part(.., Some(local)) => {
                 code.push(Instr::Local(*local));
             }

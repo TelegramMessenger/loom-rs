@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::mem;
 use std::rc::Rc;
 
@@ -28,6 +28,16 @@ impl<'a> Writer<'a> {
     pub(super) fn new(page: &'a Page, files: &Files) -> Writer<'a> {
         Writer {
             page,
+            opened: page.opened,
+            bodies: HashMap::new(),
+            bodies_alone: HashMap::new(),
+            needed: Vec::new(),
+            first: Vec::new(),
+            components: Vec::new(),
+            body_places: Vec::new(),
+            is_in_body: false,
+            inside_bodies: HashSet::new(),
+            functions_inside: Vec::new(),
             counts: Counts::of(page),
             kinds: Kinds::of(page),
             exprs: Vec::new(),
@@ -66,6 +76,7 @@ impl<'a> Writer<'a> {
             within: 0,
             branches: Vec::new(),
             is_upright: true,
+            asks_direction: false,
             scrolls: None,
             scroll_around: None,
             in_milliseconds: Vec::new(),
@@ -82,8 +93,6 @@ impl<'a> Writer<'a> {
             handlers: Vec::new(),
             nodes: Vec::new(),
             functions: Vec::new(),
-            needed: Vec::new(),
-            first: Vec::new(),
             extra: Extra { own_names: true, sleeps_give_nothing: true, ..Extra::default() },
         }
     }
@@ -104,7 +113,7 @@ impl<'a> Writer<'a> {
         self.changes(opened)?;
         let roots = self.component_views(opened, scope)?;
         let root = match roots[..] {
-            [root] if !self.nodes[root as usize].kind.is_transparent() => root,
+            [root] if !self.is_open(root) => root,
             _ => {
                 self.mark_alone(&roots);
                 self.stack(roots)
@@ -112,6 +121,7 @@ impl<'a> Writer<'a> {
         };
         self.has_room_for_views()?;
         self.is_shallow()?;
+        self.bodies_fit_in_rows(root)?;
         self.key_handlers(root)?;
         self.load_handler()?;
         state.append(&mut self.hidden);
@@ -121,9 +131,10 @@ impl<'a> Writer<'a> {
         }
         let animation = self.structural.map(|seconds| ("structuralAnimation".into(), Value::Double(seconds)));
         let tab = self.takes_tab.then(|| ("takesTab".into(), Value::Bool(true)));
-        let functions = self.known_functions.values().copied().collect();
+        let functions = self.known_functions.values().chain(&self.functions_inside).copied().collect();
         self.extra.needed = mem::take(&mut self.needed).into();
         self.extra.first = mem::take(&mut self.first).into();
+        self.extra.components = mem::take(&mut self.components).into();
         self.extra.places = self.faults.places(&functions, &mut self.actions);
         Code::link(&mut self.exprs);
         Ok(Document {
@@ -147,7 +158,11 @@ impl<'a> Writer<'a> {
             *first = shortened(first.clone());
         }
         let mut actions = mem::take(&mut self.actions);
-        actions.iter_mut().for_each(|action| self.match_kinds_in(&mut action.ops));
+        for (index, action) in (0..).zip(&mut actions) {
+            if !self.inside_bodies.contains(&index) {
+                self.match_kinds_in(&mut action.ops);
+            }
+        }
         self.actions = actions;
     }
 
@@ -174,16 +189,18 @@ impl<'a> Writer<'a> {
         let mut levels = vec![1; self.nodes.len()];
         for (n, node) in self.nodes.iter().enumerate() {
             let below = node.children.iter().map(|&child| levels[child as usize]).max();
-            levels[n] = below.unwrap_or(0) + 1;
+            let body = node.component().map(|component| levels[self.components[component].root as usize]);
+            levels[n] = body.unwrap_or(below.unwrap_or(0) + 1);
         }
         if levels.into_iter().max().unwrap_or(0) > DEEPEST_VIEW { Err(too_long(self.deepest.1)) } else { Ok(()) }
     }
 
-    fn mark_alone(&mut self, views: &[i32]) {
+    pub(super) fn mark_alone(&mut self, views: &[i32]) {
         let &[view] = views else { return };
         let node = &mut self.nodes[view as usize];
         match node.kind {
             NodeKind::ForEach => {}
+            NodeKind::Component => self.mark_body_alone(view),
             NodeKind::Conditional => {
                 node.children.to_vec().iter().for_each(|&branch| self.mark_alone(&[branch]));
             }
@@ -397,7 +414,7 @@ impl<'a> Writer<'a> {
     }
 
     pub(super) fn read_often(&self, count: impl Fn(&Self, LocalId) -> usize) -> Vec<LocalId> {
-        let lets = &self.page.component(self.page.opened).lets;
+        let lets = &self.page.component(self.opened).lets;
         let mut counts: Vec<usize> = lets.iter().map(|one| count(self, one.local)).collect();
         let mut is_kept = vec![false; lets.len()];
         for (at, one) in lets.iter().enumerate().rev().filter(|(_, one)| !self.is_function(one.local)) {
@@ -425,7 +442,7 @@ impl<'a> Writer<'a> {
         scope: &mut Scope<'a>,
         mut keep: impl FnMut(&mut Self, &'a Let, &mut Scope<'a>) -> Result<()>,
     ) -> Result<()> {
-        let lets = if often.is_empty() { &[] } else { &self.page.component(self.page.opened).lets[..] };
+        let lets = if often.is_empty() { &[] } else { &self.page.component(self.opened).lets[..] };
         for one in lets {
             if often.contains(&one.local) {
                 keep(self, one, scope)?;
@@ -448,6 +465,31 @@ impl<'a> Writer<'a> {
 
     pub(super) fn is_function(&self, local: LocalId) -> bool {
         matches!(self.page.local(local).ty, Type::Function(..))
+    }
+
+    pub(super) fn followed(
+        &mut self,
+        local: LocalId,
+        value: &'a Expr,
+        slot: i32,
+        scope: &mut Scope<'a>,
+    ) -> Result<Option<i32>> {
+        let from = scope.clone();
+        let length = self.length(value) + 1;
+        let is_short = self.is_plain(value, &from) || self.counts.most(local) <= 1;
+        if self.is_function(local) || is_short && length < LONGEST_CHAIN {
+            self.lengths[local.0 as usize] = length;
+            scope.bind(local, Bound::Given(value, from));
+            return Ok(None);
+        }
+        let code = self.code(value, &from)?;
+        if let Some(value) = self.folded(&code) {
+            scope.bind(local, Bound::Fixed(value));
+            return Ok(None);
+        }
+        let expr = self.intern(code);
+        scope.bind(local, Bound::Follows(slot, value, from));
+        Ok(Some(expr))
     }
 
     pub(super) fn name_value(

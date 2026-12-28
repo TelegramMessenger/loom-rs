@@ -1,3 +1,5 @@
+mod stateful;
+
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
@@ -196,14 +198,20 @@ impl Same {
     }
 }
 
-fn differ(kept: &Items, built: &Items) -> Option<String> {
+fn differ(kept: &Items, built: &Items, instances: &mut usize) -> Option<String> {
     let mut same = Same(HashSet::new());
     let mut stack = vec![(kept.root(), built.root(), String::from("root"))];
     while let Some((a, b, at)) = stack.pop() {
         if kept.node(a) != built.node(b) || kept.is_row(a) != built.is_row(b) {
             return Some(format!("{at}: node {} or {}", kept.node(a), built.node(b)));
         }
-        if !same.value(kept.key(a), built.key(b)) {
+        if let (Some(kept), Some(built)) = (kept.instance(a), built.instance(b)) {
+            *instances += 1;
+            if !same.values(kept, built) {
+                let [kept, built] = [kept, built].map(|values| print(&Value::list(values.to_vec())));
+                return Some(format!("{at}: an instance with {kept} or {built}"));
+            }
+        } else if !same.value(kept.key(a), built.key(b)) {
             return Some(format!("{at}: key {} or {}", print(kept.key(a)), print(built.key(b))));
         }
         if !same.values(kept.values(a), built.values(b)) {
@@ -287,7 +295,7 @@ fn check_changes(items: &Items, before: &HashMap<u64, Seen>, after: &HashMap<u64
 fn tappable(view: &View) -> Vec<(u32, u32, Vec<Value>)> {
     let (items, document) = (view.items(), view.document());
     let mut found = Vec::new();
-    let mut stack = vec![items.root()];
+    let mut stack = Vec::from_iter(Some(items.root()).filter(|&root| root != NO_ITEM));
     while let Some(item) = stack.pop() {
         if !items.is_row(item) {
             for p in &document.nodes[items.node(item) as usize].props {
@@ -382,20 +390,35 @@ fn play(view: &mut View, random: &mut Random, now: &mut f64, calls: &mut Vec<u64
     }
 }
 
+struct Told<'a>(&'a Path);
+
+impl Drop for Told<'_> {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            eprintln!("in {}", self.0.display());
+        }
+    }
+}
+
 #[test]
 fn kept_items_equal_items_built_again() {
     let rounds: usize =
         std::env::var("LOOM_FUZZ_ITERATIONS").ok().and_then(|s| s.parse().ok()).map_or(1, |n: usize| (n / 2000).max(1));
-    let documents = documents();
+    let mut documents = documents();
     assert!(documents.len() > 30, "only {} pages", documents.len());
     let mut random = Random(0x9E37_79B9_7F4A_7C15);
-    let mut steps = 0;
+    documents.extend((0..rounds * 60).map(|n| stateful::page(&mut |below| random.below(below), n)));
+    let (mut steps, mut instances) = (0, 0);
     for _ in 0..rounds {
         for (path, document) in &documents {
+            let _page = Told(path);
             let mut view = View::new(Arc::new(Logic::prepare(document)), document.clone());
+            let mut now = 1_750_000_000.0;
+            if view.items().root() == NO_ITEM {
+                view.update(now);
+            }
             let mut before = snapshot(view.items());
             let mut log = Vec::new();
-            let mut now = 1_750_000_000.0;
             let mut calls = Vec::new();
             for _ in 0..30 {
                 log.push(play(&mut view, &mut random, &mut now, &mut calls));
@@ -411,7 +434,7 @@ fn kept_items_equal_items_built_again() {
                 steps += 1;
                 let built = view.build_items();
                 let after = snapshot(view.items());
-                let failure = match differ(view.items(), &built) {
+                let failure = match differ(view.items(), &built, &mut instances) {
                     Some(difference) => Some(difference),
                     None => check_changes(view.items(), &before, &after).err(),
                 };
@@ -424,7 +447,7 @@ fn kept_items_equal_items_built_again() {
             }
         }
     }
-    assert!(steps > 1000);
+    assert!(steps > 1000 && instances > 1000, "{steps} steps, {instances} instances");
 }
 
 fn theme(dark: bool) -> Theme {
@@ -798,12 +821,14 @@ fn kept_drawings_equal_drawings_made_again() {
     let mut documents = documents();
     documents.extend((0..3).flat_map(|_| pages_of_stops()));
     let mut random = Random(0x2545_F491_4F6C_DD1D);
+    documents.extend((0..rounds * 60).map(|n| stateful::page(&mut |below| random.below(below), n)));
     let mut drawn = 0;
     let mut focused = 0;
     let mut row_stops = 0;
     for round in 0..rounds {
         let turned = round % 2 == 1;
         for (path, document) in &documents {
+            let _page = Told(path);
             let mut view = View::with_host(Arc::new(Logic::prepare(document)), document.clone(), Box::new(Measurer));
             view.set_theme(Theme { right_to_left: turned, ..theme(false) });
             let mut size = (400.0, 800.0, 1.5);
@@ -1073,6 +1098,98 @@ fn said(view: &mut View, more: u64) -> Vec<String> {
             format!("{} {} {} {} {:?} {} {words:?} {numbers:?}", s.id - first, s.part, s.parent, s.end, s.role, s.flags)
         })
         .collect()
+}
+
+#[test]
+fn a_component_looks_the_same_with_a_state_of_its_own() {
+    twins_are_alike(stateful::twins);
+}
+
+#[test]
+fn a_component_with_states_does_what_a_page_with_them_does() {
+    twins_are_alike(stateful::wrapped);
+}
+
+type Twins = fn(&mut dyn FnMut(usize) -> usize, usize) -> (PathBuf, [Document; 2]);
+
+fn twins_are_alike(twins: Twins) {
+    let rounds: usize =
+        std::env::var("LOOM_FUZZ_ITERATIONS").ok().and_then(|s| s.parse().ok()).map_or(1, |n: usize| (n / 2000).max(1));
+    let mut random = Random(0x3C6E_F372_FE94_F82B);
+    let (mut drawn, mut instances) = (0, 0);
+    for n in 0..rounds * 60 {
+        let (path, twins) = twins(&mut |below| random.below(below), n);
+        let _page = Told(&path);
+        let mut pages = twins.map(|document| {
+            let mut view = View::with_host(Arc::new(Logic::prepare(&document)), document, Box::new(Measurer));
+            view.set_theme(Theme { right_to_left: n % 4 > 1, ..theme(false) });
+            view.resize(400.0, 800.0, 1.5);
+            view.update(1.0);
+            view
+        });
+        let is_over_what_goes = stateful::hovers_on(n);
+        for step in 0..20 {
+            let name = ["n", "words", "rows", "on", "env.gap", "env.dark", "env.reducedMotion"][random.below(7)];
+            let next = match name {
+                "n" | "env.gap" => Value::Int(random.below(9) as i64),
+                "words" => Value::string(["a", "b", "Cats"][random.below(3)]),
+                "rows" => Value::list((0..random.below(4)).map(|n| Value::Int(n as i64 * 2)).collect()),
+                _ => Value::Bool(random.below(2) == 0),
+            };
+            let taps = random.next();
+            let (x, y) = (random.below(120) as f64, random.below(200) as f64);
+            for view in &mut pages {
+                if step % 3 == 0 {
+                    let mut point = Pointer { action: MOVE, kind: MOUSE, x, y, ..Pointer::default() };
+                    view.pointer(&point);
+                    view.update(f64::from(step) + 1.3);
+                    if !is_over_what_goes {
+                        point.x = -100.0;
+                        view.pointer(&point);
+                        view.update(f64::from(step) + 1.6);
+                    }
+                }
+                if step % 3 == 2 {
+                    let found = tappable(view);
+                    if let Some((action, item, scope)) = found.get(taps as usize % found.len().max(1)).cloned() {
+                        view.perform(action, item, &scope, &[]);
+                    }
+                } else if let Some(slot) = view.slot(name) {
+                    view.set(slot, next.clone());
+                }
+                view.update(f64::from(step) + 2.0);
+            }
+            let events = pages.each_mut().map(|view| {
+                std::iter::from_fn(|| view.next_event()).map(|event| format!("{event:?}")).collect::<Vec<_>>()
+            });
+            if is_over_what_goes {
+                continue;
+            }
+            assert_eq!(events[0], events[1], "step {step}");
+            let [instanced, expanded] = &mut pages;
+            let looks = [&*instanced, &*expanded].map(looks_below_a_lone_root);
+            let unlike = looks[0].iter().zip(&looks[1]).position(|(a, b)| a != b);
+            if let Some(k) = unlike.or((looks[0].len() != looks[1].len()).then_some(0)) {
+                panic!("step {step}, view {k}: {:?}\nor {:?}", looks[0].get(k), looks[1].get(k));
+            }
+            let said = [instanced, expanded].map(|view| {
+                view.spoken_from_nothing().iter().map(|s| format!("{:?} {}", s.role, s.label)).collect::<Vec<_>>()
+            });
+            assert_eq!(said[0], said[1]);
+            drawn += looks[0].len();
+            instances += pages[0].document().components().len();
+        }
+    }
+    assert!(drawn > 1000 && instances > 100, "only {drawn} drawn, {instances} instances");
+}
+
+fn looks_below_a_lone_root(view: &View) -> Vec<(u32, u32, Rect, Look)> {
+    let (drawing, layout) = (view.drawing().unwrap(), view.layout().unwrap());
+    let entries = drawing.entries();
+    let lone = entries.windows(2).take_while(|pair| pair[1].end as usize == entries.len()).count();
+    let below = entries[lone..].iter().filter(|e| entries.len() > lone + 1 || drawing.look(e).kind != Kind::Group);
+    let moved = |index: u32| index.wrapping_sub(lone as u32);
+    below.map(|e| (moved(e.parent), moved(e.end), layout.frame(e.item), plain(drawing.look(e)))).collect()
 }
 
 #[test]

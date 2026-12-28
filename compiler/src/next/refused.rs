@@ -4,7 +4,6 @@ use super::table;
 
 pub fn word(place: Place, name: &str) -> Mistake {
     let message = match name {
-        "state in a component" => "Only the page can have a state",
         "a component inside itself" => "A component can't stand inside itself",
         "code behind" => "A component can't have an `extern` of its own",
         "on change" => "`on change` hears only a state that follows a source",

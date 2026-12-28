@@ -1011,7 +1011,6 @@ fn what_the_language_does_not_have_is_told_by_name() {
             "component Page { state a = 1\non change(of: a) { }\nText(\"\\(a)\") }",
             "`on change` hears only a state that follows a source",
         ),
-        ("component Row { state a = 1\nText(\"\\(a)\") }\ncomponent Page { Row() }", "Only the page can have a state"),
         (
             "component Row(n: int) { Text(\"\")\nif n > 0 { Row(n: n - 1) } }\ncomponent Page { Row(n: 3) }",
             "A component can't stand inside itself",

@@ -988,6 +988,42 @@ fn each_of_many_rows_that_fail_is_told() {
     }
 }
 
+fn goes_like_the_page(page: &str, inside: &str, steps: &[(&str, i64)]) -> Vec<Vec<String>> {
+    let shown = [page, inside].map(|source| {
+        let (mut page, app) = opened(source);
+        let mut shown = vec![(texts(&page), app.told())];
+        for &(name, value) in steps {
+            page.set(name, Value::Int(value));
+            shown.push((texts(&page), app.told()));
+        }
+        shown
+    });
+    assert_eq!(shown[0], shown[1], "{inside}");
+    shown[0].iter().map(|one| one.0.clone()).collect()
+}
+
+#[test]
+fn a_first_value_that_fails_in_a_component_with_a_state_comes_back_as_on_a_page() {
+    for (body, comes_back) in [
+        ("state n = once([7, 8][at]) Text(\"n \\(n)\")", "n 8"),
+        ("state a = once([7, 8][at]) state b = once(a * 2) Text(\"\\(a) \\(b)\")", "8 16"),
+        (
+            "state a = once([7, 8][at]) state b = once(\"x\\(a)\") state c = once(b + \"!\") Text(\"\\(b) \\(c)\")",
+            "x8 x8!",
+        ),
+        ("state a = once([7, 8][at]) let b = a * 2 state c = 3 Text(\"\\(a) \\(b) \\(b) \\(c)\")", "8 16 16 3"),
+        ("state o = once(at) state a = once([7, 8][at]) state b = once(at) Text(\"\\(o) \\(a) \\(b)\")", "5 8 1"),
+    ] {
+        let page = format!("component Main(at: int = 5) {{ {body} }}");
+        let inside = format!(
+            "component Part(at: int) {{ {body} }}
+            component Main(at: int = 5) {{ VStack {{ Part(at: at) }} }}"
+        );
+        let shown = goes_like_the_page(&page, &inside, &[("at", 1), ("at", 0)]);
+        assert_eq!(shown, [vec![], vec![comes_back.to_owned()], vec![comes_back.to_owned()]]);
+    }
+}
+
 #[test]
 fn a_row_that_fails_and_comes_back_keeps_the_states_of_the_others() {
     let source = "component Main(all: [int] = []) { state on: [int] = []
@@ -1030,6 +1066,32 @@ fn a_moved_row_stands_before_the_next_one_that_can_be_read() {
 }
 
 #[test]
+fn a_state_from_what_failed_around_its_component_comes_back_too() {
+    let part =
+        "component Part(a: int) { state n = once(a) state m = once(n + 1) Text(\"\\(n) \\(m)\").onTap { n = 40 } }";
+    let outer = "component Outer(a: int) { state n = once(a) VStack { Part(a: n) } }";
+    for (views, first, back) in [
+        ("Part(a: [7, 8][at])", vec![], vec!["8 9"]),
+        ("Outer(a: [7, 8][at])", vec![], vec!["8 9"]),
+        ("Text(\"\\(x) \\(x)\") Part(a: x)", vec![], vec!["8 8", "8 9"]),
+        ("for r in [1, 9] key r { Part(a: r == 1 ? [7, 8][at] : r) }", vec!["9 10"], vec!["8 9", "9 10"]),
+    ] {
+        let (mut page, app) = opened(&format!(
+            "{part}\n{outer}\ncomponent Main(at: int = 5) {{ let x = [7, 8][at]\n VStack {{ {views} }} }}"
+        ));
+        assert_eq!((texts(&page), app.told().len()), (first.iter().map(ToString::to_string).collect(), 1), "{views}");
+        page.set("at", Value::Int(1));
+        assert_eq!(texts(&page), back, "{views}");
+        page.set("at", Value::Int(0));
+        assert_eq!(texts(&page).last().map(String::as_str), back.last().copied(), "{views}");
+        page.set("at", Value::Int(9));
+        page.set("at", Value::Int(0));
+        assert_eq!(texts(&page).last().map(String::as_str), back.last().copied(), "{views}");
+        assert_eq!(app.told().len(), 1, "{views}");
+    }
+}
+
+#[test]
 fn a_read_that_fails_whole_is_told_once_for_all_its_rows() {
     let source = "component Main(all: [int] = []) { VStack { for r in all key r { Text(\"r\\(r)\") } } }";
     let app = App::default();
@@ -1040,4 +1102,18 @@ fn a_read_that_fails_whole_is_told_once_for_all_its_rows() {
     app.fails.set(false);
     page.set("all", long(4, 2));
     assert_eq!((texts(&page), app.told()), (vec!["r0".to_owned(), "r3".to_owned()], left_out([1, 2])));
+}
+
+#[test]
+fn a_state_in_a_row_that_the_app_can_t_read_yet_starts_from_the_row() {
+    let app = App::default();
+    app.fails.set(true);
+    let source = "component Part(a: int) { state n = once(a) Text(\"\\(a) \\(n)\").frame(height: 40) }
+        component Main(all: [int] = []) { List { for r in all key r { Part(a: r) } } }";
+    let mut page = port(document(source), &app, &[("all", long(4, 1))]);
+    assert!(texts(&page).is_empty());
+    app.fails.set(false);
+    page.view.rows_changed(1, &[(1, 2, 2)]).unwrap();
+    page.update();
+    assert_eq!(texts(&page), ["1 1", "2 2"]);
 }

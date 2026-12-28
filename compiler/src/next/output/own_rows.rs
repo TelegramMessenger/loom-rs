@@ -53,7 +53,7 @@ impl<'a> Writer<'a> {
         match &e.kind {
             ExprKind::Local(local) => match scope.bound(*local)? {
                 Bound::State(slot) => Some((slot, Vec::new())),
-                Bound::Given(e, user) | Bound::Held(_, e, user) => self.path_of(e, &user),
+                Bound::Given(e, user) | Bound::Held(_, e, user) | Bound::Follows(_, e, user) => self.path_of(e, &user),
                 Bound::Part(target, user, _) => self.path_of_target(target, &user),
                 _ => match self.lets.get(local).map(|one| one.origin) {
                     Some(Origin::Item(each)) => {

@@ -28,7 +28,9 @@ component Page {
 
 **A page is a component that the app opens.** It is written like any other, and any component can be one. Its parameters come from the app. The page follows them when the app changes them, and it can't change them itself.
 
-Only the page's own component has [states](state.md), functions that change them, and timers. The other components show what they get, and say what happened with an event.
+Any component can have [states](state.md) and functions that change them. Each place that uses it has its own: two counters on a page count apart, and a row that goes away takes its states with it. The component shows what it gets, and says what happened with an event, which goes to the app.
+
+A component with a state can't yet have a `List`, a timer, an action that waits, a control bound to its state, a `$` parameter, a `.contentAnimation`, or what stands in a block after it, and it takes no modifier where it is used. Only the page's own component can. In a row of a `for` it shows one view, and nothing in it has an `.id`, a `.section`, a `.sticky` or a `.moveDisabled`. The compiler names each of these. When the rows of a `List` come from a component with a state, the list builds all of them, not only those that show. A long list of the app's that a state of such a component keeps doesn't follow the app's changes to its rows.
 
 ## Parameters
 

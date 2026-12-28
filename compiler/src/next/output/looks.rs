@@ -184,7 +184,9 @@ impl<'a> Writer<'a> {
             ExprKind::Widen(of) => self.resolved(of, scope),
             ExprKind::Constant(id) => self.resolved(&self.page.constant(*id).value, &Scope::empty().at(scope.count)),
             ExprKind::Local(local) => match scope.bound(*local) {
-                Some(Bound::Given(e, from) | Bound::Held(_, e, from)) => self.resolved(e, &from.at(scope.count)),
+                Some(Bound::Given(e, from) | Bound::Held(_, e, from) | Bound::Follows(_, e, from)) => {
+                    self.resolved(e, &from.at(scope.count))
+                }
                 _ => (e, scope.clone()),
             },
             _ => (e, scope.clone()),
@@ -508,6 +510,9 @@ impl<'a> Writer<'a> {
             _ => None,
         };
         let seconds = seconds.ok_or_else(|| later(curve.place, "Children that move along this curve"))?;
+        if self.is_in_body {
+            return Err(later(set.place, ".contentAnimation in a component with a state"));
+        }
         if self.within > 0 || !self.branches.is_empty() {
             return Err(later(set.place, ".contentAnimation on a view inside the page"));
         }

@@ -96,6 +96,7 @@ pub(super) enum Bound<'a> {
     State(i32),
     Local(i32),
     Held(i32, &'a Expr, Scope<'a>),
+    Follows(i32, &'a Expr, Scope<'a>),
     Lost,
     Fixed(Value),
     Given(&'a Expr, Scope<'a>),
@@ -164,7 +165,9 @@ impl Drop for Touch {
 impl<'a> Bound<'a> {
     fn out_of_rows(self) -> Bound<'a> {
         match self {
-            Bound::Held(_, e, scope) | Bound::Given(e, scope) => Bound::Given(e, scope.out_of_rows()),
+            Bound::Held(_, e, scope) | Bound::Follows(_, e, scope) | Bound::Given(e, scope) => {
+                Bound::Given(e, scope.out_of_rows())
+            }
             Bound::Local(_) | Bound::Event(_) => Bound::Lost,
             Bound::Payload(of) => Bound::Payload(Rc::new(Bound::out_of_rows((*of).clone()))),
             Bound::Part(target, scope, _) => Bound::Part(target, scope.out_of_rows(), None),
@@ -174,7 +177,9 @@ impl<'a> Bound<'a> {
 
     fn afresh(self) -> Bound<'a> {
         match self {
-            Bound::Held(_, e, scope) | Bound::Given(e, scope) => Bound::Given(e, scope.afresh()),
+            Bound::Held(_, e, scope) | Bound::Follows(_, e, scope) | Bound::Given(e, scope) => {
+                Bound::Given(e, scope.afresh())
+            }
             Bound::Payload(of) => Bound::Payload(Rc::new(Bound::afresh((*of).clone()))),
             Bound::Part(target, scope, _) => Bound::Part(target, scope.afresh(), None),
             _ => self,

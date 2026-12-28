@@ -203,8 +203,8 @@ impl<'a> Writer<'a> {
 
     fn expanded(&mut self, used: &'a Use, scope: &Scope<'a>, layers: &[Layer<'a>]) -> Result<Vec<i32>> {
         let component = self.page.component(used.component);
-        if let Some(state) = component.states.first() {
-            return Err(later(self.page.local(state.local).place, "A state of a component inside the page"));
+        if !component.states.is_empty() {
+            return self.instance(used, scope, layers);
         }
         let mut held = Held::new(scope.count);
         self.uses += 1;
@@ -516,6 +516,7 @@ impl<'a> Writer<'a> {
             K::Rect if view.name == "Path" => self.path(view, scope, props)?,
             K::Zstack if view.name == "Spacer" => {
                 if let Some(min) = given(&view.given, "min") {
+                    self.asks_direction = true;
                     let key = if self.is_upright { P::MinHeight } else { P::MinWidth };
                     props.push(Prop::new(key, self.size(min, scope)?));
                     props.push(Prop::new(P::Grow, PropValue::Constant(Value::Int(1))));
@@ -557,6 +558,7 @@ impl<'a> Writer<'a> {
             _ => self.scrolls,
         };
         let was = (self.is_upright, self.scrolls, self.scroll_around.clone());
+        let asked = self.asks_direction;
         (self.is_upright, self.scrolls) = (is_upright, scrolls);
         if matches!(kind, K::Scroll | K::Hscroll | K::List | K::Hlist) {
             self.scroll_around = Some(ScrollAround { name: view.name, place: view.place, scope: scope.clone() });
@@ -565,6 +567,9 @@ impl<'a> Writer<'a> {
         let children = self.views(views, scope, &[]);
         self.within -= 1;
         (self.is_upright, self.scrolls, self.scroll_around) = was;
+        if matches!(kind, K::Vstack | K::Scroll | K::List | K::Hstack | K::Hscroll | K::Hlist | K::Wrap) {
+            self.asks_direction = asked;
+        }
         children
     }
 

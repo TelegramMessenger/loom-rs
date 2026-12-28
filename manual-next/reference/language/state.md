@@ -47,7 +47,7 @@ component Basket {
 
 A `let` inside the action keeps its value. So `let before = words`, written before the change, is still the old one after it. One that holds a function reads `words` when it is called.
 
-States, `let`s, events and functions stand at the top of the component, before its views. Only [the page's own component](components.md#pages) has states.
+States, `let`s, events and functions stand at the top of the component, before its views. Any component can have them, and [each place that uses it keeps its own](components.md#pages).
 
 ## The first value
 

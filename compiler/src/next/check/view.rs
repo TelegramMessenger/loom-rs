@@ -481,7 +481,7 @@ impl<'a> Checker<'a> {
     }
 
     fn used(&mut self, id: usize, call: &'a tree::ViewCall) -> Option<View> {
-        self.too_deep(id, call);
+        self.refuses_circle(call);
         let given = self.given_to(id, call);
         let finished = self.finished[id].as_ref();
         let known = finished.map(|finished| finished.component.slots.clone()).unwrap_or_default();
@@ -536,23 +536,9 @@ impl<'a> Checker<'a> {
         }
     }
 
-    fn too_deep(&mut self, id: usize, call: &tree::ViewCall) {
+    fn refuses_circle(&mut self, call: &tree::ViewCall) {
         if self.circles.contains(&(call.name.place.file, call.name.place.start)) {
             self.refuse(call.name.place, "a component inside itself");
-            return;
-        }
-        if Some(id) == self.opened
-            || !self.reached.contains(&id)
-            || !self.component.is_some_and(|c| self.reached.contains(&c))
-        {
-            return;
-        }
-        for member in &self.world.components[id].tree.members {
-            if let Member::State(state) = member
-                && self.stateful.insert(id)
-            {
-                self.refuse(state.name.place, "state in a component");
-            }
         }
     }
 

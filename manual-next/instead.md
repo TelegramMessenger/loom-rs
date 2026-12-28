@@ -18,7 +18,7 @@ Some things don't work, or don't work together. A page that uses them doesn't co
 
 Some things have another way:
 
-- **A row that opens and closes:** only the page has states. Keep them there, and give them to the component as a [parameter that it changes](reference/language/components.md#a-parameter-that-the-component-changes).
+- **A row that opens and closes and has a field or a timer in it:** a component can't do that with a [state of its own](reference/language/components.md#pages) yet. Keep the state in the page, and give it to the component as a [parameter that it changes](reference/language/components.md#a-parameter-that-the-component-changes).
 - **Rows inside rows, as deep as the data goes:** a component can't stand inside itself. Make a flat list of rows, each with how deep it is.
 - **Something to do when the page appears:** a [public function](reference/language/actions.md#calls-from-the-app) that the app calls when it shows the page.
 - **Something to do when a state changes:** do it where the state changes, in `.onChange` or `.onTap`. For a state that [follows a source](reference/language/state.md#a-state-that-follows-something) there is `on change`.
