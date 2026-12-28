@@ -4,7 +4,6 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use loom_compiler::next::{Options, compile};
-use loom_page::Value;
 use loom_page::curve::Curve;
 use loom_page::drawing::{CHANGE_ADDED, CHANGE_ANIMATIONS, Content, Look, Style, Text};
 use loom_page::host::{Format, Host};
@@ -15,6 +14,7 @@ use loom_page::motion::{FRAME, OFFSET, Running};
 use loom_page::pointer::{DOWN, LEFT, MOUSE, MOVE, Pointer, UP};
 use loom_page::transition::SHIFT;
 use loom_page::view::{Logic, View};
+use loom_page::{Document, Value};
 
 const WIDTH: f64 = 300.0;
 const SCALES: [f64; 5] = [1.0, 1.25, 1.5, 2.0, 8.0];
@@ -149,10 +149,10 @@ impl Page {
     fn comes_and_goes(&mut self, view: String, own: &str) -> String {
         let transition = self.random.of_these(&[
             "",
-            ".transition(.fade, .linear(0.2))",
-            ".transition(.slide(.trailing) + .fade, out: .fade, .easeOut(0.2))",
-            ".transition(.slide(.leading) + .fade, out: .fade, .easeOut(0.2))",
-            ".transition(.scale(from: 0.6) + .fade, out: .fade, .easeOut(0.3))",
+            ".transition(.fade)",
+            ".transition(.slide(.trailing) + .fade, out: .fade)",
+            ".transition(.slide(.leading) + .fade, out: .fade)",
+            ".transition(.scale(from: 0.6) + .fade, out: .fade)",
         ]);
         let transition = if transition.is_empty() { own } else { transition };
         let not = self.random.of_these(&["", "!"]);
@@ -172,7 +172,7 @@ impl Page {
     fn setting(&mut self) -> String {
         let badge = "Text(\"new\").padding(h: 4).background(.blue)";
         let (badge, more) = (
-            self.comes_and_goes(badge.into(), ".transition(.fade, .linear(0.2))"),
+            self.comes_and_goes(badge.into(), ".transition(.fade)"),
             self.comes_and_goes("Text(\"A line below\")".into(), ""),
         );
         let mut out = format!(
@@ -191,9 +191,9 @@ impl Page {
             "HStack(spacing: 4) {{\nText(\"row \\(row)\")\nSpacer()\nRectangle().fill(.red).frame(width: 10 + row * 2, height: 10)\n}}\
              .transition({})",
             self.random.of_these(&[
-                ".fade, .linear(0.2)",
-                ".slide(.trailing) + .fade, out: .fade, .easeOut(0.2)",
-                ".slide(.leading) + .fade, out: .fade, .easeOut(0.2)",
+                ".fade",
+                ".slide(.trailing) + .fade, out: .fade",
+                ".slide(.leading) + .fade, out: .fade",
             ])
         );
         self.moves(&mut row, "views");
@@ -357,14 +357,19 @@ fn opened(source: &str, scale: f64, right_to_left: bool) -> View {
     let (same, other) = if right_to_left { (".rightToLeft", ".leftToRight") } else { (".leftToRight", ".rightToLeft") };
     let source = source.replace("SAME", same).replace("OTHER", other);
     let options = Options { component: Some("Page"), ..Options::default() };
-    let document = compile(&source, &options).unwrap_or_else(|e| panic!("{e}\n{source}")).document;
-    let mut view = View::with_host(Arc::new(Logic::prepare(&document)), document, Box::new(Measurer));
-    view.resize(WIDTH, WIDTH, scale);
-    view.set_theme(theme(right_to_left));
+    let mut view =
+        shown(compile(&source, &options).unwrap_or_else(|e| panic!("{e}\n{source}")).document, scale, right_to_left);
     for (name, value) in [("a", Value::Bool(false)), ("rows", Value::list([1, 2, 3].map(Value::Int).into()))] {
         view.give(view.slot(name).unwrap(), value);
     }
     view.update(0.0);
+    view
+}
+
+fn shown(document: Document, scale: f64, right_to_left: bool) -> View {
+    let mut view = View::with_host(Arc::new(Logic::prepare(&document)), document, Box::new(Measurer));
+    view.resize(WIDTH, WIDTH, scale);
+    view.set_theme(theme(right_to_left));
     view
 }
 
@@ -802,9 +807,9 @@ fn setting(name: &str, otherwise: u64) -> u64 {
     std::env::var(name).ok().and_then(|n| n.parse().ok()).unwrap_or(otherwise)
 }
 
-const THREE_MOVES_AT_ONCE_OR_IN_A_HIDDEN_GROUP_THAT_LEAVES: [u64; 27] = [
-    843, 2693, 3391, 4641, 4658, 5565, 8715, 11106, 13340, 17669, 19256, 19650, 19866, 20033, 24938, 25390, 25815,
-    27241, 27512, 28154, 28247, 28440, 28523, 29280, 29443, 30386, 33189,
+const THREE_MOVES_AT_ONCE_OR_IN_A_HIDDEN_GROUP_THAT_LEAVES: [u64; 33] = [
+    843, 2693, 3008, 3391, 4641, 4658, 5565, 6977, 7257, 8715, 11106, 13340, 17669, 19256, 19650, 19866, 20033, 24809,
+    24938, 25390, 25604, 25815, 27241, 27512, 28154, 28247, 28440, 28523, 29280, 29443, 30386, 33189, 35326,
 ];
 
 #[test]
@@ -856,4 +861,49 @@ fn a_page_that_is_measured_before_an_update_looks_and_moves_as_one_that_only_upd
 #[test]
 fn a_page_that_is_measured_between_changes_ends_as_one_that_only_updates_unless_it_scrolls() {
     all_measured(true);
+}
+
+#[test]
+fn a_view_of_an_old_page_that_slides_from_its_leading_edge_moves_as_its_mirror() {
+    let source = r#"
+state on = false
+VStack {
+    HStack(spacing: 4) {
+        Rect().frame(width: 20, height: 10)
+        if on { Rect().frame(width: 40, height: 10).transition(.slideLeading) }
+        Spacer()
+    }.padding(horizontal: 12)
+}"#;
+    let libraries = loom_compiler::libraries::Libraries::standard();
+    let options = loom_compiler::Options {
+        prelude: None,
+        libraries: &libraries,
+        resolver: None,
+        source_id: None,
+        lints: false,
+        pixels: false,
+    };
+    let document = loom_compiler::compile(source, &options).unwrap().document;
+    let views = [false, true].map(|right_to_left| {
+        let mut view = shown(document.clone(), 1.0, right_to_left);
+        view.update(0.0);
+        view
+    });
+    let mut pair = Mirrors { views, told: Default::default(), turned: false, width: WIDTH, close: 0.01 };
+    for now in [1.0, 5.0] {
+        pair.each(|view, _| {
+            toggle(view, "on");
+            view.update(now);
+        });
+        let [first, last] = [0.0, 3.0].map(|after| pair.sides(0, slider(&pair), now + after)[0]);
+        assert!(now > 1.0 || first < last - 10.0, "it comes from {first} to {last}");
+        for after in [0.0, 0.05, 0.1, 0.2, 3.0] {
+            assert_eq!(pair.differ(now + after), None, "{after} s after the change at {now}");
+        }
+    }
+}
+
+fn slider(pair: &Mirrors) -> u64 {
+    let drawing = pair.views[0].drawing().unwrap();
+    drawing.entries().iter().find(|e| pair.views[0].layout().unwrap().frame(e.item).width == 40.0).unwrap().id
 }

@@ -161,9 +161,9 @@ const MOVES: [&str; 5] = [
 
 const TRANSITIONS: [&str; 5] = [
     "",
-    ".transition(.fade, .linear(0.2))",
-    ".transition(.scale(from: 0.6) + .fade, out: .fade, .easeOut(0.3))",
-    ".transition(.slide(.leading) + .fade, out: .fade, .easeOut(0.2))",
+    ".transition(.fade)",
+    ".transition(.scale(from: 0.6) + .fade, out: .fade)",
+    ".transition(.slide(.leading) + .fade, out: .fade)",
     ".transition(.none)",
 ];
 

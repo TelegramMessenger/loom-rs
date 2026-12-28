@@ -744,9 +744,9 @@ pub fn says_about(random: &mut Random, n: usize) -> String {
 fn says_about_a_control(control: &str, random: &mut Random, n: usize) -> String {
     let says = says_about(random, n).replace(" \\(e.x) \\(e.y)", "");
     match says.split_once(", selected:") {
-        Some((role, _)) => format!("{role})"),
-        None if control.starts_with("TextField") && says.starts_with(".onTap") => String::new(),
-        None => says,
+        Some((role, _)) if !says.contains(".radioButton") || control.contains("$on") => format!("{role})"),
+        _ if control.starts_with("TextField") && says.starts_with(".onTap") => String::new(),
+        _ => says,
     }
 }
 
