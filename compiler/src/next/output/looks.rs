@@ -357,7 +357,9 @@ impl<'a> Writer<'a> {
                 fields.push(("delay", push(delay)));
             }
             let shape = match known {
-                Some(Value::Record(curve)) if curve.get("value").is_none() => curve.get("curve").cloned(),
+                Some(Value::Record(curve)) if curve.get("response").is_some() || curve.get("curve").is_some() => {
+                    curve.get("curve").cloned()
+                }
                 Some(_) => Some(Value::string("default")),
                 None => None,
             };

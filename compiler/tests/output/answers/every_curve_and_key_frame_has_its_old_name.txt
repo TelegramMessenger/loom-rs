@@ -36,7 +36,7 @@ Rect 0
 == the document of Rectangle().animation(.ease(0.2).delay(0.1), for: .all)
 at most 1 nodes, 0 exprs, 0 code, 0 actions, 5 states
 Rect 0
-    Animation Record(delay: Double(0.1), value: Double(0.2))
+    Animation Record(delay: Double(0.1), duration: Double(0.2))
 
 == the document of Rectangle().animation(.easeIn(0.2).delay(0.1), for: .all)
 at most 1 nodes, 0 exprs, 0 code, 0 actions, 5 states

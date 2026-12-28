@@ -145,7 +145,6 @@ fn the_longest_wins_and_of_two_as_long_the_later() {
 }
 
 #[test]
-#[should_panic(expected = "an ease with a delay keeps its time")]
 fn an_ease_with_a_delay_keeps_its_time() {
     let (_, curve) = turned(&[Written(".ease(1).delay(0.2)")])[0];
     assert_eq!(curve.delay, 0.2);

@@ -107,7 +107,7 @@ impl<'a> Writer<'a> {
         }
         self.emit(curve, scope, code)?;
         if is_seconds {
-            code.push(super::expressions::record(&["value"]));
+            code.push(super::expressions::record(&["duration"]));
         }
         self.emit(seconds, scope, code)?;
         code.extend([super::expressions::record(&["delay"]), Instr::Call(Builtin::MergeRecord, 2)]);

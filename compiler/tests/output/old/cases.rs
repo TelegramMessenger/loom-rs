@@ -182,7 +182,7 @@ pub fn every_curve_and_key_frame_has_its_old_name(book: &mut Book) {
         (".easeInOut(0.2)", "curve: .easeInOut, duration: 0.2"),
         (".bezier(0.1, 0.2, 0.3, 1, 0.2)", "curve: [0.1, 0.2, 0.3, 1], duration: 0.2"),
         (".spring(duration: 0.4, bounce: 0.2)", "response: 0.4, bounce: 0.2"),
-        (".ease(0.2).delay(0.1)", "0.2, delay: 0.1"),
+        (".ease(0.2).delay(0.1)", "duration: 0.2, delay: 0.1"),
         (".easeIn(0.2).delay(0.1)", "curve: .easeIn, duration: 0.2, delay: 0.1"),
     ];
     let cases: Vec<(String, String)> = curves
