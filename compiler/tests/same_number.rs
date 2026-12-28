@@ -89,7 +89,9 @@ component Page(user: number = 1) {
     Text("\(feed)")
 }"#,
     );
-    set(&mut view, "user", Value::Double(1.0), 1.0);
+    assert!(is_same(&get(&view, "user"), &Value::Double(1.0)));
+    set(&mut view, "user", Value::Int(1), 1.0);
+    assert!(is_same(&get(&view, "user"), &Value::Int(1)));
     assert!(view.deliver(1, Value::Int(5)));
     set(&mut view, "user", Value::Double(1.5), 2.0);
     assert!(!view.deliver(1, Value::Int(6)));
@@ -108,8 +110,9 @@ fn a_timer_goes_on_when_what_restarts_it_only_changes_its_kind_of_number() {
         for second in 1..=5 {
             view.update(START + f64::from(second) + 0.5);
         }
-        set(&mut view, "again", Value::Double(0.0), 5.6);
-        set(&mut view, "seconds", Value::Double(1.0), 5.7);
+        set(&mut view, "again", Value::Int(0), 5.6);
+        set(&mut view, "seconds", Value::Int(1), 5.7);
+        assert!(["again", "seconds"].iter().all(|name| matches!(get(&view, name), Value::Int(_))));
         view.update(START + 6.1);
         assert_eq!(get(&view, "t"), Value::Int(6), "{start}");
         set(&mut view, "again", Value::Int(1), 6.2);
@@ -126,7 +129,8 @@ fn keyframes_play_on_when_what_restarts_them_only_changes_its_kind_of_number() {
     );
     let started = |view: &View| view.animations().tracks(view.items().root()).first().unwrap().start;
     assert_eq!(started(&view), START);
-    set(&mut view, "again", Value::Double(1.0), 0.5);
+    set(&mut view, "again", Value::Int(1), 0.5);
+    assert!(is_same(&get(&view, "again"), &Value::Int(1)));
     assert_eq!(started(&view), START);
     set(&mut view, "again", Value::Int(2), 0.6);
     assert_eq!(started(&view), START + 0.6);
@@ -193,9 +197,12 @@ fn assert_rows_stay(open: impl Fn() -> View, page: &str) {
     let ids = |view: &View| rows(view).into_iter().map(|r| r.0).collect::<Vec<_>>();
     let first = ids(&view);
     assert_eq!(first.len(), 3, "{page}");
-    set(&mut view, "list", doubles(&[1.0, 2.0, 3.0]), 1.0);
-    assert_eq!(ids(&view), first, "{page}");
-    assert!(rows(&view).iter().all(|r| r.1.contains("Double")), "{page}: {:?}", rows(&view));
+    let ints = Value::list([1, 2, 3].map(Value::Int).to_vec());
+    for (given, kind) in [(ints.clone(), "Int"), (doubles(&[1.0, 2.0, 3.0]), "Double"), (ints, "Int")] {
+        set(&mut view, "list", given, 1.0);
+        assert_eq!(ids(&view), first, "{page}");
+        assert!(rows(&view).iter().all(|r| r.1.contains(kind)), "{page}: {:?}", rows(&view));
+    }
     let mixed = vec![Value::Int(3), Value::Double(4.0), Value::Int(1), Value::Double(2.0)];
     set(&mut view, "list", Value::list(mixed), 2.0);
     let now = ids(&view);

@@ -78,6 +78,7 @@ fn turned(curves: &[Along]) -> Vec<(u32, Curve)> {
 
 #[test]
 fn changes_move_along_the_curve_they_are_given() {
+    let bezier = Curve::timed(Shape::Bezier(0.2, 0.0, 0.0, 1.0), 0.25);
     let bouncy = Curve::response(0.5, 0.3);
     for (along, curve) in [
         (Given(Value::string("bouncy")), bouncy),
@@ -85,7 +86,12 @@ fn changes_move_along_the_curve_they_are_given() {
         (Written(".spring(duration: 0.5, bounce: 0.3)"), bouncy),
         (Written(".spring(duration: 0.5, bounce: 0.3).delay(0.2)"), delayed(bouncy, 0.2)),
         (Written(".linear(0.4)"), Curve::timed(Shape::Linear, 0.4)),
-        (Written(".bezier(0.2, 0, 0, 1)"), Curve::timed(Shape::Bezier(0.2, 0.0, 0.0, 1.0), 0.25)),
+        (Written(".bezier(0.2, 0, 0, 1)"), bezier),
+        (Given(Value::list([0.2, 0.0, 0.0, 1.0].map(Value::Double).to_vec())), bezier),
+        (
+            Given(Value::Record(Record::from_pairs([("spring".into(), 0.5.into()), ("bounce".into(), 0.3.into())]))),
+            bouncy,
+        ),
         (Given(true.into()), Curve::timed(DEFAULT, 0.25)),
     ] {
         let written = turning(std::slice::from_ref(&along));
@@ -96,7 +102,7 @@ fn changes_move_along_the_curve_they_are_given() {
 #[test]
 fn a_time_moves_as_it_does_without_a_curve() {
     let eased = Curve::timed(EASE_OUT, 0.4);
-    assert_eq!(turned(&[Written(".easeOut(0.4)")]), [(FRAME, eased), (OPACITY, eased)]);
+    assert_eq!(turned(&[Given(0.4.into())]), [(FRAME, eased), (OPACITY, eased)]);
     assert_eq!(turned(&[Given(0.4.into())]), turned(&[Written(".easeOut(0.4)")]));
     assert_eq!(turned(&[Given(Value::Int(1))]), turned(&[Written(".easeOut(1)")]));
     assert_eq!(turned(&[Given(0.3.into())]), turned(&[Written(".easeOut(0.3)")]));
@@ -119,18 +125,22 @@ fn no_curve_moves_nothing() {
 fn the_longest_wins_and_of_two_as_long_the_later() {
     let linear = |duration| Curve::timed(Shape::Linear, duration);
     let of = |curve| [(FRAME, curve), (OPACITY, curve)];
-    let both = |first, second| turned(&[Written(first), Written(second)]);
-    let (short, long) = (".linear(0.3)", ".linear(0.6)");
-    assert_eq!(both(short, long), of(linear(0.6)));
-    assert_eq!(both(long, short), of(linear(0.6)));
-    assert_eq!(both(long, ".easeOut(0.3)"), of(linear(0.6)));
-    assert_eq!(both(".easeOut(0.3)", long), of(linear(0.6)));
-    assert_eq!(both(".easeOut(0.6)", short), of(Curve::timed(EASE_OUT, 0.6)));
-    assert_eq!(both(long, ".easeOut(0.6)"), of(Curve::timed(EASE_OUT, 0.6)));
-    assert_eq!(both(".easeOut(0.6)", long), of(linear(0.6)));
-    let late = ".linear(0.3).delay(0.5)";
-    for (first, second) in [(late, long), (long, late)] {
-        assert_eq!(both(first, second), of(delayed(linear(0.3), 0.5)), "a delay counts");
+    let time = |seconds: f64| Given(seconds.into());
+    let short = || Written(".linear(0.3)");
+    let long = || Written(".linear(0.6)");
+    assert_eq!(turned(&[short(), long()]), of(linear(0.6)));
+    assert_eq!(turned(&[long(), short()]), of(linear(0.6)));
+    assert_eq!(turned(&[long(), time(0.3)]), of(linear(0.6)));
+    assert_eq!(turned(&[time(0.3), long()]), of(linear(0.6)));
+    assert_eq!(turned(&[time(0.6), short()]), of(Curve::timed(EASE_OUT, 0.6)));
+    assert_eq!(turned(&[long(), time(0.6)]), of(Curve::timed(EASE_OUT, 0.6)));
+    assert_eq!(turned(&[time(0.6), long()]), of(linear(0.6)));
+    let ease = || Written(".ease(0.6)");
+    assert_eq!(turned(&[long(), ease()]), turned(&[ease()]), "an ease takes the place of the curve before it");
+    assert_ne!(turned(&[ease()]), of(linear(0.6)));
+    let late = || Written(".linear(0.3).delay(0.5)");
+    for both in [[late(), long()], [long(), late()]] {
+        assert_eq!(turned(&both), of(delayed(linear(0.3), 0.5)), "a delay counts");
     }
 }
 
@@ -177,6 +187,7 @@ fn views_that_come_and_go_take_the_curve() {
     for (transition, curve, came, went) in [
         ("", written, vec![(FADE, bouncy)], vec![(FADE, bouncy)]),
         (".transition(.fade)", written, vec![(FADE, bouncy)], vec![(FADE, bouncy)]),
+        (".transition(.scale)", written, vec![(FADE, bouncy), (GROW, bouncy)], vec![(FADE, bouncy), (GROW, bouncy)]),
         (".transition(.scale, out: .fade)", written, vec![(FADE, bouncy), (GROW, bouncy)], vec![(FADE, bouncy)]),
         (".transition(.fade, .linear(0.6))", written, vec![(FADE, timed(Shape::Linear, 0.6))], vec![(FADE, bouncy)]),
         (

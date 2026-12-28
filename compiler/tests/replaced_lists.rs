@@ -61,7 +61,7 @@ impl Host for App {
 
 fn page(body: &str) -> Document {
     let source =
-        format!("type Row {{ id: int, text: string }}\n\ncomponent Page(rows: [Row]? = nil) {{\n    {body}\n}}\n");
+        format!("type Row {{ id: int, text: string }}\n\ncomponent Page(rows: [Row]? = []) {{\n    {body}\n}}\n");
     let options = next::Options { component: Some("Page"), ..next::Options::default() };
     next::compile(&source, &options).unwrap_or_else(|e| panic!("{e}\n{source}")).document
 }

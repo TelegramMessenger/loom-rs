@@ -269,11 +269,11 @@ fn a_page_with_lengths_runs_once_when_it_opens() {
     let source = r#"extern func lookup(n: int) -> int
 
 component Page {
-    VStack { Text("\(lookup(1))").frame(width: 12px).id("label") }
+    VStack { Text("\(lookup(1)) \(12px > 3px)").frame(width: 12px).id("label") }
 }"#;
     let page = Page::open(source, 1.5);
     assert_eq!(page.calls.get(), 1, "built when the scale is known, not before");
-    assert_eq!((page.text("label").as_str(), page.pixels("label").0), ("10", 18.0));
+    assert_eq!((page.text("label").as_str(), page.pixels("label").0), ("10 true", 18.0));
     let page = Page::new(source);
     assert_eq!(page.calls.get(), 0, "nothing runs before the scale");
 }

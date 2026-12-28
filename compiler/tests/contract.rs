@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use loom_compiler::contract::{Contract, Event, Function, Handler, Place, Shape, State, Text, Type};
 use loom_compiler::libraries::{FunctionKind, Libraries, Library};
-use loom_compiler::next::contract::{Message, Parameter, Told};
+use loom_compiler::next::contract::{At, Members, Message, Parameter, Told};
 use loom_compiler::next::syntax::CodeKind;
 use loom_compiler::syntax::LoomType;
 use loom_compiler::{ModuleSource, Options, Prelude, compile, contract, next};
@@ -190,6 +190,7 @@ extern library icons {
     func named(name: string, size: number = 16) -> string
     source rows(columns: int) -> [int]
     async func find(text: string) -> string
+    func size(name: string) -> number
 }
 extern action show(id: int)
 let side = 12
@@ -204,6 +205,8 @@ component Page(chats: [Chat], $sounds: bool, volume: number = 0.5) {
     state cells: [int] = [] from icons.rows(8)
 
     func unused() -> string = l10n("Unused")
+    func unusedSize() -> number = icons.size("a")
+    func mark(chat: Chat) -> string = icons.named(chat.title)
     public func refresh(count: int, all: bool = false) { isOpen = false }
 
     VStack {
@@ -213,9 +216,9 @@ component Page(chats: [Chat], $sounds: bool, volume: number = 0.5) {
         Toggle($sounds)
         TextField($query).onChange { now => emit typed(now) }
         for chat, i in chats key chat.id {
-            Text(chat.title).onTap { emit open(chat.id, i, chat.kind, chat); isOpen = true }
+            Text(mark(chat)).onTap { emit open(chat.id, i, chat.kind, chat); isOpen = true }
         }
-        Text(icons.named("a")).onTap { show(3); query = await icons.find(query) }
+        Text("Find").onTap { show(3); query = await icons.find(query) }
         Text("\(volume)")
     }
 }"#;
@@ -224,8 +227,12 @@ component Page(chats: [Chat], $sounds: bool, volume: number = 0.5) {
     let name = |name: &str| Told::Name(name.into());
     let declared = |name: &str| Told::Declared { name: name.into(), file: "page.loom".into() };
     let of = |all: &[Parameter]| all.iter().map(|one| (one.name.clone(), one.ty.clone())).collect::<Vec<_>>();
+    let place = |at: &At| {
+        assert_eq!(at.file, "page.loom");
+        (at.line, at.column)
+    };
     let said = |all: &[Message]| {
-        all.iter().map(|one| (one.name.clone(), of(&one.parameters), one.at.line)).collect::<Vec<_>>()
+        all.iter().map(|one| (one.name.clone(), of(&one.parameters), place(&one.at))).collect::<Vec<_>>()
     };
     assert_eq!(found.component, "Page");
     let chats = Told::List(Box::new(declared("Chat")));
@@ -239,30 +246,70 @@ component Page(chats: [Chat], $sounds: bool, volume: number = 0.5) {
     assert_eq!(
         said(&found.events),
         [
-            ("typed".into(), vec![("text".into(), name("string"))], 14),
-            ("open".into(), open.map(|(name, ty)| (name.into(), ty)).to_vec(), 15),
+            ("typed".into(), vec![("text".into(), name("string"))], (15, 5)),
+            ("open".into(), open.map(|(name, ty)| (name.into(), ty)).to_vec(), (16, 5)),
         ]
     );
     let refresh = vec![("count".into(), name("int")), ("all".into(), name("bool"))];
-    assert_eq!(said(&found.handlers), [("refresh".into(), refresh, 21)]);
-    assert_eq!(found.types.iter().map(|one| &*one.name).collect::<Vec<_>>(), ["Chat", "Kind"]);
+    assert_eq!(said(&found.handlers), [("refresh".into(), refresh, (24, 5))]);
+    assert_eq!(found.handlers[0].parameters[1].default, Some(Value::Bool(false)));
+    let types: Vec<_> = found.types.iter().map(|one| (&*one.name, place(one.at.as_ref().unwrap()))).collect();
+    assert_eq!(types, [("Chat", (1, 1)), ("Kind", (2, 1))]);
+    let Members::Fields(fields) = &found.types[0].members else { panic!("{:?}", found.types[0]) };
+    let tags = Told::Optional(Box::new(Told::List(Box::new(name("string")))));
+    assert_eq!(
+        of(fields),
+        [
+            ("id".into(), name("int")),
+            ("title".into(), name("string")),
+            ("tags".into(), tags),
+            ("kind".into(), declared("Kind"))
+        ]
+    );
+    assert_eq!(found.types[1].members, Members::Cases(vec![("plain".into(), None), ("secret".into(), None)]));
     let calls: Vec<_> =
-        found.functions.iter().map(|one| (one.kind, &*one.app_name, one.is_used, one.at.line)).collect();
+        found.functions.iter().map(|one| (one.kind, &*one.app_name, one.is_used, place(&one.at))).collect();
     assert_eq!(
         calls,
         [
-            (CodeKind::Function, "icons.named", true, 4),
-            (CodeKind::Source, "icons.rows", true, 5),
-            (CodeKind::Async, "icons.find", true, 6),
-            (CodeKind::Action, "page.loom.show", true, 8),
+            (CodeKind::Function, "icons.named", true, (4, 5)),
+            (CodeKind::Source, "icons.rows", true, (5, 5)),
+            (CodeKind::Async, "icons.find", true, (6, 5)),
+            (CodeKind::Function, "icons.size", false, (7, 5)),
+            (CodeKind::Action, "page.loom.show", true, (9, 1)),
         ]
     );
-    let texts: Vec<_> = found.texts.iter().map(|one| (&*one.key, one.values, one.is_plural, one.at.line)).collect();
+    let texts: Vec<_> = found.texts.iter().map(|one| (&*one.key, one.values, one.is_plural, place(&one.at))).collect();
     assert_eq!(
         texts,
-        [("Open", 0, false, 24), ("Closed", 0, false, 24), ("Hidden", 1, false, 25), ("Rooms", 0, true, 26)]
+        [
+            ("Open", 0, false, (27, 25)),
+            ("Closed", 0, false, (27, 40)),
+            ("Hidden", 1, false, (28, 14)),
+            ("Rooms", 0, true, (29, 14))
+        ]
     );
     assert_eq!(found.files, ["page.loom"]);
+}
+
+#[test]
+fn a_new_page_says_what_it_imports() {
+    let parts = r#"extern library icons { func named(name: string) -> string }
+component Part() { Text(icons.named(l10n("Part"))) }
+"#;
+    let resolve = |_: &str, _: Option<&str>| Ok(ModuleSource { id: "parts.loom".into(), text: parts.into() });
+    let options = next::Options {
+        id: Some("page.loom"),
+        component: Some("Page"),
+        resolver: Some(&resolve),
+        ..next::Options::default()
+    };
+    let found = next::contract("import \"./parts.loom\"\ncomponent Page { Part() }\n", &options).unwrap();
+    assert_eq!(found.files, ["page.loom", "parts.loom"]);
+    let functions: Vec<_> = found.functions.iter().map(|one| (&*one.app_name, &*one.at.file, one.at.line)).collect();
+    assert_eq!(functions, [("icons.named", "parts.loom", 1)]);
+    let texts: Vec<_> = found.texts.iter().map(|one| (&*one.key, &*one.at.file, one.at.line)).collect();
+    assert_eq!(texts, [("Part", "parts.loom", 2)]);
 }
 
 #[test]
