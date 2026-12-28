@@ -149,7 +149,7 @@ Text("\(sizes[0]), \(sizes.count()), \(ages["Cleo"] ?? 0)")
 Text("\(sizes.at(7) == nil)")
 ```
 
-- `list[i]` gives the item at `i`, counted from 0. Use it when you know that it is there, and `list.at(i)`, which may be `nil`, when you don't.
+- `list[i]` gives the item at `i`, counted from 0. Use it when you know that it is there, and `list.at(i)`, which may be `nil`, when you don't. An index outside the list is a [mistake](files.md#mistakes-while-a-page-runs).
 - `ages["Ann"]` may always be `nil`, since a key can be missing.
 - `for key in ages.keys()` goes through a dictionary, in the order of its keys.
 

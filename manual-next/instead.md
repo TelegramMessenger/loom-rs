@@ -24,10 +24,10 @@ Some things have another way:
 - **Something to do when a state changes:** do it where the state changes, in `.onChange` or `.onTap`. For a state that [follows a source](reference/language/state.md#a-state-that-follows-something) there is `on change`.
 - **Something else in the dark theme:** a color with two sides, `color(light: …, dark: …)`.
 
-**Don't build a page on these two.** They give `nil`, or an empty text where a text shows them. The action goes on, and nothing tells you.
+**Don't build a page on these two:**
 
-- **An index outside a list:** ask with `at()` or `count()` first.
-- **A division by zero,** with `/` or `%`: compare with 0 first.
+- **An index outside a list:** ask with `at()` or `count()` first. It can [stop the action, the row or the whole page](reference/language/files.md#mistakes-while-a-page-runs). A `let row = rows[n]` can count where it stands, also when only an `if` after it reads `row`: write `rows.at(n)` there.
+- **A division by zero,** with `/` or `%`: compare with 0 first. It gives `nil`, or an empty text where a text shows it, and nothing tells you.
 
 ## Above the page
 

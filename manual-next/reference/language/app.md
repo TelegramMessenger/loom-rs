@@ -32,7 +32,7 @@ component PersonPage(id: int) {
 }
 ```
 
-**When the app's code for an `extern func` fails**, the app is told, and it decides whether the page goes on. If it does, the function gives the empty value of its type: `""`, 0, `false` or an empty list. That is a real value too, so `.opacity(level())` hides the view after a failure. Where that matters, let the function give a `T?`, and say with `??` what shows then:
+**When the app's code for an `extern func` fails**, the app is told, and it decides whether the page goes on. In a port it can also [stop what called](files.md#mistakes-while-a-page-runs). If the page goes on, the function gives the empty value of its type: `""`, 0, `false` or an empty list. That is a real value too, so `.opacity(level())` hides the view after a failure. Where that matters, let the function give a `T?`, and say with `??` what shows then:
 
 <!--
 shows Playing

@@ -843,3 +843,21 @@ fn a_function_is_worked_out_or_named_at_every_depth() {
         assert!(failed > 0, "{name}");
     }
 }
+
+#[test]
+fn a_let_that_is_read_twice_counts_where_it_stands() {
+    let shown = |lets: &str, row: &str| {
+        let (page, app) = opened(&format!(
+            "component Main {{ state rows = [\"a\"]
+            state n = 3
+            {lets}
+            VStack {{
+                Text(\"up\")
+                if n < rows.count() {{ Text({row}); Text({row}) }}
+            }} }}"
+        ));
+        (texts(&page), app.told().len())
+    };
+    assert_eq!(shown("", "rows[n]"), (vec!["up".into()], 0));
+    assert_eq!(shown("let row = rows[n]", "row"), (vec![], 1));
+}

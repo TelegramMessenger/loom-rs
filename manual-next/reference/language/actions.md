@@ -152,7 +152,7 @@ Text("\(minutes(2))")
 ```
 
 - A parameter says its type, and may have a default. A call gives it by place or by name.
-- It may call itself, up to 32 deep. Beyond that its value is missing, as a text that stays empty, and nothing tells you.
+- It may call itself, up to 32 deep. Beyond that it is a [mistake](files.md#mistakes-while-a-page-runs).
 - It may be for any type: `func firstOr<T>(items: [T], other: T) -> T = items.first() ?? other`.
 - It may take a function: `func pick(from: [int], where: (int) => bool) -> [int] = from.filter(n => where(n))`.
 

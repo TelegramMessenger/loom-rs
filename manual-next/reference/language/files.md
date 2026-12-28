@@ -182,8 +182,10 @@ Text("""C:\new""")
 | All values in one list, record or dictionary, with every field and item inside | 1,048,576 |
 | Timers of a page that run at once | 256 |
 | Steps of one action | 100,000 |
+| Steps of one value that a page works out | 4,000,000 |
+| A function that calls itself | 32 deep |
 
-**Nothing tells you when a page runs into one of the last four.** This is what happens:
+**A page can run into these while it runs.** The last two are [mistakes](#mistakes-while-a-page-runs). This is what happens with the others, and nothing tells you of it, but for the steps:
 
 - **A list or a text:** `range` stops at the limit, and `append` to a state adds nothing more. These give an empty list or text instead of one that is too long, and what was there before is lost: `+`, `insert`, `split`, `join`, `replace`, `upper`, `lower` and `\(…)`, and `append` to a list in a record or in another list, or to a `var`. `padStart` and `padEnd` stop at the limit if every letter takes one byte, as in English, and give an empty text if not.
 - **All values in one list, record or dictionary:** a record counts as one, and so does each of its fields. So a list of records with 12 fields is full at 80,659.
@@ -192,3 +194,28 @@ Text("""C:\new""")
   - `map` and `filter` still give a list that is over the limit.
 - **Timers:** one more doesn't start.
 - **Steps:** the action ends there. What it has changed stays, and the lines after that don't run. The app is told the file and the line of the loop, or of a loop inside it that was running. Each round of a loop takes several steps: a loop with only `count += 1` in it ends after 12,500 rounds. After an `await` they count anew. To work on a long list, use `map` or `filter`: they go through all 100,000 items.
+
+## Mistakes while a page runs
+
+Most mistakes stop the compiler. These show only while the page runs. What they do depends on how the app shows the page: in a view (`LoomView` in the C interface) or in a port (`LoomPort`). The view [`Port`](drawing.md#port) is something else.
+
+| Mistake | In a view | In a port |
+| --- | --- | --- |
+| An index outside its list | It gives `nil`, or an empty text where a text shows it. A write changes nothing, and an action goes on. The app is told. | It stops |
+| A loop that runs out of steps | The action ends there, and the app is told | The same |
+| A function that calls itself more than 32 deep | It gives `nil`, and nothing tells you | It stops |
+| A value that takes more than 4,000,000 steps | It is `nil`, and nothing tells you | It stops |
+| A size that isn't a number, as `sqrt(-1)` in `.frame`, `.padding` or `spacing:` | The view has no such size, and nothing tells you | It stops |
+| The app's own code, when the app says that it failed | The function gives an empty value | It stops |
+
+**What stops in a port** is the smallest part around the mistake:
+
+- **In an action:** the rest of it doesn't run. What it has changed stays, and so does what the page shows.
+- **In a row of a `for`, or in its key:** that row is left out, and the others stay.
+- **Anywhere else:** the page shows nothing. Its states stay.
+
+A row or a page comes back by itself when something that it reads changes. An action runs again the next time.
+
+**The app is told** the file and the line, once for each line in a view, and in a port once until the part works again. An action tells once for each line.
+
+`at()`, `first()`, `last()`, a key that a dictionary doesn't have and a division by zero give `nil` in both. That is no mistake and stops nothing, and nothing tells you.
