@@ -1,0 +1,7 @@
+page tests/benchmarks/one/page.loom
+size 700 900
+long messages 20
+runs 100
+measure
+give 3 {"liked": true}
+give 3 {"liked": false}

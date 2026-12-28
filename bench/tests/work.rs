@@ -6,10 +6,11 @@ use std::sync::Arc;
 use loom_bench::folder;
 use loom_bench::scenario::{Counts, Ways, libraries, script, time};
 use loom_compiler::libraries::Libraries;
-use loom_compiler::{Options, compile};
+use loom_compiler::{Options, compile, next};
 use loom_page::host::NoHost;
 use loom_page::look::Theme;
 use loom_page::view::{Logic, View};
+use loom_page::{Value, json};
 
 fn root() -> PathBuf {
     folder().join("../..")
@@ -27,7 +28,7 @@ fn scenarios(folder: &Path, prefix: &str) -> Vec<(String, PathBuf)> {
 }
 
 fn line(name: &str, work: Counts) -> String {
-    format!("{name} {} {} {} {}", work.described, work.measured, work.texts, work.rows)
+    format!("{name} {} {} {} {} {}", work.described, work.measured, work.texts, work.rows, work.read)
 }
 
 #[test]
@@ -40,6 +41,8 @@ fn every_benchmark_does_the_work_it_did() {
     all.extend(scenarios(&folder().join("chat"), "chat/"));
     all.extend(scenarios(&folder().join("drag"), "drag/"));
     all.extend(scenarios(&folder().join("settings"), "settings/"));
+    all.extend(scenarios(&folder().join("instances"), "instances/"));
+    all.extend(scenarios(&folder().join("one"), "one/"));
     let mut counted = BTreeMap::new();
     for (name, path) in all {
         let script = script(&path).unwrap();
@@ -61,8 +64,46 @@ fn every_benchmark_does_the_work_it_did() {
         .filter(|(e, w)| e != w)
         .map(|(e, w)| format!("{w}, and it was {e}"))
         .collect();
-    assert!(differing.is_empty(), "described, measured, texts and rows:\n{}", differing.join("\n"));
+    assert!(differing.is_empty(), "described, measured, texts, rows and read:\n{}", differing.join("\n"));
     assert_eq!(expected.lines().count(), written.lines().count(), "work.txt lists other benchmarks");
+}
+
+#[test]
+fn a_button_of_one_message_costs_the_same_in_every_chat() {
+    let root = root();
+    let libraries = libraries(&root).unwrap();
+    for way in ["own", "given"] {
+        let work = [20, 200, 2000].map(|rows| {
+            let script = script(&folder().join(format!("one/{way}-{rows}.scenario"))).unwrap();
+            time(&root, &libraries, &script, 0, Ways::default(), None).unwrap().work
+        });
+        assert!(work[0].described > 0, "{way}: nothing changed");
+        assert_eq!([work[0]; 3], work, "{way}");
+    }
+}
+
+fn chat_page(name: &str, rows: &[Value]) -> [u64; 6] {
+    let source = fs::read_to_string(folder().join(format!("instances/{name}.loom"))).unwrap();
+    let component = if name == "all" { "All" } else { "None" };
+    let options = next::Options { component: Some(component), ..next::Options::default() };
+    let document = next::compile(&source, &options).unwrap().document;
+    let mut view = View::drawn(Arc::new(Logic::prepare(&document)), document, Box::new(NoHost), Theme::default());
+    view.resize(700.0, 900.0, 1.0);
+    let messages = view.slot("messages").unwrap();
+    view.set(messages, Value::list(rows.to_vec()));
+    view.update(1.0);
+    let (work, items) = (view.work(), view.items());
+    [work.described, work.measured, work.texts, work.rows, items.prepared(), items.len() as u64]
+}
+
+#[test]
+fn a_page_of_instances_opens_with_the_work_of_the_page_without() {
+    let messages = fs::read(folder().join("chat/messages.json")).unwrap();
+    let messages = json::read(&messages, usize::MAX, 64, false).unwrap();
+    let messages = messages.as_list().unwrap();
+    for rows in [0..1, 0..5, 0..31, 269..300] {
+        assert_eq!(chat_page("all", &messages[rows.clone()]), chat_page("none", &messages[rows.clone()]), "{rows:?}");
+    }
 }
 
 fn page(rows: usize) -> String {

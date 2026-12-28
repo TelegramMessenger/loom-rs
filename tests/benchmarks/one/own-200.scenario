@@ -1,0 +1,7 @@
+page tests/benchmarks/one/page.loom
+size 700 900
+long messages 200
+runs 200
+measure
+down 24 72
+up 24 72

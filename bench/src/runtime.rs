@@ -175,7 +175,10 @@ fn main() -> ExitCode {
                     },
                     outcome.median
                 );
-                println!("{name}\twork\t{}\t{}\t{}\t{}", work.described, work.measured, work.texts, work.rows);
+                println!(
+                    "{name}\twork\t{}\t{}\t{}\t{}\t{}",
+                    work.described, work.measured, work.texts, work.rows, work.read
+                );
                 if ways.stepped {
                     let steps = outcome.steps;
                     println!("{name}\tsteps\t{}\t{}\t{}\t{}", steps.median, steps.most, steps.longest, steps.at);

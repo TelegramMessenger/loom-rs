@@ -1,4 +1,4 @@
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::fs;
 use std::mem;
@@ -105,6 +105,7 @@ struct App {
     sources: Rc<RefCell<Vec<(String, u64)>>>,
     rows: Rc<RefCell<Vec<i64>>>,
     given: Rc<RefCell<Rc<[Value]>>>,
+    read: Rc<Cell<u64>>,
     texts: Texts,
 }
 
@@ -148,6 +149,7 @@ impl Host for App {
     }
 
     fn call(&mut self, function: u32, _: &[Value]) -> Value {
+        self.read.set(self.read.get() + 1);
         self.returns.get(&self.names[function as usize]).cloned().unwrap_or_default()
     }
 
@@ -162,6 +164,7 @@ impl Host for App {
     fn locale(&mut self) {}
 
     fn read_rows(&mut self, _: u64, first: u64, count: u64) -> Vec<Value> {
+        self.read.set(self.read.get() + count);
         let rows = self.rows.borrow();
         let given = self.given.borrow();
         let numbers = (first..first + count).map(|i| rows.get(i as usize).copied().unwrap_or(-1));
@@ -212,6 +215,7 @@ struct Run {
     sources: Rc<RefCell<Vec<(String, u64)>>>,
     rows: Rc<RefCell<Vec<i64>>>,
     given: Rc<RefCell<Rc<[Value]>>>,
+    read: Rc<Cell<u64>>,
     folder: PathBuf,
     long: Option<usize>,
     scrolled: f64,
@@ -233,6 +237,7 @@ pub struct Counts {
     pub measured: u64,
     pub texts: u64,
     pub rows: u64,
+    pub read: u64,
 }
 
 impl Counts {
@@ -242,6 +247,7 @@ impl Counts {
             measured: self.measured + work.measured,
             texts: self.texts + work.texts,
             rows: self.rows + work.rows,
+            read: self.read,
         }
     }
 }
@@ -255,6 +261,7 @@ impl Sub for Counts {
             measured: self.measured - before.measured,
             texts: self.texts - before.texts,
             rows: self.rows - before.rows,
+            read: self.read - before.read,
         }
     }
 }
@@ -332,7 +339,7 @@ impl Run {
     }
 
     fn work(&self) -> Counts {
-        self.closed.with(self.view.work())
+        Counts { read: self.read.get(), ..self.closed.with(self.view.work()) }
     }
 
     fn open(&mut self) -> Result<(), String> {
@@ -344,6 +351,7 @@ impl Run {
             sources: self.sources.clone(),
             rows: self.rows.clone(),
             given: self.given.clone(),
+            read: self.read.clone(),
             texts: self.texts.clone(),
         };
         let mut view = View::drawn(self.logic.clone(), document, Box::new(app), self.theme.clone());
@@ -427,6 +435,19 @@ impl Run {
                     drop(rows);
                     self.view.rows_changed(1, &[(n as u64, 0, 1)])?;
                 }
+            }
+            "give" => {
+                let n: usize = step.name.parse().map_err(|_| format!("no index: {}", step.name))?;
+                let more = step.value.as_record().ok_or("no fields")?;
+                let mut given = self.given.borrow_mut();
+                if given.is_empty() {
+                    *given = self.rows.borrow().iter().map(|&n| row(n)).collect();
+                }
+                let given = Rc::get_mut(&mut given).ok_or("the rows are read")?;
+                let Some(Value::Record(old)) = given.get(n) else { return Err(format!("no row {n}")) };
+                let kept = old.iter().filter(|(name, _)| more.get(name).is_none()).chain(more.iter());
+                given[n] = Value::Record(Record::from_pairs(kept.map(|(name, value)| (name.clone(), value.clone()))));
+                self.view.rows_changed(1, &[(n as u64, 1, 1)])?;
             }
             "move" => {
                 let to = step.value.as_int().ok_or("no index")?;
@@ -536,7 +557,14 @@ pub fn time(
 ) -> Result<Outcome, String> {
     let Ways { still, reader, stepped, written, right_to_left } = ways;
     let source = fs::read_to_string(root.join(&script.page)).map_err(|e| format!("{}: {e}", script.page))?;
-    let options = Options { prelude: None, libraries, resolver: None, source_id: None, lints: false, pixels: false };
+    let options = Options {
+        prelude: None,
+        libraries,
+        resolver: None,
+        source_id: Some(&script.page),
+        lints: false,
+        pixels: false,
+    };
     let mut document = compile(&source, &options).map_err(|e| format!("{}: {e}", script.page))?.document;
     if still {
         let kept =
@@ -556,12 +584,14 @@ pub fn time(
         let sources = Rc::new(RefCell::new(Vec::new()));
         let rows = Rc::new(RefCell::new(Vec::new()));
         let given = Rc::new(RefCell::new(Rc::from([])));
+        let read = Rc::new(Cell::new(0));
         let app = App {
             names: names.clone(),
             returns: script.returns.clone(),
             sources: sources.clone(),
             rows: rows.clone(),
             given: given.clone(),
+            read: read.clone(),
             texts: texts.clone(),
         };
         let mut view = View::drawn(logic.clone(), document.clone(), Box::new(app), theme.clone());
@@ -574,6 +604,7 @@ pub fn time(
             sources,
             rows,
             given,
+            read,
             folder: root.to_path_buf(),
             long: None,
             scrolled: 0.0,

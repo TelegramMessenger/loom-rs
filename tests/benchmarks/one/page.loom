@@ -1,0 +1,38 @@
+// converted
+type Message { id: int, n: int, liked: bool? }
+
+component Like() {
+    state isOn = false
+
+    HStack(spacing: 6) {
+        Circle().frame(width: 12, height: 12).fill(isOn ? #e53935 : #b0b0b0)
+        Text(isOn ? "Liked" : "Like")
+    }
+    .padding(h: 8, v: 4)
+    .background(isOn ? #fde0e0 : #eeeeee)
+    .cornerRadius(8)
+    .onTap { isOn = !isOn }
+}
+
+component Bubble(m: Message) {
+    VStack(spacing: 4) {
+        Text("Ann").font(weight: .semibold).lineLimit(1)
+        Text("Message \(m.n), and enough words after it that they need a second line in a bubble of this width")
+        HStack(spacing: 8) {
+            Like()
+            Text(m.liked == true ? "Seen by Ben" : "Seen by nobody").font(size: 12)
+        }
+    }
+    .padding(h: 12, v: 8)
+    .frame(maxWidth: 430)
+    .background(#ffffff)
+    .cornerRadius(14)
+}
+
+component Page(messages: [Message] = []) {
+    ScrollView {
+        List(spacing: 4) {
+            for m in messages key m.id { Bubble(m) }
+        }
+    }.font(size: 14)
+}
