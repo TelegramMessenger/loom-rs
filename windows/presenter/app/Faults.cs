@@ -259,11 +259,12 @@ namespace Loom
             Right("a page shows its theme", Shows(0xffff0000), seen);
             Shot("theme");
 
-            foreach (var (what, mark, more) in new[] { ("longer", 0xff0000ffu, 500), ("shorter", 0xff00ff00u, 0), ("different", 0xffff00ffu, 0) })
+            foreach (var (what, mark, more) in new[] { ("longer", 0xff0000ffu, 500), ("shorter", 0xff00ff00u, 0), ("different", 0xffff00ffu, 0), ("restored", 0xffff00ffu, 0) })
             {
                 animated = !animated;
                 Animations(animated);
                 Ui(() => { _faults.Changing = () => Theme(mark, more); Theme(0xffffff00, 0); });
+                Thread.Sleep(300);
                 Right($"a {what} theme that the app gives while the page takes another stays", Shows(mark) && Ui(() => _faults.Changing == null), $"{seen}, {(Ui(() => _faults.Changing == null) ? "given" : "never given")}");
             }
 
