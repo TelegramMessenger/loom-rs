@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::mem;
 use std::ops::Range;
 use std::rc::Rc;
@@ -754,6 +754,7 @@ pub(crate) const SOURCES: u32 = 1 << 31;
 const ROW: u32 = u32::MAX;
 const REFUSED: u64 = u64::MAX;
 const REFUSALS: usize = COLLECTION_ITEMS;
+const TOLD_ROWS: usize = COLLECTION_ITEMS;
 const ALONE: u64 = 1 << 63;
 
 #[derive(Default)]
@@ -762,10 +763,13 @@ struct Stopped {
     shut: BTreeMap<u32, Shut>,
     refusals: BTreeMap<u64, Box<Mistake>>,
     refused: u64,
+    told_rows: Map<RowPath, Told>,
+    is_stale: bool,
 }
 
 impl Stopped {
     fn refuse(&mut self, kind: u64, mistake: Option<Box<Mistake>>) -> u64 {
+        self.is_stale = true;
         self.refused += 1;
         if self.refusals.len() == REFUSALS {
             self.refusals.pop_first();
@@ -788,9 +792,13 @@ impl Stopped {
     }
 }
 
+type Told = (u32, Box<Mistake>);
+type RowPath = Box<[(u32, ByNumber<Value>)]>;
+
 struct Shut {
     id: u64,
-    told: Option<(u32, Box<Mistake>)>,
+    told: Option<Told>,
+    path: Option<RowPath>,
 }
 
 struct Reason {
@@ -998,6 +1006,7 @@ pub struct Items {
     headings: Vec<Headings>,
     stopped: Option<Box<Stopped>>,
     is_failing: bool,
+    remembers_told: bool,
     instances: Instances,
 }
 
@@ -1106,6 +1115,7 @@ impl Items {
             headings: Vec::new(),
             stopped: None,
             is_failing: false,
+            remembers_told: false,
             instances: Instances::default(),
         }
     }
@@ -1140,9 +1150,10 @@ impl Items {
         let Some(stopped) = &mut self.stopped else { return };
         if let Some(mistake) = failed {
             self.is_failing = true;
+            stopped.is_stale = true;
             stopped.failing.insert((item, what), mistake);
         } else {
-            stopped.failing.remove(&(item, what));
+            stopped.is_stale |= stopped.failing.remove(&(item, what)).is_some();
         }
     }
 
@@ -1201,8 +1212,48 @@ impl Items {
         if let Some(stopped) = &mut self.stopped {
             while let Some((&what, _)) = stopped.failing.range((item, 0)..=(item, u32::MAX)).next() {
                 stopped.failing.remove(&what);
+                stopped.is_stale = true;
             }
-            stopped.shut.remove(&item);
+            if let Some(Shut { told: Some(told), path: Some(path), .. }) = stopped.shut.remove(&item)
+                && stopped.told_rows.len() < TOLD_ROWS
+            {
+                stopped.told_rows.insert(path, told);
+                self.remembers_told = true;
+            }
+        }
+    }
+
+    fn path_of_row(&self, row: u32) -> Option<RowPath> {
+        let is_known = self.items[row as usize].role == Role::Row && !self.items[row as usize].refused;
+        let around = std::iter::successors(Some(row), |&item| Some(self.parent(item)).filter(|&item| item != NO_ITEM));
+        is_known.then(|| around.filter_map(|item| self.place_in_path(item)).collect())
+    }
+
+    fn place_in_path(&self, at: u32) -> Option<(u32, ByNumber<Value>)> {
+        let item = &self.items[at as usize];
+        match item.role {
+            Role::Plain => None,
+            Role::Instance => Some((self.node_of_use(at)?, ByNumber(Value::Null))),
+            Role::Row if item.key.is_null() => Some((item.node, ByNumber(Value::Int(self.row_index(at) as i64)))),
+            Role::Row => Some((item.node, ByNumber(item.key.clone()))),
+        }
+    }
+
+    fn recall_told_rows(&mut self, stopped: &mut Stopped) {
+        let failing: BTreeSet<u32> = stopped.failing.keys().map(|&(item, _)| self.boundary_of(item)).collect();
+        for k in 0..self.changes.len() {
+            let row = self.changes[k];
+            if self.items[row as usize].flags & ADDED == 0 || stopped.shut.contains_key(&row) {
+                continue;
+            }
+            let Some(path) = self.path_of_row(row) else { continue };
+            if !failing.contains(&row) {
+                stopped.told_rows.remove(&path);
+            } else if let Some(told) = stopped.told_rows.get(&path).cloned() {
+                self.items[row as usize].shut = true;
+                self.flag(row, CHILDREN);
+                stopped.shut.insert(row, Shut { id: self.id(row), told: Some(told), path: Some(path) });
+            }
         }
     }
 
@@ -1231,6 +1282,13 @@ impl Items {
     #[inline(never)]
     fn settle_mistakes(&mut self, cx: &mut Cx) {
         let Some(mut stopped) = self.stopped.take() else { return };
+        if !stopped.is_stale && self.changes.is_empty() && self.removed.is_empty() {
+            self.stopped = Some(stopped);
+            return;
+        }
+        if !stopped.told_rows.is_empty() {
+            self.recall_told_rows(&mut stopped);
+        }
         let mut reasons: BTreeMap<u32, Reason> = BTreeMap::new();
         for (&(item, what), mistake) in &stopped.failing {
             let boundary = self.boundary_of(item);
@@ -1258,8 +1316,9 @@ impl Items {
                 self.items[item as usize].shut = true;
                 self.flag(item, CHILDREN);
             }
+            let (told, path) = was.map_or((None, None), |shut| (shut.told, shut.path));
             let told = if reason.is_told || self.is_left_out(item, &reasons) {
-                was.and_then(|shut| shut.told)
+                told
             } else {
                 let mistake = stopped.failing.get(&reason.from).cloned().flatten();
                 if let Some(mistake) = &mistake {
@@ -1267,16 +1326,22 @@ impl Items {
                 }
                 mistake.map(|mistake| (reason.from.1, mistake))
             };
-            stopped.shut.insert(item, Shut { id, told });
+            let path = path.or_else(|| told.as_ref().and_then(|_| self.path_of_row(item)));
+            stopped.shut.insert(item, Shut { id, told, path });
         }
         for (item, shut) in old {
+            if let Some(path) = &shut.path {
+                stopped.told_rows.remove(path);
+            }
             if self.id(item) == shut.id {
                 self.items[item as usize].shut = false;
                 self.flag(item, CHILDREN);
             }
         }
         stopped.refusals.clear();
+        stopped.is_stale = false;
         self.is_failing = !stopped.failing.is_empty();
+        self.remembers_told = !stopped.told_rows.is_empty();
         self.stopped = Some(stopped);
         self.settle_first_values();
     }
@@ -1646,7 +1711,7 @@ impl Items {
         }
         self.go_through(cx, changed);
         self.settle_instances(cx);
-        if self.is_failing {
+        if self.is_failing || self.remembers_told {
             self.settle_mistakes(cx);
         }
     }
@@ -3647,7 +3712,7 @@ impl Items {
         self.fill[start..].reverse();
         self.finish(cx);
         self.passing = false;
-        if self.is_failing {
+        if self.is_failing || self.remembers_told {
             self.settle_mistakes(cx);
         }
     }

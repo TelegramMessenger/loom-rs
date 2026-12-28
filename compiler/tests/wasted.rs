@@ -497,26 +497,65 @@ fn with_a_failed_row() -> Page {
 }
 
 #[test]
-#[should_panic(expected = "A11: 2 allocations with a failed row, 2 with a failed page")]
 fn an_update_with_nothing_to_do_allocates_nothing_after_a_failure() {
-    let row = with_a_failed_row().idle().allocations;
+    assert_eq!(with_a_failed_row().idle(), NOTHING);
     let mut page =
         Page::open(converted("component Main { state n = 0 state names = [\"a\"] VStack { Text(names[n]) } }"), &[]);
     page.set("n", Value::Int(3));
-    let whole = page.idle().allocations;
-    assert!(row == 0 && whole == 0, "A11: {row} allocations with a failed row, {whole} with a failed page");
+    assert_eq!((page.seen.told.get(), page.idle()), (1, NOTHING));
 }
 
 #[test]
-#[should_panic(expected = "A11: the app is told 4 times")]
 fn scrolling_past_a_failed_row_does_not_tell_the_app_again() {
     let mut page = with_a_failed_row();
     for _ in 0..3 {
         page.scroll(3000.0);
         page.scroll(0.0);
     }
-    let told = page.seen.told.get();
-    assert!(told == 1, "A11: the app is told {told} times");
+    assert_eq!(page.seen.told.get(), 1);
+}
+
+#[test]
+fn scrolling_past_failed_rows_in_rows_and_components_does_not_tell_the_app_again() {
+    for (component, body) in [
+        ("", "for k in [r.id, r.id + 1] key k { Text(names[r.at]) }"),
+        ("component Name(at: int) { state names = [\"a\"] Text(names[at]) }", "Name(at: r.at)"),
+        (
+            "component Names(at: int) { state names = [\"a\"] VStack { for k in [0, 1] { Text(names[at + k * 0]) } } }",
+            "VStack { Names(at: r.at) Names(at: r.at) }",
+        ),
+    ] {
+        let source = format!(
+            "{component}\ncomponent Main {{ state rows: [Row] = [] state names = [\"a\"]
+List {{ for r in rows key r.id {{ {body} }} }} }}"
+        );
+        let mut page = Page::with(converted(&source), &[], Some(5));
+        page.set("rows", long(ROWS));
+        let told = page.seen.told.get();
+        assert!(told > 0, "{body}");
+        for _ in 0..3 {
+            page.scroll(3000.0);
+            page.scroll(0.0);
+        }
+        assert_eq!(page.seen.told.get(), told, "{body}");
+    }
+}
+
+#[test]
+fn a_row_that_was_seen_healthy_since_is_told_of_again() {
+    let mut page = with_a_failed_row();
+    let names = |all: &[&str]| Value::list(all.iter().map(|name| Value::string(name)).collect());
+    page.scroll(3000.0);
+    page.set("names", names(&["a", "b"]));
+    page.scroll(0.0);
+    assert_eq!(page.seen.told.get(), 1);
+    page.scroll(3000.0);
+    page.set("names", names(&["a"]));
+    page.scroll(0.0);
+    assert_eq!(page.seen.told.get(), 2);
+    page.set("names", names(&["a", "b"]));
+    page.set("names", names(&["a"]));
+    assert_eq!(page.seen.told.get(), 3);
 }
 
 #[test]

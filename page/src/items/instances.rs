@@ -274,6 +274,11 @@ impl Items {
         self.instances.0.as_ref().is_some_and(|tables| tables.walked == Some(item))
     }
 
+    pub(super) fn node_of_use(&self, item: u32) -> Option<u32> {
+        let name = self.instance_around(item)?;
+        Some(self.instances.0.as_ref()?.pools[name.component as usize].instances[name.at as usize].node)
+    }
+
     pub fn instance(&self, item: u32) -> Option<&[Value]> {
         let one = &self.items[item as usize];
         let name = Name::of(&one.key).filter(|_| one.role == Role::Instance)?;

@@ -424,16 +424,15 @@ fn a_row_that_is_left_out_is_placed_as_one_that_shows_nothing() {
 fn many_rows_that_fail_take_no_longer_each() {
     let source = "component Main { state names = [1] state n = 0
         VStack { for r in range(n) { Text(\"\\(names[r + 1])\") } } }";
-    let (mut page, app) = opened(source);
-    let mut once = |rows: i64| {
-        page.set("n", Value::Int(0));
+    let once = |rows: i64| {
+        let (mut page, app) = opened(source);
         let start = std::time::Instant::now();
         page.set("n", Value::Int(rows));
         let took = start.elapsed();
         assert_eq!((texts(&page).len(), app.told().len()), (0, rows as usize));
         took
     };
-    let mut took = |rows: i64| (0..3).map(|_| once(rows)).min().unwrap();
+    let took = |rows: i64| (0..3).map(|_| once(rows)).min().unwrap();
     let (few, many) = (took(1_000), took(10_000));
     assert!(many < few * 60, "{few:?} {many:?}");
 }
