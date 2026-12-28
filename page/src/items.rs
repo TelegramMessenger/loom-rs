@@ -541,6 +541,8 @@ struct Plan {
     key_mask: u64,
     key_field: bool,
     key_can_fail: bool,
+    key_reads_outer: bool,
+    key_reads_index: bool,
     unnumbered: bool,
     sticky: bool,
     named: bool,
@@ -551,6 +553,23 @@ struct Plan {
     heads_with_outer: bool,
     numbers_headings: bool,
     lifted: bool,
+}
+
+const CLOSURES_IN_A_KEY: usize = 8;
+
+fn reads_local(exprs: &[Expr], x: i32, locals: Range<i32>, depth: usize) -> bool {
+    exprs[x as usize].code.iter().any(|instr| match instr {
+        Instr::Local(l) | Instr::LocalField(l, _) => locals.contains(l),
+        Instr::LocalIndex(a, b) => locals.contains(a) || locals.contains(b),
+        Instr::Lifted(..) => true,
+        Instr::Each(_, body, _) => {
+            depth == CLOSURES_IN_A_KEY
+                || *body < 0
+                || *body as usize >= exprs.len()
+                || reads_local(exprs, *body, locals.clone(), depth + 1)
+        }
+        _ => false,
+    })
 }
 
 fn can_fail(instr: &Instr) -> bool {
@@ -653,6 +672,8 @@ impl Plans {
                         }
                         plan.key_mask = mask(*x);
                         plan.inner_locals = exprs[*x as usize].uses_locals();
+                        plan.key_reads_outer = reads_local(exprs, *x, 0..item, 0);
+                        plan.key_reads_index = reads_local(exprs, *x, item + 1..item + 2, 0);
                     }
                     Some(PropValue::Constant(_)) => plan.key = KEY_FIXED,
                     _ => {}
@@ -1003,6 +1024,7 @@ pub struct Items {
     reordered: u32,
     ahead: Option<(u32, Vec<Value>)>,
     lifts: bool,
+    keeps_keys: bool,
     headings: Vec<Headings>,
     stopped: Option<Box<Stopped>>,
     is_failing: bool,
@@ -1112,6 +1134,7 @@ impl Items {
             reordered: NO_ITEM,
             ahead: None,
             lifts: false,
+            keeps_keys: false,
             headings: Vec::new(),
             stopped: None,
             is_failing: false,
@@ -1809,7 +1832,9 @@ impl Items {
                     }
                 }
                 NodeKind::ForEach if reshaped || outer || plan.key_mask & changed != 0 => {
+                    self.keeps_keys = plan.key_mask & changed == 0 && !(outer && plan.key_reads_outer);
                     self.reconcile(cx, at);
+                    self.keeps_keys = false;
                     if outer && plan.lifted {
                         self.walk.extend(self.items[i].children.iter().map(|&row| (row, true)));
                     }
@@ -2409,8 +2434,15 @@ impl Items {
 
     fn restate(&mut self, cx: &mut Cx, at: u32, rows: Rc<Vec<Value>>) {
         let (Some(o), Some(list)) = (self.owned.iter().position(|o| o.at == at), self.lazy(at)) else { return };
-        let keys = self.keys(cx, at, &rows);
-        let old = self.owned.swap_remove(o);
+        let mut old = self.owned.swap_remove(o);
+        let (front, back) = self.unchanged_ends(cx, at, &old.rows, &rows);
+        let between = self.keys_between(cx, at, &old, &rows, (front, back));
+        let mut keys = mem::take(&mut old.keys);
+        let is_ordered = self.applied(at).is_some();
+        let all_old = is_ordered.then(|| keys.clone());
+        let old_end = keys.len() - back;
+        let gone: Vec<Value> = keys.splice(front..old_end, between).collect();
+        let (old_keys, front, back) = all_old.map_or((gone, front, back), |all| (all, 0, 0));
         let was = self.applied(at);
         let now = match self.order.as_deref().filter(|o| o.lazy && o.shown && o.order.at == at) {
             None => None,
@@ -2421,7 +2453,7 @@ impl Items {
             Some(o) if same(&o.list, &Value::List(Rc::clone(&rows))) => Some(o.order),
             Some(_) => {
                 let shape = Value::List(Rc::clone(&rows));
-                match self.follow_keys(cx, at, &old.keys, &keys, &shape) {
+                match self.follow_keys(cx, at, &old_keys, &keys, &shape) {
                     Some(order) => {
                         if let Some(o) = self.order.as_deref_mut() {
                             o.order = order;
@@ -2439,17 +2471,19 @@ impl Items {
         };
         let old_at = |i: usize| was.map_or(i, |o| o.listed(i as u64) as usize);
         let new_at = |j: usize| now.map_or(j, |o| o.listed(j as u64) as usize);
-        let mut to = vec![NONE; old.keys.len()];
+        let (old_len, len) = (old.rows.len() as u64, rows.len() as u64);
+        let count = rows.len() - front - back;
+        let mut to = vec![NONE; old_keys.len()];
         {
-            let mut head: Map<ByNumber<&Value>, u32> = hash::map(keys.len());
-            let mut next = vec![NONE; keys.len()];
-            for j in (0..keys.len()).rev() {
-                if let Some(h) = head.insert(ByNumber(&keys[new_at(j)]), j as u32) {
+            let mut head: Map<ByNumber<&Value>, u32> = hash::map(count);
+            let mut next = vec![NONE; count];
+            for j in (0..count).rev() {
+                if let Some(h) = head.insert(ByNumber(&keys[new_at(front + j)]), j as u32) {
                     next[j] = h;
                 }
             }
             for (i, slot) in to.iter_mut().enumerate() {
-                let key = ByNumber(&old.keys[old_at(i)]);
+                let key = ByNumber(&old_keys[old_at(i)]);
                 if let Some(h) = head.get_mut(&key)
                     && *h != NONE
                 {
@@ -2459,8 +2493,20 @@ impl Items {
             }
         }
         let is_kept = |old: &Value, new: &Value| same(old, new) || equal_in_other_kinds(old, new);
-        let stays = |i: usize| to[i] != NONE && is_kept(&old.rows[old_at(i)], &rows[new_at(to[i] as usize)]);
-        let changes = splices(&kept(&to, stays), &to, old.keys.len() as u64, keys.len() as u64);
+        let stays =
+            |i: usize| to[i] != NONE && is_kept(&old.rows[old_at(front + i)], &rows[new_at(front + to[i] as usize)]);
+        let mut changes = splices(&kept(&to, stays), &to, to.len() as u64, count as u64);
+        for change in &mut changes {
+            change.0 += front as u64;
+        }
+        let place = |index: u64| match index {
+            _ if index < front as u64 => index as u32,
+            _ if index >= old_len - back as u64 => (index + len - old_len) as u32,
+            _ => match to[index as usize - front] {
+                NONE => NONE,
+                j => front as u32 + j,
+            },
+        };
         let header = if changes.is_empty() { None } else { self.header_row(at) };
         let built = mem::take(&mut self.items[at as usize].children);
         let numbered = !cx.plans.nodes[self.items[at as usize].node as usize].unnumbered;
@@ -2468,7 +2514,7 @@ impl Items {
         let n = self.buffer.len();
         let mut lost = Vec::new();
         for row in built {
-            let j = to.get(self.row_index(row) as usize).copied().unwrap_or(NONE);
+            let j = place(self.row_index(row));
             if j == NONE {
                 lost.push(self.row_index(row));
                 self.remove(row);
@@ -2514,7 +2560,6 @@ impl Items {
         self.replace_rows(at, &changes, &lost, placed.len());
         placed.sort_unstable_by_key(|p| p.0);
         self.items[at as usize].children = placed.into_iter().map(|p| p.1).collect();
-        let len = rows.len() as u64;
         self.owned.push(Owned { at, id: old.id, rows, keys });
         let edited = !changes.is_empty();
         if edited {
@@ -2524,6 +2569,48 @@ impl Items {
         if !lost.is_empty() || edited {
             self.flag(at, CHILDREN);
         }
+    }
+
+    fn unchanged_ends(&self, cx: &Cx, at: u32, old: &Rc<Vec<Value>>, rows: &Rc<Vec<Value>>) -> (usize, usize) {
+        if !self.keeps_keys {
+            return (0, 0);
+        }
+        if Rc::ptr_eq(old, rows) {
+            return (rows.len(), 0);
+        }
+        let front = old.iter().zip(rows.iter()).take_while(|(a, b)| same(a, b)).count();
+        let is_numbered = cx.plans.nodes[self.items[at as usize].node as usize].key_reads_index;
+        if is_numbered && old.len() != rows.len() {
+            return (front, 0);
+        }
+        let back = old[front..].iter().rev().zip(rows[front..].iter().rev()).take_while(|(a, b)| same(a, b)).count();
+        (front, back)
+    }
+
+    fn keys_between(
+        &mut self,
+        cx: &mut Cx,
+        at: u32,
+        old: &Owned,
+        rows: &[Value],
+        (front, back): (usize, usize),
+    ) -> Vec<Value> {
+        let is_numbered = cx.plans.nodes[self.items[at as usize].node as usize].key_reads_index;
+        let mut known: Map<usize, usize> = hash::map(0);
+        if self.keeps_keys {
+            let records = (front..old.rows.len() - back).filter_map(|i| Some((old.rows[i].as_record()?.address(), i)));
+            known.extend(records);
+        }
+        self.prefix(cx, at);
+        let mut keys = Vec::with_capacity(rows.len() - front - back);
+        for (j, row) in rows.iter().enumerate().take(rows.len() - back).skip(front) {
+            let was = row.as_record().and_then(|record| known.get(&record.address()));
+            keys.push(match was.filter(|&&i| i == j || !is_numbered) {
+                Some(&i) => old.keys[i].clone(),
+                None => self.guess_key(cx, at, row.clone(), j),
+            });
+        }
+        keys
     }
 
     pub fn rows_like(&mut self, cx: &mut Cx, kept: &Items) {

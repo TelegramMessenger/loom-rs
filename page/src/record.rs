@@ -141,6 +141,10 @@ impl Record {
         self.inner.values.len()
     }
 
+    pub(crate) fn address(&self) -> usize {
+        Rc::as_ptr(&self.inner).addr()
+    }
+
     pub fn same_keys(&self, other: &Record) -> bool {
         Shape::same(&self.inner.shape, &other.inner.shape)
     }

@@ -450,13 +450,11 @@ fn many_separate_edits_keep_the_heights_of_the_rows_between() {
 }
 
 #[test]
-#[should_panic(expected = "A8: 50000 keys worked out")]
 fn a_let_above_a_list_that_did_not_change_works_out_no_keys_of_rows_out_of_sight() {
     let tree = "let twice = n * 2 + n VStack { Text(\"\\(twice) \\(twice)\")
 List { for r in rows key asked(r.id) { Text(r.title) } }.grow() }.fillHeight()";
     let (mut page, _) = showing("state n = 1", tree, in_state(ROWS));
-    let Done { calls, .. } = page.set("n", Value::Int(2));
-    assert!(calls <= SHOWN, "A8: {calls} keys worked out");
+    assert_eq!(page.set("n", Value::Int(2)).calls, 0);
 }
 
 #[test]
@@ -559,12 +557,110 @@ fn a_row_that_was_seen_healthy_since_is_told_of_again() {
 }
 
 #[test]
-#[should_panic(expected = "N1: 50000 keys worked out")]
 fn one_changed_row_of_a_list_in_state_works_out_only_the_keys_near_it() {
     let rows = in_state(ROWS);
     let (mut page, _) = showing("", "List { for r in rows key asked(r.id) { Text(r.title) } }", rows.clone());
-    let Done { calls, .. } = page.set("rows", changed_at(&rows, |id| id == 5));
-    assert!(calls <= SHOWN, "N1: {calls} keys worked out");
+    assert_eq!(page.set("rows", changed_at(&rows, |id| id == 5)).calls, 1);
+    let mut moved = rows.as_list().unwrap().to_vec();
+    let last = moved.pop().unwrap();
+    moved.insert(3, last);
+    moved.remove(20);
+    moved.insert(30, row(ROWS, None));
+    let Done { calls, prepared, .. } = page.set("rows", Value::list(moved));
+    assert!(calls <= 2 + prepared && prepared <= 3, "{calls} keys worked out, {prepared} rows prepared");
+}
+
+fn shown_rows(page: &Page) -> Vec<(Value, u64, Vec<Value>)> {
+    let items = page.view.items();
+    let mut rows = Vec::new();
+    let mut stack = vec![items.root()];
+    while let Some(item) = stack.pop() {
+        if items.is_row(item) {
+            let inside = items.children(item).iter().flat_map(|&child| items.values(child).to_vec()).collect();
+            rows.push((items.key(item).clone(), items.id(item), inside));
+        }
+        stack.extend(items.children(item).iter().rev());
+    }
+    rows
+}
+
+#[test]
+fn a_list_in_state_that_changes_keeps_the_rows_whose_keys_stay_and_shows_what_a_new_page_shows() {
+    let mut random = Random(asked_for("LOOM_KEYED_SEED", 0x9e37_79b9_7f4a_7c15));
+    for round in 0..asked_for("LOOM_KEYED_ROUNDS", 60) {
+        let key = random.one_of(&[
+            "r.id",
+            "r.id + n",
+            "\"\\(at):\\(r.id)\"",
+            "r.id * 10 + m",
+            "r.title",
+            "keyed(r, n)",
+            "asked(r.id)",
+        ]);
+        let source = format!(
+            "func keyed(r: Row, n: int) -> int {{ return r.id - n }}
+component Main {{ state rows: [Row] = [] state n = 0 state other = 0 let m = n % 3 VStack {{ Text(\"\\(other)\")
+List {{ for r, at in rows key {key} {{ Text(\"\\(r.title) \\(at) \\(m) \\(other)\").frame(height: 20) }} }}.grow() }}.fillHeight() }}"
+        );
+        let document = converted(&source);
+        let mut next = 200;
+        let mut rows: Vec<Value> = (0..next).map(|id| row(id, None)).collect();
+        let mut page = Page::open(document, &[("rows", Value::list(rows.clone()))]);
+        for step in 0..10 {
+            let before = shown_rows(&page);
+            let is_scrolled = random.below(3) == 0;
+            let mut keeps_keys = true;
+            let len = rows.len() as u64;
+            match random.below(6) {
+                0 => {
+                    keeps_keys = false;
+                    page.set("n", Value::Int(random.below(4) as i64));
+                }
+                1 => drop(page.set("other", Value::Int(step))),
+                _ if is_scrolled => drop(page.scroll(random.below(20 * len) as f64)),
+                what => {
+                    for _ in 0..1 + random.below(3) {
+                        let at = random.below(rows.len() as u64) as usize;
+                        match (what, random.below(3)) {
+                            (2, _) => drop(rows.remove(at)),
+                            (3, _) => rows.insert(at, row(next, None)),
+                            (4, 0) => {
+                                rows[at] = rows[at]
+                                    .as_record()
+                                    .map(|r| row(r.get("id").unwrap().as_int().unwrap() as u64, None))
+                                    .unwrap()
+                            }
+                            (4, _) => rows[at] = row(next, None),
+                            _ => {
+                                let moved = rows.remove(at);
+                                rows.insert(random.below(rows.len() as u64 + 1) as usize, moved);
+                            }
+                        }
+                        next += 1;
+                    }
+                    page.set("rows", Value::list(rows.clone()));
+                }
+            }
+            let after = shown_rows(&page);
+            let told = format!("round {round}, step {step}\n{source}");
+            let is_inside = |rows: &[(Value, u64, Vec<Value>)], at: usize| (8..rows.len().max(8) - 8).contains(&at);
+            for (at, (key, id, _)) in after.iter().enumerate() {
+                let was = before.iter().position(|row| row.0 == *key).filter(|&was| is_inside(&before, was));
+                let is_same =
+                    was.filter(|_| keeps_keys && is_inside(&after, at)).is_none_or(|was| before[was].1 == *id);
+                assert!(is_same, "{key:?} is another row, {told}");
+                assert!(before.iter().all(|row| row.1 != *id || row.0 == *key), "{key:?} was another row, {told}");
+            }
+            let new = page.view.build_items();
+            let kept = page.view.items();
+            let mut stack = vec![(new.root(), kept.root())];
+            while let Some((a, b)) = stack.pop() {
+                assert_eq!((new.key(a), new.values(a)), (kept.key(b), kept.values(b)), "{told}");
+                assert_eq!(new.children(a).len(), kept.children(b).len(), "{told}");
+                stack.extend(new.children(a).iter().copied().zip(kept.children(b).iter().copied()));
+            }
+        }
+    }
 }
 
 #[test]
