@@ -52,6 +52,8 @@ namespace Loom.Views
 
         public Action Hitting { get; set; }
 
+        public Action Measuring { get; set; }
+
         public void Try(string what)
         {
             if (Faults.Contains(what))
@@ -110,6 +112,9 @@ namespace Loom.Views
         public bool Measure(LoomMeasure* what, out LoomPoint size)
         {
             size = new LoomPoint { X = 40, Y = 40 };
+            var measuring = model.Measuring;
+            model.Measuring = null;
+            measuring?.Invoke();
             model.Try("measure");
             return true;
         }

@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 using Loom.Views;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml.Automation.Peers;
+using Microsoft.UI.Xaml.Controls;
 
 namespace Loom
 {
@@ -159,6 +160,7 @@ namespace Loom
             Ui(() => _window.Presenter.Close());
             Right("a content that throws as its page closes", Ui(() => _caught.Count > 0 && _caught.All(x => x == "drop")), string.Join(", ", _caught));
 
+            Pushes();
             Mistakes();
 
             var isNative = !RuntimeFeature.IsDynamicCodeSupported;
@@ -167,6 +169,39 @@ namespace Loom
             Ends("broken", "the app's handler throws", "told now", !isNative);
             Ends("inside", "a row throws inside an event and the app doesn't handle it", "told row 10", !isNative);
             Ends("async", "an async event throws, which the app doesn't hear of");
+        }
+
+        private void Pushes()
+        {
+            LoomPresenter beside = null;
+            Ui(() =>
+            {
+                _caught.Clear();
+                OpenFaults();
+                beside = new LoomPresenter(_window.Presenter.Window);
+                beside.Element.Width = beside.Element.Height = 300;
+                beside.Theme(false, Look.Colors(false), Look.Fonts);
+                Grid.SetColumn(beside.Element, 2);
+                _window.Root.Children.Add(beside.Element);
+                beside.Open(new FaultsLoom(new FaultsViewModel()));
+            });
+            Thread.Sleep(300);
+            Ui(() => ((FaultsLoom)beside.View).Follow(2));
+            Thread.Sleep(300);
+
+            string Shows() => Ui(() =>
+            {
+                FrameworkElementAutomationPeer.CreatePeerForElement(beside.Element).GetChildren();
+                return string.Join(" | ", Says(beside.Handle));
+            });
+
+            Ui(() => { _faults.Measuring = () => _live(70); _faulty.Place("other"); });
+            Right("a source's value for another page arrives from inside a measure", Comes(() => Shows().Contains("live 70")) && Ui(() => _faults.Measuring == null), Shows());
+
+            Ui(() => { _also = () => { _live(71); _live(72); }; _faults.Faults.Add("value 9"); _faulty.Ask(9); });
+            Right("and two from inside a call arrive in order", Comes(() => Shows().Contains("live 72")) && Ui(() => _also == null), Shows());
+
+            Ui(() => { beside.Close(); _window.Root.Children.Remove(beside.Element); _window.Presenter.Close(); });
         }
 
         private void Mistakes()

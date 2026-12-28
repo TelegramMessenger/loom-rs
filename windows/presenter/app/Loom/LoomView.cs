@@ -797,38 +797,58 @@ namespace Loom
                 return;
             }
 
-            if (_subscribing != source && _view.IsOpen && !_context.IsReady(_view.Port))
+            if (_subscribing == source)
+            {
+                var mark = _arena.Mark();
+                var written = value.Write(_arena);
+                LoomNative.loom_answer(_first, &written);
+                _arena.Rewind(mark);
+            }
+            else if (_view.IsOpen && _context.IsReady(0))
+            {
+                Deliver(source, value);
+            }
+            else if (_view.IsOpen)
             {
                 var kept = value.Kept();
-                Keep(() => Deliver(source, opened, kept));
+                Keep(() => Deliver(source, kept));
+            }
+        }
+
+        private void Deliver(LoomSubscription source, LoomArgument value)
+        {
+            if (!source.IsLive)
+            {
                 return;
             }
 
             var mark = _arena.Mark();
-            var written = value.Write(_arena);
-            if (_subscribing == source)
-            {
-                LoomNative.loom_answer(_first, &written);
-            }
-            else if (_view.IsOpen)
-            {
-                _view.Deliver(source.Id, written);
-                Refresh();
-            }
-
+            _view.Deliver(source.Id, value.Write(_arena));
+            Refresh();
             _arena.Rewind(mark);
         }
 
         private void Answer(LoomCall call, int opened, LoomArgument value, bool failed, LoomFailure? failure)
         {
-            if (!_view.IsOpen || opened != _opened || !_calls.TryGetValue(call.Id, out var pending) || pending != call)
+            if (!_view.IsOpen || opened != _opened)
             {
                 return;
             }
 
-            if (!_context.IsReady(_view.Port))
+            if (_context.IsReady(0))
             {
-                Keep(() => Answer(call, opened, value, failed, failure));
+                Answer(call, value, failed, failure);
+            }
+            else
+            {
+                Keep(() => Answer(call, value, failed, failure));
+            }
+        }
+
+        private void Answer(LoomCall call, LoomArgument value, bool failed, LoomFailure? failure)
+        {
+            if (!_calls.TryGetValue(call.Id, out var pending) || pending != call)
+            {
                 return;
             }
 
@@ -848,18 +868,28 @@ namespace Loom
 
         private void Send(LoomCall call, int opened, string name, LoomArgument[]? values)
         {
-            if (!_view.IsOpen || opened != _opened || call.IsCancelled)
+            if (!_view.IsOpen || opened != _opened)
             {
                 return;
             }
 
-            if (!_context.IsReady(_view.Port))
+            if (_context.IsReady(_view.Port))
             {
-                Keep(() => Send(call, opened, name, values));
+                Send(call, name, values ?? []);
+            }
+            else
+            {
+                Keep(() => Send(call, name, values ?? []));
+            }
+        }
+
+        private void Send(LoomCall call, string name, LoomArgument[] values)
+        {
+            if (call.IsCancelled)
+            {
                 return;
             }
 
-            values ??= [];
             var mark = _arena.Mark();
             var written = _arena.Values(values.Length);
             for (int i = 0; i < values.Length; i++)
