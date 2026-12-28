@@ -1,36 +1,21 @@
 use std::sync::Arc;
 
-use loom_compiler::libraries::Libraries;
-use loom_compiler::{Options, compile};
+use loom_compiler::next;
 use loom_page::curve::{Curve, DEFAULT, EASE_OUT, Shape};
 use loom_page::host::NoHost;
 use loom_page::look::Theme;
 use loom_page::motion::{FRAME, OPACITY, Running};
 use loom_page::transition::{FADE, GROW};
 use loom_page::view::{Logic, View};
-use loom_page::{ActionOp, Document, PropKey, Value, file};
+use loom_page::{PropKey, Record, Value, file};
 
 const START: f64 = 1_750_000_000.0;
 
-fn curved(body: &str) -> Document {
-    let source = format!("title \"Curve\"\nstate curve = nil\nstate on = false\nstate kind = \"\"\n{body}\n");
-    let libraries = Libraries::standard();
-    let options =
-        Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false, pixels: false };
-    let mut document = compile(&source, &options).unwrap_or_else(|e| panic!("{e}\n{source}")).document;
-    for op in document.actions.iter_mut().flat_map(|a| &mut a.ops) {
-        if let ActionOp::Animate { curve, ops, .. } = op
-            && let [ActionOp::Set { slot: 0, expr }, ..] = ops[..]
-        {
-            *curve = Some(expr);
-            ops.remove(0);
-        }
-    }
-    document
-}
-
 fn open(body: &str) -> View {
-    let document = file::read(&file::write(&curved(body))).unwrap();
+    let source = format!("component Page {{\n    state on = false\n{body}\n}}\n");
+    let options = next::Options { component: Some("Page"), ..next::Options::default() };
+    let compiled = next::compile(&source, &options).unwrap_or_else(|e| panic!("{e}\n{source}"));
+    let document = file::read(&file::write(&compiled.document)).unwrap();
     let mut view = View::drawn(Arc::new(Logic::prepare(&document)), document, Box::new(NoHost), Theme::default());
     view.resize(400.0, 400.0, 1.0);
     view.update(START);
@@ -64,83 +49,102 @@ fn delayed(curve: Curve, delay: f64) -> Curve {
     Curve { delay, ..curve }
 }
 
-const BOX: &str = "VStack { Rect().frame(width: on ? 200 : 100, height: 40).opacity(on ? 1 : 0.5).id(\"box\") }";
+const BOX: &str =
+    "    VStack { Rectangle().frame(width: on ? 200 : 100, height: 40).opacity(on ? 1 : 0.5).id(\"box\") }";
 
-fn turning(curves: &[&str]) -> String {
-    let handlers = curves.iter().enumerate().map(|(i, c)| {
-        let set = if c.starts_with(|c: char| c.is_ascii_digit()) {
-            format!("withAnimation({c}) {{ on = true }}")
-        } else {
-            format!("withAnimation {{ curve = {}; on = true }}", c.trim_start_matches('='))
-        };
-        format!("on go{i}(name) {{ {set} }}\n")
+enum Along<'a> {
+    Written(&'a str),
+    Given(Value),
+}
+use Along::{Given, Written};
+
+fn turning(curves: &[Along]) -> String {
+    let handlers = curves.iter().enumerate().map(|(i, along)| {
+        let curve = if let Written(curve) = along { curve } else { "name" };
+        format!("    public func go{i}(name: curve) {{ withAnimation({curve}) {{ on = true }} }}\n")
     });
     handlers.collect::<String>() + BOX
 }
 
-fn turned(curves: &[&str]) -> Vec<(u32, Curve)> {
+fn turned(curves: &[Along]) -> Vec<(u32, Curve)> {
     let mut view = open(&turning(curves));
-    let names: Vec<String> = (0..curves.len()).map(|i| format!("go{i}")).collect();
-    send(&mut view, &names.iter().map(String::as_str).collect::<Vec<_>>());
+    for (i, along) in curves.iter().enumerate() {
+        let given = if let Given(value) = along { value.clone() } else { Value::string("snappy") };
+        assert!(view.send(&format!("go{i}"), &[given]));
+    }
+    view.update(START + 1.0);
     self::curves(&view, "box")
 }
 
 #[test]
 fn changes_move_along_the_curve_they_are_given() {
     let bouncy = Curve::response(0.5, 0.3);
-    for (written, curve) in [
-        ("\"bouncy\"", bouncy),
-        ("name", Curve::response(0.3, 0.15)),
-        ("[spring: 0.5, bounce: 0.3]", bouncy),
-        ("[spring: 0.5, bounce: 0.3, delay: 0.2]", delayed(bouncy, 0.2)),
-        ("[curve: \"linear\", duration: 0.4]", Curve::timed(Shape::Linear, 0.4)),
-        ("[0.2, 0, 0, 1]", Curve::timed(Shape::Bezier(0.2, 0.0, 0.0, 1.0), 0.25)),
-        ("true", Curve::timed(DEFAULT, 0.25)),
+    for (along, curve) in [
+        (Given(Value::string("bouncy")), bouncy),
+        (Written("name"), Curve::response(0.3, 0.15)),
+        (Written(".spring(duration: 0.5, bounce: 0.3)"), bouncy),
+        (Written(".spring(duration: 0.5, bounce: 0.3).delay(0.2)"), delayed(bouncy, 0.2)),
+        (Written(".linear(0.4)"), Curve::timed(Shape::Linear, 0.4)),
+        (Written(".bezier(0.2, 0, 0, 1)"), Curve::timed(Shape::Bezier(0.2, 0.0, 0.0, 1.0), 0.25)),
+        (Given(true.into()), Curve::timed(DEFAULT, 0.25)),
     ] {
-        assert_eq!(turned(&[written]), [(FRAME, curve), (OPACITY, curve)], "{written}");
+        let written = turning(std::slice::from_ref(&along));
+        assert_eq!(turned(&[along]), [(FRAME, curve), (OPACITY, curve)], "{written}");
     }
 }
 
 #[test]
 fn a_time_moves_as_it_does_without_a_curve() {
     let eased = Curve::timed(EASE_OUT, 0.4);
-    assert_eq!(turned(&["0.4"]), [(FRAME, eased), (OPACITY, eased)]);
-    assert_eq!(turned(&["= 0.4"]), turned(&["0.4"]));
-    assert_eq!(turned(&["= 1"]), turned(&["1"]));
-    assert_eq!(turned(&["[curve: \"easeOut\", duration: 0.4]"]), turned(&["0.4"]));
-    assert_eq!(turned(&["[curve: \"easeOut\", duration: 0.3]"]), turned(&["= 0.3"]));
+    assert_eq!(turned(&[Written(".easeOut(0.4)")]), [(FRAME, eased), (OPACITY, eased)]);
+    assert_eq!(turned(&[Given(0.4.into())]), turned(&[Written(".easeOut(0.4)")]));
+    assert_eq!(turned(&[Given(Value::Int(1))]), turned(&[Written(".easeOut(1)")]));
+    assert_eq!(turned(&[Given(0.3.into())]), turned(&[Written(".easeOut(0.3)")]));
 }
 
 #[test]
 fn no_curve_moves_nothing() {
-    for none in ["nil", "false", "0", "\"\"", "[duration: 0]"] {
-        assert_eq!(turned(&[&format!("= {none}")]), [], "{none}");
+    let no_time = Value::Record(Record::from_pairs([("duration".into(), Value::Int(0))]));
+    for none in [Value::Null, false.into(), Value::Int(0), Value::string(""), no_time] {
+        assert_eq!(turned(&[Given(none.clone())]), [], "{none:?}");
     }
-    assert_eq!(turned(&["0.4", "nil"]), turned(&["0.4"]), "and leaves another's animation alone");
+    for none in [".linear(0)", ".easeOut(0)"] {
+        assert_eq!(turned(&[Written(none)]), [], "{none}");
+    }
+    let eased = || Written(".easeOut(0.4)");
+    assert_eq!(turned(&[eased(), Given(Value::Null)]), turned(&[eased()]), "and leaves another's animation alone");
 }
 
 #[test]
 fn the_longest_wins_and_of_two_as_long_the_later() {
     let linear = |duration| Curve::timed(Shape::Linear, duration);
     let of = |curve| [(FRAME, curve), (OPACITY, curve)];
-    let written = |d: f64| format!("[curve: \"linear\", duration: {d}]");
-    let (short, long) = (written(0.3), written(0.6));
-    assert_eq!(turned(&[&short, &long]), of(linear(0.6)));
-    assert_eq!(turned(&[&long, &short]), of(linear(0.6)));
-    assert_eq!(turned(&[&long, "0.3"]), of(linear(0.6)));
-    assert_eq!(turned(&["0.3", &long]), of(linear(0.6)));
-    assert_eq!(turned(&["0.6", &short]), of(Curve::timed(EASE_OUT, 0.6)));
-    assert_eq!(turned(&[&long, "0.6"]), of(Curve::timed(EASE_OUT, 0.6)));
-    assert_eq!(turned(&["0.6", &long]), of(linear(0.6)));
-    let late = "[curve: \"linear\", duration: 0.3, delay: 0.5]";
-    for both in [[late, &long], [&long, late]] {
-        assert_eq!(turned(&both), of(delayed(linear(0.3), 0.5)), "a delay counts");
+    let both = |first, second| turned(&[Written(first), Written(second)]);
+    let (short, long) = (".linear(0.3)", ".linear(0.6)");
+    assert_eq!(both(short, long), of(linear(0.6)));
+    assert_eq!(both(long, short), of(linear(0.6)));
+    assert_eq!(both(long, ".easeOut(0.3)"), of(linear(0.6)));
+    assert_eq!(both(".easeOut(0.3)", long), of(linear(0.6)));
+    assert_eq!(both(".easeOut(0.6)", short), of(Curve::timed(EASE_OUT, 0.6)));
+    assert_eq!(both(long, ".easeOut(0.6)"), of(Curve::timed(EASE_OUT, 0.6)));
+    assert_eq!(both(".easeOut(0.6)", long), of(linear(0.6)));
+    let late = ".linear(0.3).delay(0.5)";
+    for (first, second) in [(late, long), (long, late)] {
+        assert_eq!(both(first, second), of(delayed(linear(0.3), 0.5)), "a delay counts");
     }
 }
 
 #[test]
+#[should_panic(expected = "an ease with a delay keeps its time")]
+fn an_ease_with_a_delay_keeps_its_time() {
+    let (_, curve) = turned(&[Written(".ease(1).delay(0.2)")])[0];
+    assert_eq!(curve.delay, 0.2);
+    assert!(curve.duration == 1.0, "an ease with a delay keeps its time");
+}
+
+#[test]
 fn nothing_moves_before_the_delay_is_over() {
-    let mut view = open(&turning(&["[curve: \"linear\", duration: 0.4, delay: 0.5]"]));
+    let mut view = open(&turning(&[Written(".linear(0.4).delay(0.5)")]));
     send(&mut view, &["go0"]);
     let run = runs(&view, "box")[0];
     let width = |after: f64| (run.value(START + 1.0 + after)[2] * 1000.0).round() / 1000.0;
@@ -157,8 +161,9 @@ fn nothing_moves_before_the_delay_is_over() {
 #[test]
 fn a_view_keeps_its_own_animation() {
     let mut view = open(
-        "on go(name) { withAnimation { curve = \"bouncy\"; on = true } }\n\
-         VStack { Rect().frame(width: on ? 200 : 100, height: 40).animation(0.7).id(\"box\") }",
+        r#"    public func go(name: curve) { withAnimation(.spring(duration: 0.5, bounce: 0.3)) { on = true } }
+
+    VStack { Rectangle().frame(width: on ? 200 : 100, height: 40).animation(.ease(0.7), for: .all).id("box") }"#,
     );
     send(&mut view, &["go"]);
     assert_eq!(curves(&view, "box"), [(FRAME, Curve::timed(DEFAULT, 0.7))]);
@@ -168,37 +173,39 @@ fn a_view_keeps_its_own_animation() {
 fn views_that_come_and_go_take_the_curve() {
     let bouncy = Curve::response(0.5, 0.3);
     let timed = |shape, duration| Curve::timed(shape, duration);
+    let written = ".spring(duration: 0.5, bounce: 0.3)";
     for (transition, curve, came, went) in [
-        ("", "\"bouncy\"", vec![(FADE, bouncy)], vec![(FADE, bouncy)]),
-        (".transition(\"opacity\")", "\"bouncy\"", vec![(FADE, bouncy)], vec![(FADE, bouncy)]),
-        (".transition(\"grow\")", "\"bouncy\"", vec![(FADE, bouncy), (GROW, bouncy)], vec![(FADE, bouncy)]),
+        ("", written, vec![(FADE, bouncy)], vec![(FADE, bouncy)]),
+        (".transition(.fade)", written, vec![(FADE, bouncy)], vec![(FADE, bouncy)]),
+        (".transition(.scale, out: .fade)", written, vec![(FADE, bouncy), (GROW, bouncy)], vec![(FADE, bouncy)]),
+        (".transition(.fade, .linear(0.6))", written, vec![(FADE, timed(Shape::Linear, 0.6))], vec![(FADE, bouncy)]),
         (
-            ".transition(\"opacity/0.6/linear\")",
-            "\"bouncy\"",
-            vec![(FADE, timed(Shape::Linear, 0.6))],
-            vec![(FADE, bouncy)],
-        ),
-        (
-            ".transition(\"opacity\").animation(0.7)",
-            "\"bouncy\"",
+            ".transition(.fade).animation(.ease(0.7), for: .all)",
+            written,
             vec![(FADE, timed(DEFAULT, 0.7))],
             vec![(FADE, timed(DEFAULT, 0.7))],
         ),
         (
-            ".transition(\"opacity\")",
-            "0.4",
+            ".transition(.fade)",
+            "name",
             vec![(FADE, timed(Shape::Linear, 0.4))],
             vec![(FADE, timed(Shape::Linear, 0.4))],
         ),
+        (".transition(.fade)", ".easeOut(0.4)", vec![(FADE, timed(EASE_OUT, 0.4))], vec![(FADE, timed(EASE_OUT, 0.4))]),
     ] {
         let mut view = open(&format!(
-            "on turn(name) {{ withAnimation {{ curve = {curve}; on = !on }} }}\n\
-             VStack {{ if on {{ Rect().frame(width: 40, height: 40).id(\"it\"){transition} }}; Text(\"a\") }}"
+            r#"    public func turn(name: curve) {{ withAnimation({curve}) {{ on = !on }} }}
+
+    VStack {{
+        if on {{ Rectangle().frame(width: 40, height: 40).id("it"){transition} }}
+        Text("a")
+    }}"#
         ));
-        send(&mut view, &["turn"]);
+        assert!(view.send("turn", &[0.4.into()]));
+        view.update(START + 1.0);
         assert_eq!(curves(&view, "it"), came, "{transition} {curve}");
         view.update(START + 20.0);
-        view.send("turn", &[]);
+        view.send("turn", &[0.4.into()]);
         view.update(START + 21.0);
         let gone: Vec<_> = view
             .drawing()
@@ -216,9 +223,12 @@ fn views_that_come_and_go_take_the_curve() {
 #[test]
 fn a_matched_view_takes_the_curve() {
     let mut view = open(
-        "on go(name) { withAnimation { curve = \"bouncy\"; on = true } }\n\
-         VStack { if on { Rect().frame(width: 200, height: 200).matchedGeometry(\"m\").id(\"big\") }\n\
-         if !on { Rect().frame(width: 40, height: 40).matchedGeometry(\"m\").id(\"small\") } }",
+        r#"    public func go(name: curve) { withAnimation(.spring(duration: 0.5, bounce: 0.3)) { on = true } }
+
+    VStack {
+        if on { Rectangle().frame(width: 200, height: 200).matchedGeometry("m").id("big") }
+        if !on { Rectangle().frame(width: 40, height: 40).matchedGeometry("m").id("small") }
+    }"#,
     );
     send(&mut view, &["go"]);
     assert_eq!(curves(&view, "big"), [(FRAME, Curve::response(0.5, 0.3))]);
@@ -226,10 +236,14 @@ fn a_matched_view_takes_the_curve() {
 
 #[test]
 fn a_change_measured_before_an_animated_one_does_not_join_its_animation() {
-    let page = "on plain() { kind = \"wide\" }\non glide() { withAnimation(1) { on = true } }\n\
-                VStack(alignment: .leading) {\n\
-                Rect().frame(width: kind == \"wide\" ? 200 : 100, height: 40).id(\"plain\")\n\
-                Rect().frame(width: on ? 200 : 100, height: 40).id(\"glides\")\n}";
+    let page = r#"    state isWide = false
+    public func plain() { isWide = true }
+    public func glide() { withAnimation(.easeOut(1)) { on = true } }
+
+    VStack {
+        Rectangle().frame(width: isWide ? 200 : 100, height: 40).id("plain")
+        Rectangle().frame(width: on ? 200 : 100, height: 40).id("glides")
+    }"#;
     let moved = |names: [&str; 2], measures: bool| {
         let mut view = open(page);
         for name in names {
@@ -252,13 +266,22 @@ fn a_change_measured_before_an_animated_one_does_not_join_its_animation() {
 #[test]
 fn a_matched_view_that_comes_in_a_scrolled_list_starts_where_the_old_one_was() {
     let mut view = open(
-        "on go() { withAnimation(1) { on = true } }\n\
-         VStack(alignment: .leading, spacing: 0) {\n\
-         if !on { Rect().frame(width: 40, height: 40).matchedGeometry(\"m\").id(\"small\") } else { Rect().frame(width: 40, height: 40) }\n\
-         ScrollView { VStack(alignment: .leading, spacing: 0) {\n\
-         Rect().frame(width: 10, height: 150)\n\
-         if on { Rect().frame(width: 80, height: 80).matchedGeometry(\"m\").id(\"big\") }\n\
-         Rect().frame(width: 10, height: 900) } }.frame(width: 300, height: 200).id(\"list\") }",
+        r#"    public func go() { withAnimation(.easeOut(1)) { on = true } }
+
+    VStack {
+        if !on {
+            Rectangle().frame(width: 40, height: 40).matchedGeometry("m").id("small")
+        } else {
+            Rectangle().frame(width: 40, height: 40)
+        }
+        ScrollView {
+            VStack {
+                Rectangle().frame(width: 10, height: 150)
+                if on { Rectangle().frame(width: 80, height: 80).matchedGeometry("m").id("big") }
+                Rectangle().frame(width: 10, height: 900)
+            }
+        }.frame(width: 300, height: 200).id("list")
+    }"#,
     );
     let list =
         view.drawing().unwrap().entries().iter().find(|e| &*view.drawing().unwrap().look(e).name == "list").unwrap().id;
@@ -270,15 +293,16 @@ fn a_matched_view_that_comes_in_a_scrolled_list_starts_where_the_old_one_was() {
 }
 
 fn starts_where_it_was_drawn(axis: &str, stack: &str, spacer: &str, list_leaves: bool, is_measured: bool) {
-    let photo = "Rect().frame(width: 40, height: 40).matchedGeometry(\"m\").id(\"small\")";
-    let (around, inside) =
-        if list_leaves { ("if !on", photo.into()) } else { ("if true", format!("if !on {{ {photo} }}")) };
+    let photo = "Rectangle().frame(width: 40, height: 40).matchedGeometry(\"m\").id(\"small\")";
+    let inside = if list_leaves { photo.into() } else { format!("if !on {{ {photo} }}") };
+    let list = format!(
+        "ScrollView({axis}) {{ {stack} {{\n{spacer}\n{inside}\n{spacer}\n}} }}\
+         .frame(width: 300, height: 200).id(\"list\")"
+    );
+    let around = if list_leaves { format!("if !on {{ {list} }}") } else { list };
     let mut view = open(&format!(
-        "on go() {{ withAnimation(1) {{ on = true }} }}\n\
-         VStack(alignment: .leading, spacing: 0) {{\n\
-         {around} {{ ScrollView{axis} {{ {stack} {{\n\
-         {spacer}\n{inside}\n{spacer} }} }}.frame(width: 300, height: 200).id(\"list\") }}\n\
-         if on {{ Rect().frame(width: 80, height: 80).matchedGeometry(\"m\").id(\"big\") }} }}"
+        "    public func go() {{ withAnimation(.easeOut(1)) {{ on = true }} }}\n\n    VStack {{\n{around}\n\
+         if on {{ Rectangle().frame(width: 80, height: 80).matchedGeometry(\"m\").id(\"big\") }}\n    }}.justify(.center)"
     ));
     let drawing = view.drawing().unwrap();
     let list = drawing.entries().iter().find(|e| &*drawing.look(e).name == "list").unwrap().id;
@@ -296,8 +320,8 @@ fn starts_where_it_was_drawn(axis: &str, stack: &str, spacer: &str, list_leaves:
 
 #[test]
 fn a_matched_view_that_leaves_a_scrolled_list_starts_where_it_was_drawn() {
-    let down = ("", "VStack(alignment: .leading, spacing: 0)", "Rect().frame(width: 10, height: 400)");
-    let across = ("(.horizontal)", "HStack(alignment: .top, spacing: 0)", "Rect().frame(width: 400, height: 10)");
+    let down = ("", "VStack", "Rectangle().frame(width: 10, height: 400)");
+    let across = (".horizontal", "HStack(alignment: .top)", "Rectangle().frame(width: 400, height: 10)");
     for (axis, stack, spacer) in [down, across] {
         for list_leaves in [true, false] {
             for is_measured in [false, true] {

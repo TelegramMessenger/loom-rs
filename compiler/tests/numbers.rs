@@ -1,11 +1,8 @@
 use std::cell::RefCell;
-use std::fs;
-use std::path::Path;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use loom_compiler::libraries::{Libraries, Library};
-use loom_compiler::{Options, compile};
+use loom_compiler::next;
 use loom_page::drawing::{Look, Text};
 use loom_page::host::{Format, Host};
 use loom_page::layout::TextSize;
@@ -51,25 +48,25 @@ impl Host for App {
     }
 }
 
-const PAGE: &str = r#"title "Numbers"
-import api
-state rows = 2
-state got = 0
-state feed = 0 from api.feed("news")
-on ask() { let v = await api.fetch(1); got = v }
-on grow() { rows += 1 }
-VStack {
-    for i in rows { Text("\(i) \(feed)") }
-}
-"#;
+const PAGE: &str = r#"extern source follow(topic: string) -> int
+extern async func fetch(n: int) -> int
+
+component Page {
+    state rows = 2
+    state got = 0
+    state feed = 0 from follow("news")
+
+    public func ask() { let v = await fetch(1); got = v }
+    public func grow() { rows += 1 }
+
+    VStack {
+        for i in range(rows) { Text("\(i) \(feed)") }
+    }
+}"#;
 
 fn document() -> Document {
-    let mut libraries = Libraries::standard();
-    let manifest = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/runtime/libraries/api.json");
-    libraries.declare(Library::from_json(&fs::read_to_string(manifest).unwrap()).unwrap());
-    let options =
-        Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false, pixels: false };
-    compile(PAGE, &options).unwrap_or_else(|e| panic!("{e}")).document
+    let options = next::Options { component: Some("Page"), ..next::Options::default() };
+    next::compile(PAGE, &options).unwrap_or_else(|e| panic!("{e}")).document
 }
 
 struct Page {

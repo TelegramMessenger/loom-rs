@@ -5,7 +5,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use loom_compiler::libraries::{Libraries, Library};
-use loom_compiler::{Options, compile};
+use loom_compiler::{Options, compile, next};
 use loom_page::drawing::{Content, Look, Text};
 use loom_page::host::{Format, Host};
 use loom_page::layout::{Rect, TextSize};
@@ -65,7 +65,12 @@ fn libraries() -> Libraries {
     libraries
 }
 
-fn compiled(source: &str, pixels: bool) -> Result<Document, String> {
+fn compiled(source: &str) -> Result<Document, String> {
+    let options = next::Options { component: Some("Page"), ..next::Options::default() };
+    next::compile(source, &options).map(|c| c.document).map_err(|e| e.message)
+}
+
+fn old_compiled(source: &str, pixels: bool) -> Result<Document, String> {
     let libraries = libraries();
     let options =
         Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false, pixels };
@@ -80,7 +85,7 @@ struct Page {
 
 impl Page {
     fn new(source: &str) -> Page {
-        let document = compiled(source, true).unwrap_or_else(|e| panic!("{e}\n{source}"));
+        let document = compiled(source).unwrap_or_else(|e| panic!("{e}\n{source}"));
         let calls = Rc::new(Cell::new(0));
         let host = Box::new(Measurer { calls: calls.clone() });
         let view = View::with_host(Arc::new(Logic::prepare(&document)), document, host);
@@ -139,17 +144,19 @@ const SCALES: [f64; 7] = [1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0];
 
 #[test]
 fn lengths_need_the_switch() {
-    let e = compiled("Rect().frame(width: 12px, height: 1)", false).unwrap_err();
+    let e = old_compiled("Rect().frame(width: 12px, height: 1)", false).unwrap_err();
     assert!(e.contains("pixel switch"), "{e}");
-    assert!(compiled("Rect().frame(width: 12px, height: 1)", true).is_ok());
+    assert!(old_compiled("Rect().frame(width: 12px, height: 1)", true).is_ok());
 }
 
 #[test]
 fn a_length_is_whole_pixels_and_sums_stay_whole() {
-    let source = r#"VStack(spacing: 0) {
-    Rect().frame(width: 10, height: 3px + 3px).id("sum")
-    Rect().frame(width: 10, height: 6px).id("six")
-    Rect().frame(width: 10, height: 3 + 3).id("points")
+    let source = r#"component Page {
+    VStack {
+        Rectangle().frame(width: 10, height: 3px + 3px).id("sum")
+        Rectangle().frame(width: 10, height: 6px).id("six")
+        Rectangle().frame(width: 10, height: 3 + 3).id("points")
+    }
 }"#;
     let page = Page::open(source, 1.5);
     assert_eq!(page.pixels("sum").1, 8.0, "3px + 3px at 150% is 4 + 4 pixels");
@@ -164,9 +171,10 @@ fn a_length_is_whole_pixels_and_sums_stay_whole() {
 
 #[test]
 fn rounding_follows_the_scale_when_it_changes() {
-    let source = r#"state width: px = 0
-VStack(alignment: .leading) {
-    Rect().frame(width: floor((width - 12px) / 7), height: 1).id("cell")
+    let source = r#"component Page(width: px = 0) {
+    VStack {
+        Rectangle().frame(width: floor((width - 12px) / 7), height: 1).id("cell")
+    }
 }"#;
     let mut page = Page::open(source, 1.0);
     page.set("width", Value::Double(312.0));
@@ -178,9 +186,11 @@ VStack(alignment: .leading) {
 
 #[test]
 fn lengths_divide_and_compare_in_whole_pixels() {
-    let source = r#"VStack {
-    Text("\(floor(93.3333px / 13.3333px))").id("cells")
-    Text("\(2.4px + 4px == 6.4px) \(2.4px + 4px < 6.4px) \(2.4px + 4px > 6.4px)").id("equal")
+    let source = r#"component Page {
+    VStack {
+        Text("\(floor(93.3333px / 13.3333px))").id("cells")
+        Text("\(2.4px + 4px == 6.4px) \(2.4px + 4px < 6.4px) \(2.4px + 4px > 6.4px)").id("equal")
+    }
 }"#;
     let page = Page::open(source, 1.5);
     assert_eq!(page.text("cells"), "7", "140 pixels hold 7 cells of 20 at 150%");
@@ -190,9 +200,9 @@ fn lengths_divide_and_compare_in_whole_pixels() {
 
 #[test]
 fn whole_cells_fit_a_width_that_holds_them_exactly() {
-    let source = r#"state width: px = 0
-state cell: px = 0
-Text("\(floor(width / cell)) \(width >= cell * 1)").id("count")"#;
+    let source = r#"component Page(width: px = 0, cell: px = 0) {
+    Text("\(floor(width / cell)) \(width >= cell * 1)").id("count")
+}"#;
     let mut page = Page::open(source, 1.0);
     let mut checked = 0;
     for scale in [1.25, 1.5, 1.75, 2.5, 3.0] {
@@ -212,15 +222,17 @@ Text("\(floor(width / cell)) \(width >= cell * 1)").id("count")"#;
 
 #[test]
 fn a_view_that_changes_scale_matches_one_opened_at_it() {
-    let source = r#"state width: px = 0
-func inner() = width - 12px
-func columns() = max(1, floor(inner() / 37px))
-func cell() = floor(inner() / columns())
-VStack(spacing: 0) {
-    for i in range(0, 3) {
-        Rect().frame(width: cell(), height: cell() - 2px).id("cell\(i)")
+    let source = r#"component Page(width: px = 0) {
+    func inner() -> px = width - 12px
+    func columns() -> int = max(1, floor(inner() / 37px))
+    func cell() -> px = floor(inner() / columns())
+
+    VStack {
+        for i in range(0, 3) {
+            Rectangle().frame(width: cell(), height: cell() - 2px).id("cell\(i)")
+        }
+        Rectangle().frame(width: 8px + floor((inner() - columns() * cell()) / 2), height: 3px + 3px).id("left")
     }
-    Rect().frame(width: 8px + floor((inner() - columns() * cell()) / 2), height: 3px + 3px).id("left")
 }"#;
     for from in SCALES {
         for to in SCALES {
@@ -240,9 +252,12 @@ VStack(spacing: 0) {
 fn names_for_lengths_are_read_where_they_are_used() {
     let source = r#"let gap = 12px
 let double = gap + gap
-VStack(spacing: 0) {
-    Rect().frame(width: 10, height: double).id("double")
-    Rect().frame(width: 10, height: gap * 3).id("triple")
+
+component Page {
+    VStack {
+        Rectangle().frame(width: 10, height: double).id("double")
+        Rectangle().frame(width: 10, height: gap * 3).id("triple")
+    }
 }"#;
     let page = Page::open(source, 1.5);
     assert_eq!(page.pixels("double").1, 36.0);
@@ -251,17 +266,71 @@ VStack(spacing: 0) {
 
 #[test]
 fn a_page_with_lengths_runs_once_when_it_opens() {
-    let source = r#"import api
-Text("\(api.lookup(1)) \(12px)").id("label")"#;
+    let source = r#"extern func lookup(n: int) -> int
+
+component Page {
+    VStack { Text("\(lookup(1))").frame(width: 12px).id("label") }
+}"#;
     let page = Page::open(source, 1.5);
     assert_eq!(page.calls.get(), 1, "built when the scale is known, not before");
-    assert_eq!(page.text("label"), "10 12");
+    assert_eq!((page.text("label").as_str(), page.pixels("label").0), ("10", 18.0));
     let page = Page::new(source);
     assert_eq!(page.calls.get(), 0, "nothing runs before the scale");
 }
 
 #[test]
 fn units_are_checked() {
+    let page = |width: &str| {
+        format!(
+            "type Cell {{ w: int }}
+
+component Page(data: Cell = Cell(w: 1), w: px = -1px) {{
+    state wide = 12px
+    func f(x: px, n: int) -> px = n == 0 ? x + 1px : f(x, n - 1)
+
+    Rectangle().frame(width: {width}, height: 1)
+}}"
+        )
+    };
+    let part = |w: &str| {
+        format!(
+            "`width` takes a length or a percentage, not a part of a pixel. Write `round({w})`, `floor({w})` or `ceil({w})`"
+        )
+    };
+    for width in ["12px / 2", "12px * 0.5"] {
+        assert_eq!(compiled(&page(width)).unwrap_err(), part(width));
+    }
+    for (width, message) in [
+        ("12px + 3", "`+` can't take a px and an int. A length in `px` adds up with other lengths in `px` only"),
+        ("12px < 3 ? 1 : 0", "`<` can't compare a px with an int. It takes two numbers, two texts or two dates"),
+        ("3 / 12px", "`/` can't take an int and a px. A length in `px` adds up with other lengths in `px` only"),
+        ("12px * 12px", "`*` can't take a px and a px. It takes two numbers"),
+        ("12px % 5px", "`%` can't take a px and a px. It takes two numbers"),
+        ("data.w + 12px", "`+` can't take an int and a px. A length in `px` adds up with other lengths in `px` only"),
+    ] {
+        assert_eq!(compiled(&page(width)).unwrap_err(), message, "{width}");
+    }
+    for width in [
+        "floor(12px / 2)",
+        "12px * 3 - 1px",
+        "-12px + 24px",
+        "max(w, 10px)",
+        "clamp(w, 1px, 20px)",
+        "w < 0px ? 1px : w",
+        "f(2px, 2)",
+        "round(12px * 0.5)",
+        "ceil(7px / 2)",
+        "floor(w * (1 - 0.3))",
+        "wide",
+    ] {
+        if let Err(e) = compiled(&page(width)) {
+            panic!("{width}: {e}");
+        }
+    }
+}
+
+#[test]
+fn units_are_checked_on_an_old_page() {
     let fails = [
         ("Rect().frame(width: 12px + 3, height: 1)", "adds only to a length"),
         ("Rect().frame(width: 12px, height: 1).opacity(12px < 3 ? 1 : 0)", "compares only with a length"),
@@ -275,7 +344,7 @@ fn units_are_checked() {
         ("func f(x, n) = n == 0 ? x + 1px : f(x, n - 1)\nRect().frame(width: f(2px, 2), height: 1)", "declare it"),
     ];
     for (source, message) in fails {
-        let e = compiled(source, true).unwrap_err();
+        let e = old_compiled(source, true).unwrap_err();
         assert!(e.contains(message), "{source}: {e}");
     }
     let fine = [
@@ -288,7 +357,7 @@ fn units_are_checked() {
         "let share = 0.3\nstate w: px = 0\nRect().frame(width: floor(w * (1 - share)), height: 1)",
     ];
     for source in fine {
-        if let Err(e) = compiled(source, true) {
+        if let Err(e) = old_compiled(source, true) {
             panic!("{source}: {e}");
         }
     }
@@ -336,18 +405,20 @@ fn pages_without_lengths_compile_to_the_same_bytes() {
 
 fn grid(pixels: bool) -> String {
     let unit = if pixels { "px" } else { "" };
+    let declared = if pixels { "px = 345px" } else { "number = 345" };
     format!(
-        r#"state width{declared} = 345
-func inner() = width - 12{unit}
-func columns() = max(1, floor(inner() / 37{unit}))
-func cell() = floor(inner() / columns())
-VStack(alignment: .leading, spacing: 0) {{
-    for i in range(0, 180) {{
-        Rect().frame(width: cell() - 2{unit}, height: cell() - 2{unit})
-            .margin(leading: 8{unit} + cell() * (i % columns()))
+        r#"component Page(width: {declared}) {{
+    func inner() = width - 12{unit}
+    func columns() = max(1, floor(inner() / 37{unit}))
+    func cell() = floor(inner() / columns())
+
+    VStack {{
+        for i in range(0, 180) {{
+            Rectangle().frame(width: cell() - 2{unit}, height: cell() - 2{unit})
+                .margin(leading: 8{unit} + cell() * (i % columns()))
+        }}
     }}
-}}"#,
-        declared = if pixels { ": px" } else { "" },
+}}"#
     )
 }
 
@@ -356,7 +427,7 @@ VStack(alignment: .leading, spacing: 0) {{
 fn a_grid_with_lengths_costs_what_one_in_points_costs() {
     let time = |pixels: bool| {
         let source = grid(pixels);
-        let document = compiled(&source, pixels).unwrap_or_else(|e| panic!("{e}\n{source}"));
+        let document = compiled(&source).unwrap_or_else(|e| panic!("{e}\n{source}"));
         let host = Box::new(Measurer { calls: Rc::new(Cell::new(0)) });
         let mut view = View::with_host(Arc::new(Logic::prepare(&document)), document, host);
         let mut theme = Theme::default();
@@ -383,8 +454,8 @@ fn a_grid_with_lengths_costs_what_one_in_points_costs() {
     assert!(lengths < points * 1.5, "{lengths} against {points}");
 }
 
-fn time_page(source: &str, pixels: bool) -> f64 {
-    let document = compiled(source, pixels).unwrap_or_else(|e| panic!("{e}\n{source}"));
+fn time_page(source: &str) -> f64 {
+    let document = compiled(source).unwrap_or_else(|e| panic!("{e}\n{source}"));
     let host = Box::new(Measurer { calls: Rc::new(Cell::new(0)) });
     let mut view = View::with_host(Arc::new(Logic::prepare(&document)), document, host);
     let mut theme = Theme::default();
@@ -411,14 +482,16 @@ fn time_page(source: &str, pixels: bool) -> f64 {
 fn where_a_grid_with_lengths_spends() {
     let body = |columns: &str, cell: &str| {
         format!(
-            r#"state width: px = 345
-func inner() = width - 12px
-func columns() = {columns}
-func cell() = {cell}
-VStack(alignment: .leading, spacing: 0) {{
-    for i in range(0, 180) {{
-        Rect().frame(width: cell() - 2px, height: cell() - 2px)
-            .margin(leading: 8px + cell() * (i % columns()))
+            r#"component Page(width: px = 345px) {{
+    func inner() = width - 12px
+    func columns() = {columns}
+    func cell() = {cell}
+
+    VStack {{
+        for i in range(0, 180) {{
+            Rectangle().frame(width: cell() - 2px, height: cell() - 2px)
+                .margin(leading: 8px + cell() * (i % columns()))
+        }}
     }}
 }}"#
         )
@@ -430,7 +503,7 @@ VStack(alignment: .leading, spacing: 0) {{
         ("neither", body("9", "37px")),
     ];
     for (name, source) in variants {
-        let points = source.replace(": px", "").replace("px", "");
-        println!("{name}: {:.1} us with px, {:.1} us in points", time_page(&source, true), time_page(&points, false));
+        let points = source.replace(": px", ": number").replace("px", "");
+        println!("{name}: {:.1} us with px, {:.1} us in points", time_page(&source), time_page(&points));
     }
 }

@@ -2,8 +2,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
 
-use loom_compiler::libraries::Libraries;
-use loom_compiler::{Options, compile};
+use loom_compiler::next;
 use loom_page::drawing::{Content, Entry, Look, Text};
 use loom_page::host::{Format, Host};
 use loom_page::layout::TextSize;
@@ -61,16 +60,20 @@ impl Host for App {
 }
 
 fn page(body: &str) -> Document {
-    let source = format!("state rows = []\nScrollView {{ {body} }}\n");
-    let libraries = Libraries::standard();
-    let options =
-        Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false, pixels: false };
-    compile(&source, &options).unwrap_or_else(|e| panic!("{e}\n{source}")).document
+    let source =
+        format!("type Row {{ id: int, text: string }}\n\ncomponent Page(rows: [Row]? = nil) {{\n    {body}\n}}\n");
+    let options = next::Options { component: Some("Page"), ..next::Options::default() };
+    next::compile(&source, &options).unwrap_or_else(|e| panic!("{e}\n{source}")).document
 }
 
-fn stack(name: &str) -> String {
-    format!("{name}(spacing: 0) {{ for r in rows ?? [] key r.id {{ Text(r.text).frame(height: 40) }} }}")
-}
+const LIST: &str = "List { for r in rows ?? [] key r.id { Text(r.text).frame(height: 40) } }";
+const STACK: &str = "ScrollView { VStack { for r in rows ?? [] key r.id { Text(r.text).frame(height: 40) } } }";
+const TWO_STACKS: &str = "ScrollView {
+        VStack {
+            VStack { for r in rows ?? [] key r.id { Text(r.text).frame(height: 40) } }
+            VStack { for r in rows ?? [] key r.id { Text(r.text).frame(height: 40) } }
+        }
+    }";
 
 #[derive(Clone, Copy, Debug)]
 enum Step {
@@ -234,10 +237,8 @@ fn a_list_that_the_app_replaces_shows_its_own_rows_whatever_came_before() {
     let given = [None, Some(0), Some(2), Some(3), Some(5)].map(Step::Give);
     let changed = [None, Some(0), Some(2)].map(Step::Give);
     let mixed = [&changed[..], &[Step::GiveAgain, Step::Clear, Step::Add, Step::Replace]].concat();
-    let bodies =
-        [stack("LazyVStack"), stack("VStack"), format!("VStack {{ {} {} }}", stack("VStack"), stack("VStack"))];
     let ways: Vec<Vec<Step>> = (1..=3).flat_map(|count| [ways(&given, count), ways(&mixed, count)]).flatten().collect();
-    for (body, times) in bodies.iter().zip([1, 1, 2]) {
+    for (body, times) in [(LIST, 1), (STACK, 1), (TWO_STACKS, 2)] {
         let document = page(body);
         for is_optional in [false, true] {
             for way in &ways {
@@ -253,8 +254,8 @@ fn a_list_that_the_app_replaces_shows_its_own_rows_whatever_came_before() {
 
 #[test]
 fn a_row_with_the_key_of_an_old_one_stays_the_same_row_where_the_list_was_scrolled_to() {
-    for body in ["LazyVStack", "VStack"].map(stack) {
-        let document = page(&body);
+    for body in [LIST, STACK] {
+        let document = page(body);
         for (from, to) in [(5, 5), (5, 8), (60, 60), (60, 90), (60, 45)] {
             for at in [0.0, 400.0] {
                 let mut class = Class::open(&document, false);

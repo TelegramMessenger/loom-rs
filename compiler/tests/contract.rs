@@ -4,10 +4,12 @@ use std::sync::Arc;
 
 use loom_compiler::contract::{Contract, Event, Function, Handler, Place, Shape, State, Text, Type};
 use loom_compiler::libraries::{FunctionKind, Libraries, Library};
+use loom_compiler::next::contract::{Message, Parameter, Told};
+use loom_compiler::next::syntax::CodeKind;
 use loom_compiler::syntax::LoomType;
-use loom_compiler::{ModuleSource, Options, Prelude, compile, contract};
-use loom_page::Value;
+use loom_compiler::{ModuleSource, Options, Prelude, compile, contract, next};
 use loom_page::view::{Logic, View};
+use loom_page::{Document, Value};
 
 const PRELUDE: &str = "component Titled(title, count = 0) {\n    Text(l10n(title))\n    VStack { content }\n}\n";
 
@@ -178,6 +180,89 @@ VStack {
     );
     assert_eq!(found.libraries, ["icons"]);
     assert_eq!(found.modules, []);
+}
+
+#[test]
+fn a_new_page_says_what_it_needs_and_what_it_calls() {
+    let page = r#"type Chat { id: int, title: string, tags: [string]?, kind: Kind }
+enum Kind { plain, secret }
+extern library icons {
+    func named(name: string, size: number = 16) -> string
+    source rows(columns: int) -> [int]
+    async func find(text: string) -> string
+}
+extern action show(id: int)
+let side = 12
+
+component Titled(title: string) { Text(title) }
+
+component Page(chats: [Chat], $sounds: bool, volume: number = 0.5) {
+    event typed(text: string)
+    event open(id: int, at: int, kind: Kind, chat: Chat)
+    state query = ""
+    state isOpen = false
+    state cells: [int] = [] from icons.rows(8)
+
+    func unused() -> string = l10n("Unused")
+    public func refresh(count: int, all: bool = false) { isOpen = false }
+
+    VStack {
+        Titled(isOpen ? l10n("Open") : l10n("Closed"))
+        Text(l10n("Hidden", side))
+        Text(l10n("Rooms", count: cells.count()))
+        Toggle($sounds)
+        TextField($query).onChange { now => emit typed(now) }
+        for chat, i in chats key chat.id {
+            Text(chat.title).onTap { emit open(chat.id, i, chat.kind, chat); isOpen = true }
+        }
+        Text(icons.named("a")).onTap { show(3); query = await icons.find(query) }
+        Text("\(volume)")
+    }
+}"#;
+    let options = next::Options { id: Some("page.loom"), component: Some("Page"), ..next::Options::default() };
+    let found = next::contract(page, &options).unwrap();
+    let name = |name: &str| Told::Name(name.into());
+    let declared = |name: &str| Told::Declared { name: name.into(), file: "page.loom".into() };
+    let of = |all: &[Parameter]| all.iter().map(|one| (one.name.clone(), one.ty.clone())).collect::<Vec<_>>();
+    let said = |all: &[Message]| {
+        all.iter().map(|one| (one.name.clone(), of(&one.parameters), one.at.line)).collect::<Vec<_>>()
+    };
+    assert_eq!(found.component, "Page");
+    let chats = Told::List(Box::new(declared("Chat")));
+    assert_eq!(
+        of(&found.parameters),
+        [("chats".into(), chats), ("sounds".into(), name("bool")), ("volume".into(), name("number"))]
+    );
+    let asked: Vec<_> = found.parameters.iter().map(|one| (one.binding, one.default.clone())).collect();
+    assert_eq!(asked, [(false, None), (true, None), (false, Some(Value::Double(0.5)))]);
+    let open = [("id", name("int")), ("at", name("int")), ("kind", declared("Kind")), ("chat", declared("Chat"))];
+    assert_eq!(
+        said(&found.events),
+        [
+            ("typed".into(), vec![("text".into(), name("string"))], 14),
+            ("open".into(), open.map(|(name, ty)| (name.into(), ty)).to_vec(), 15),
+        ]
+    );
+    let refresh = vec![("count".into(), name("int")), ("all".into(), name("bool"))];
+    assert_eq!(said(&found.handlers), [("refresh".into(), refresh, 21)]);
+    assert_eq!(found.types.iter().map(|one| &*one.name).collect::<Vec<_>>(), ["Chat", "Kind"]);
+    let calls: Vec<_> =
+        found.functions.iter().map(|one| (one.kind, &*one.app_name, one.is_used, one.at.line)).collect();
+    assert_eq!(
+        calls,
+        [
+            (CodeKind::Function, "icons.named", true, 4),
+            (CodeKind::Source, "icons.rows", true, 5),
+            (CodeKind::Async, "icons.find", true, 6),
+            (CodeKind::Action, "page.loom.show", true, 8),
+        ]
+    );
+    let texts: Vec<_> = found.texts.iter().map(|one| (&*one.key, one.values, one.is_plural, one.at.line)).collect();
+    assert_eq!(
+        texts,
+        [("Open", 0, false, 24), ("Closed", 0, false, 24), ("Hidden", 1, false, 25), ("Rooms", 0, true, 26)]
+    );
+    assert_eq!(found.files, ["page.loom"]);
 }
 
 #[test]
@@ -359,6 +444,31 @@ component Count(level, names) { Text(\"\").onTap { level += 1; names.append(\"a\
 #[test]
 fn a_component_changes_the_part_of_a_state_it_was_given() {
     let page = r#"type Row { on: bool, count: int }
+
+component Flip($on: bool) { Text("").onTap { on = !on } }
+component Pass($on: bool) { Flip($on) }
+component Add($n: int) { Text("").onTap { n += 2 } }
+component Switch($on: bool) { Text("").onTap { on.toggle() } }
+
+component Page {
+    state flags = [false, false, false]
+    state rows = [Row(on: false, count: 1), Row(on: false, count: 1)]
+    state settings = Row(on: false, count: 5)
+
+    VStack {
+        for flag, i in flags key i { Pass($flags[i]).id("flag\(i)") }
+        for row, i in rows key i { Add($rows[i].count).id("count\(i)") }
+        Switch($settings.on).id("on")
+    }
+}"#;
+    let options = next::Options { component: Some("Page"), ..next::Options::default() };
+    let document = next::compile(page, &options).unwrap_or_else(|e| panic!("{e}")).document;
+    assert_parts_change(document);
+}
+
+#[test]
+fn a_component_of_an_old_page_changes_the_part_of_a_state_it_was_given() {
+    let page = r#"type Row { on: bool, count: int }
 component Flip(on) { Text("").onTap { on = !on } }
 component Pass(on) { Flip(on: on) }
 component Add(n) { Text("").onTap { n += 2 } }
@@ -381,6 +491,12 @@ VStack {
         pixels: false,
     };
     let document = compile(page, &options).unwrap_or_else(|e| panic!("{e}")).document;
+    assert_parts_change(document);
+    let changed: Vec<_> = contract_of(page).states.into_iter().filter(|s| s.changed_by_page).map(|s| s.name).collect();
+    assert_eq!(changed, ["flags", "rows", "settings"]);
+}
+
+fn assert_parts_change(document: Document) {
     let mut view = View::new(Arc::new(Logic::prepare(&document)), document);
     view.update(0.0);
     let state = |view: &View, name: &str| view.slots()[view.slot(name).unwrap()].clone();
@@ -400,9 +516,6 @@ VStack {
     view.update(3.0);
     let settings = state(&view, "settings");
     assert_eq!((field(&settings, "on"), field(&settings, "count")), (Value::Bool(true), Value::Int(5)));
-
-    let changed: Vec<_> = contract_of(page).states.into_iter().filter(|s| s.changed_by_page).map(|s| s.name).collect();
-    assert_eq!(changed, ["flags", "rows", "settings"]);
 }
 
 #[test]

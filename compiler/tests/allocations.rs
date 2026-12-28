@@ -2,8 +2,7 @@ use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 use std::sync::Arc;
 
-use loom_compiler::libraries::Libraries;
-use loom_compiler::{Options, compile};
+use loom_compiler::next;
 use loom_page::look::Theme;
 use loom_page::view::{Logic, View};
 
@@ -30,21 +29,18 @@ unsafe impl GlobalAlloc for Counting {
 #[global_allocator]
 static ALLOCATOR: Counting = Counting;
 
-const GLIDING: &str = r#"
-state on = false
-VStack(alignment: .leading, spacing: 0) {
-    VStack(alignment: .leading, spacing: 0) {
-        for i in range(1000) key i { Rect().fill("red").frame(width: 20, height: 4) }
-    }.frame(width: on ? 200 : 100).animation(duration: 1)
-    Spacer()
-}
-"#;
+const GLIDING: &str = "component Page(on: bool = false) {
+    VStack {
+        VStack {
+            for i in range(1000) { Rectangle().fill(#ff0000).frame(width: 20, height: 4) }
+        }.frame(width: on ? 200 : 100).animation(.ease(1), for: .all)
+        Spacer()
+    }
+}";
 
 fn opened(right_to_left: bool) -> View {
-    let libraries = Libraries::standard();
-    let options =
-        Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false, pixels: false };
-    let document = compile(GLIDING, &options).unwrap().document;
+    let options = next::Options { component: Some("Page"), ..next::Options::default() };
+    let document = next::compile(GLIDING, &options).unwrap().document;
     let mut view = View::new(Arc::new(Logic::prepare(&document)), document);
     view.resize(300.0, 400.0, 1.0);
     view.set_theme(Theme { right_to_left, ..Theme::default() });

@@ -4,7 +4,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use loom_compiler::libraries::{Libraries, Library};
-use loom_compiler::{Options, Prelude, compile};
+use loom_compiler::{Options, Prelude, compile, next};
 use loom_page::drawing::{Content, Look, Text};
 use loom_page::host::{Format, Host};
 use loom_page::layout::{Rect, TextSize};
@@ -255,11 +255,8 @@ fn every_page_is_on_whole_pixels_at_every_scale() {
 }
 
 fn page(source: &str) -> Document {
-    let libraries = Libraries::standard();
-    let pixels = source.contains("1px");
-    let options =
-        Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false, pixels };
-    compile(source, &options).unwrap().document
+    let options = next::Options { component: Some("Page"), ..next::Options::default() };
+    next::compile(source, &options).unwrap().document
 }
 
 fn named(view: &View, id: &str) -> Rect {
@@ -281,13 +278,15 @@ fn view_with_halves_up(document: &Document, scale: f64) -> View {
 #[test]
 fn halves_round_up_when_the_app_asks() {
     let document = page(
-        r#"title "T"
-VStack(alignment: .leading, spacing: 3) {
-    Rect().frame(width: 34, height: 47).border(.accent, width: 1).id("a")
-    Rect().frame(width: 21, height: 1px).id("b")
-    Rect().frame(width: 5, height: 5).margin(leading: 7).id("c")
-}.fillWidth().fillHeight()
-"#,
+        r#"extern color accent
+
+component Page {
+    VStack(spacing: 3) {
+        Rectangle().frame(width: 34, height: 47).border(.accent).id("a")
+        Rectangle().frame(width: 21, height: 1px).id("b")
+        Rectangle().frame(width: 5, height: 5).margin(leading: 7).id("c")
+    }.fillWidth().fillHeight()
+}"#,
     );
     for scale in SCALES {
         let view = view_with_halves_up(&document, scale);
@@ -339,14 +338,16 @@ fn a_page_is_the_same_however_it_came_to_round_halves_up() {
 #[test]
 fn cells_placed_by_margins_are_equal() {
     let document = page(
-        r#"title "T"
-ZStack(alignment: .topLeading) {
-    for i in range(9) key i {
-        Media("e").frame(width: 34, height: 32).margin(leading: 9 + i * 37).id("c\(i)")
-    }
-    Rect().fill(.accent).frame(height: 1).fillWidth().margin(top: 42).id("line")
-}.fillWidth().fillHeight()
-"#,
+        r#"extern color accent
+
+component Page {
+    ZStack(alignment: .topLeading) {
+        for i in range(9) {
+            Surface("e").frame(width: 34, height: 32).margin(leading: 9 + i * 37).id("c\(i)")
+        }
+        Rectangle().fill(.accent).frame(height: 1).fillWidth().margin(top: 42).id("line")
+    }.fillWidth().fillHeight()
+}"#,
     );
     for scale in SCALES {
         let view = view(&document, 345.0, scale);
@@ -366,25 +367,28 @@ ZStack(alignment: .topLeading) {
 #[test]
 fn equal_lengths_are_equal_in_every_layout() {
     let document = page(
-        r#"title "T"
-VStack(alignment: .leading, spacing: 0) {
-    HStack(spacing: 3) {
-        for i in range(9) key i { Media("e").frame(width: 34, height: 32).id("s\(i)") }
-    }
-    HStack(spacing: 3) {
-        for i in range(9) key i { Media("e").frame(width: 34, height: 32).margin(leading: 1).id("m\(i)") }
-    }
-    VStack(spacing: 10) {
-        for i in range(6) key i { Rect().fill(.accent).frame(height: 1).fillWidth().id("l\(i)") }
-    }
-    VStack(spacing: 0) {
-        for i in range(6) key i { Rect().fill(.accent).frame(height: 1).fillWidth().margin(top: 10).id("n\(i)") }
-    }
-    Rect().fill(.accent).frame(width: 21, height: 21).id("rect")
-    Image("i").frame(width: 21, height: 21).id("image")
-    Media("e").frame(width: 21, height: 21).id("media")
-}.fillWidth().fillHeight()
-"#,
+        r#"extern color accent
+extern image i
+
+component Page {
+    VStack {
+        HStack(spacing: 3) {
+            for i in range(9) { Surface("e").frame(width: 34, height: 32).id("s\(i)") }
+        }
+        HStack(spacing: 3) {
+            for i in range(9) { Surface("e").frame(width: 34, height: 32).margin(leading: 1).id("m\(i)") }
+        }
+        VStack(spacing: 10) {
+            for i in range(6) { Rectangle().fill(.accent).frame(height: 1).fillWidth().id("l\(i)") }
+        }
+        VStack {
+            for i in range(6) { Rectangle().fill(.accent).frame(height: 1).fillWidth().margin(top: 10).id("n\(i)") }
+        }
+        Rectangle().fill(.accent).frame(width: 21, height: 21).id("rect")
+        Image(.i).frame(width: 21, height: 21).id("image")
+        Surface("e").frame(width: 21, height: 21).id("media")
+    }.fillWidth().fillHeight()
+}"#,
     );
     for scale in SCALES {
         let view = view(&document, 400.0, scale);

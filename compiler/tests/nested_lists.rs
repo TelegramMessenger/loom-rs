@@ -1,7 +1,6 @@
 use std::sync::Arc;
 
-use loom_compiler::libraries::Libraries;
-use loom_compiler::{Options, compile};
+use loom_compiler::next;
 use loom_page::Value;
 use loom_page::host::NoHost;
 use loom_page::look::Theme;
@@ -46,7 +45,7 @@ fn write(parts: &[Part], depth: usize, path: &str, into: &mut String) {
                     0 => height.to_string(),
                     _ => format!("{height} + {step} * (r{} % 3)", depth - 1),
                 };
-                into.push_str(&format!("Rect().frame(width: 50, height: {height}).id(\"{path}{k}\")\n"));
+                into.push_str(&format!("Rectangle().frame(width: 50, height: {height}).id(\"{path}{k}\")\n"));
             }
             Part::Rows { slot, body } => {
                 into.push_str(&format!("for r{depth} in n{slot} key r{depth} {{\n"));
@@ -159,18 +158,13 @@ fn play(random: &mut Random, kind: &str, spacing: f64, checked: bool) {
     let mut slots = 0;
     let parts = parts(random, 0, &mut slots);
     let mut lists: Vec<Vec<u64>> = (0..slots).map(|_| (0..1 + random.below(12)).collect()).collect();
-    let mut source = String::new();
-    for (k, rows) in lists.iter().enumerate() {
-        source.push_str(&format!("state n{k} = {rows:?}\n"));
-    }
-    source.push_str(&format!("ScrollView {{ {kind} {{\n"));
+    let given: Vec<String> = lists.iter().enumerate().map(|(k, rows)| format!("n{k}: [int] = {rows:?}")).collect();
+    let mut source = format!("component Page({}) {{\n{kind} {{\n", given.join(", "));
     write(&parts, 0, "", &mut source);
-    source.push_str(&format!("}} }}.frame(width: 300, height: {VIEWPORT})\n"));
+    source.push_str(&format!("}}.frame(width: 300, height: {VIEWPORT})\n}}\n"));
     println!("PAGE\n{source}");
-    let libraries = Libraries::standard();
-    let options =
-        Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false, pixels: false };
-    let document = compile(&source, &options).unwrap().document;
+    let options = next::Options { component: Some("Page"), ..next::Options::default() };
+    let document = next::compile(&source, &options).unwrap().document;
     let mut view = View::with_host(Arc::new(Logic::prepare(&document)), document, Box::new(NoHost));
     view.set_theme(Theme::default());
     view.resize(400.0, 600.0, 1.0);
@@ -211,6 +205,6 @@ fn grids_with_lists_in_rows_come_to_rest() {
     let mut random = Random(setting("LOOM_NESTED_SEED", 0x9E37_79B9_7F4A_7C15));
     for _ in 0..setting("LOOM_NESTED_ROUNDS", 60) {
         let columns = 1 + random.below(4);
-        play(&mut random, &format!("LazyGrid(columns: {columns}, spacing: 4)"), 4.0, false);
+        play(&mut random, &format!("List(columns: {columns}, spacing: 4)"), 4.0, false);
     }
 }
