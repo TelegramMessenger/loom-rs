@@ -11,7 +11,7 @@ use loom_page::view::{Act, FOCUSABLE, Role, SELECTED, Spoken, Spot, To, WHOLE};
 use loom_page::{NodeKind, PropKey};
 
 use crate::page::Page;
-use crate::spoken::{Random, items, random_change, says_about, setting};
+use crate::spoken::{COLUMN, HEAD, ROW, Random, Stack, TITLES, items, random_change, says_about, setting};
 
 const SIZE: (f64, f64) = (400.0, 600.0);
 const KEYS: [&str; 24] = [
@@ -41,91 +41,175 @@ const KEYS: [&str; 24] = [
     "option+shift+right",
 ];
 
+const NAMED_KEYS: [&str; 18] = [
+    "Down",
+    "Up",
+    "Left",
+    "Right",
+    "Home",
+    "End",
+    "PageDown",
+    "PageUp",
+    "Space",
+    "Enter",
+    "Escape",
+    "Cmd+K",
+    "Backspace",
+    "Delete",
+    "Alt+Shift+Down",
+    "Alt+Shift+Up",
+    "Alt+Shift+Left",
+    "Alt+Shift+Right",
+];
+
+const PILE: Stack = ["ZStack {", "}"];
+
+const MOVES: &str = ".onMove { e => move(e.key, e.before) }";
+
 const BESIDE: [&str; 4] = [
     "",
-    "if r == s3 { Button(\"beside\") { log.append(\"beside \\(r)\") } }\n",
-    "for k in (r == s3 ? [2, 1] : [1, 2]) key k { Rect().frame(width: 9, height: 9).accessibilityLabel(k == s2 ? \"\" : \"part\") }\n",
+    "if r == s3 { Button(\"beside\").onTap { log.append(\"beside \\(r)\") } }\n",
+    "for k in (r == s3 ? [2, 1] : [1, 2]) { Rectangle().frame(width: 9, height: 9).accessibility(k == s2 ? \"\" : \"part\") }\n",
     "Text(\"beside \\(r)\")\n",
 ];
 
-fn section(random: &mut Random, out: &mut String) {
+#[derive(Clone, Copy)]
+struct Shape {
+    row: Stack,
+    has_taps_around: bool,
+}
+
+const USUAL: Shape = Shape { row: ROW, has_taps_around: false };
+
+fn section(random: &mut Random, shape: Shape, out: &mut String) {
     let n = out.len();
-    let (open, close) = match random.below(16) {
-        0 => ("ScrollView { List { for r in rows key r { HStack {".into(), "} } } }.frame(height: 200)"),
+    let ([row, end_of_row], [column, end_of_column]) = (shape.row, COLUMN);
+    let kind = random.below(16);
+    let (open, close) = match kind {
+        0 => (
+            format!("ScrollView {{ List {{ for r in rows {{ {row}"),
+            format!("{end_of_row} }} }} }}.frame(height: 200)"),
+        ),
         1 => (
-            "ScrollView { List { for r in rows key r { if r % 5 == 0 { Text(\"head\").sticky() }\nVStack {".into(),
-            "} } } }.frame(height: 200)",
+            format!("ScrollView {{ List {{ for r in rows {{ if r % 5 == 0 {{ Text(\"head\").sticky() }}\n{column}"),
+            format!("{end_of_column} }} }} }}.frame(height: 200)"),
         ),
         2 => (
-            "ScrollView { LazyGrid(columns: 3, spacing: 2) { for r in rows key r { VStack {".into(),
-            "}.onTap { log.append(\"tap cell \\(r)\") } } } }.frame(height: 200)",
+            format!("ScrollView {{ List(columns: 3, spacing: 2) {{ for r in rows {{ {column}"),
+            format!("{end_of_column}.onTap {{ log.append(\"tap cell \\(r)\") }} }} }} }}.frame(height: 200)"),
         ),
         3 => (
-            "ScrollView(.horizontal) { List(.horizontal) { for r in rows key r { VStack {".into(),
-            "}.onTap { log.append(\"tap across \\(r)\") } } } }.frame(width: 200, height: 100)",
+            format!("ScrollView(.horizontal) {{ List(.horizontal) {{ for r in rows {{ {column}"),
+            format!(
+                "{end_of_column}.onTap {{ log.append(\"tap across \\(r)\") }} }} }} }}.frame(width: 200, height: 100)"
+            ),
         ),
-        4 => ("Pager(selection: $s1) { Button(\"page\") {}".into(), "}.frame(width: 300, height: 150)"),
-        5 => ("ViewThatFits { HStack {".into(), "}\nText(\"short\").onTap { log.append(\"tap short\") } }"),
-        6 => (format!("if s{} != 1 {{ VStack {{", random.below(4)), "}.animation(.spring) }"),
+        4 => ("Pager($s1) { Button(\"page\").onTap { } Group {".into(), "} }.frame(width: 300, height: 150)".into()),
+        5 => (
+            format!("ViewThatFits {{ {row}"),
+            format!("{end_of_row}\nText(\"short\").onTap {{ log.append(\"tap short\") }} }}"),
+        ),
+        6 => (
+            format!("if s{} != 1 {{ {column}", random.below(4)),
+            format!("{end_of_column}.animation(.spring(duration: 0.5), for: .all) }}"),
+        ),
         7 => (
-            format!("Button(\"go\") {{ ui.focus(\"place{}\") }}.id(\"place{}\")\nVStack {{", random.below(6), n % 6),
-            "}.onFocus { log.append(\"focused \\(focused)\") }",
+            format!(
+                "Button(\"go\").onTap {{ ui.focus(\"place\\({})\") }}.id(\"place{}\")\n{column}",
+                random.below(6),
+                n % 6
+            ),
+            format!("{end_of_column}.onFocus {{ e => log.append(\"focused \\(e.focused)\") }}"),
         ),
         8 => (
-            format!("ScrollView {{ List {{ for r in rows key r {{ {}HStack {{", BESIDE[random.below(4)]),
-            "}.moveDisabled(r == s1) }.onMove { rows.move(from: from, to: to) } } }.frame(height: 200)",
+            format!("ScrollView {{ List {{ for r in rows {{ {}{row}", BESIDE[random.below(4)]),
+            format!("{end_of_row}.movable(r != s1) }}{MOVES}"),
         ),
         9 => (
-            format!("VStack {{ for r in rows key r {{ {}if r != s2 {{ VStack {{", BESIDE[random.below(4)]),
-            "} } }.onMove { log.append(\"moves \\(from) \\(to)\"); rows.move(from: from, to: to) } }",
+            format!("{column} for r in rows {{ {}if r != s2 {{ {column}", BESIDE[random.below(4)]),
+            format!(
+                "{end_of_column} }} }}.onMove {{ e => log.append(\"moves \\(e.key) \\(e.before ?? 0)\"); move(e.key, e.before) }} {end_of_column}"
+            ),
         ),
         10 => (
-            "ScrollView(.horizontal) { List(.horizontal) { for r in rows key r { VStack {".into(),
-            "} }.onMove { rows.move(from: from, to: to) } } }.frame(width: 200, height: 100)",
+            format!("ScrollView(.horizontal) {{ List(.horizontal) {{ for r in rows {{ {column}"),
+            format!("{end_of_column} }}{MOVES}"),
         ),
         11 => (
-            "VStack { for r in slice(rows, 0, 9) key r { HStack { RadioButton(value: s1 == r % 3); Text(\"R\") }.onTap { s1 = r % 3 }.disabled(s2 == r % 4) }".into(),
-            "}",
+            format!(
+                "{column} for r in rows.slice(0, 9) {{ {row} RadioButton(s1, r % 3) Text(\"R\") {end_of_row}.onTap {{ s1 = r % 3 }}.disabled(s2 == r % 4) }}"
+            ),
+            end_of_column.into(),
         ),
         12 => (
-            "HStack { for r in slice(rows, 0, 9) key r { if r % 7 != s3 { Text(\"R\").onTap { s1 = r % 3 }.accessibility(role: \"radioButton\", value: s1 == r % 3) } }".into(),
-            "}",
+            format!(
+                "{row} for r in rows.slice(0, 9) {{ if r % 7 != s3 {{ Text(\"R\").onTap {{ s1 = r % 3 }}.accessibility(role: .radioButton, selected: s1 == r % 3) }} }}"
+            ),
+            end_of_row.into(),
         ),
         13 => (
-            "VStack { VStack { for r in slice(rows, 0, 9) key r { HStack { RadioButton(value: s1 == r % 3); Text(\"R\") }.onTap { s1 = r % 3 } }.onMove { rows.move(from: from, to: to) } }".into(),
-            "}",
+            format!(
+                "{column} {column} for r in rows.slice(0, 9) {{ {row} RadioButton(s1, r % 3) Text(\"R\") {end_of_row}.onTap {{ s1 = r % 3 }} }}{MOVES} {end_of_column}"
+            ),
+            end_of_column.into(),
         ),
-        _ => ("VStack {".into(), "}"),
+        _ => (column.into(), end_of_column.into()),
     };
     out.push_str(&open);
     out.push('\n');
-    items(random, 2, out);
-    out.push_str(close);
-    if !close.ends_with(") }") && !close.ends_with("\\(focused)\") }") {
-        out.push_str(&says_about(random, n));
+    items(random, 2, shape.row, out);
+    out.push_str(&close);
+    let says = if matches!(kind, 6 | 7) { String::new() } else { says_about(random, n) };
+    if matches!(kind, 8 | 10) {
+        let size = if kind == 8 { "height: 200" } else { "width: 200, height: 100" };
+        let (hold, tap) = match shape.has_taps_around {
+            true if says.starts_with(".onTap") => (".onLongPress { log.append(\"hold\") }", ""),
+            true => (".onLongPress { log.append(\"hold\") }", ".onTap { log.append(\"tap\") }"),
+            false => ("", ""),
+        };
+        *out += &format!(" }}{hold} }}{tap}.frame({size})");
     }
+    out.push_str(&says);
     out.push('\n');
 }
 
-fn wide_page(random: &mut Random) -> String {
+struct Written {
+    body: String,
+    around: Stack,
+    modifiers: String,
+}
+
+impl Written {
+    fn source(&self) -> String {
+        let Written { body, around: [open, close], modifiers } = self;
+        format!("extern image star\n{HEAD}{open}\n{body}{close}{modifiers}\n}}\n")
+    }
+}
+
+const SCROLLED: Stack = ["ScrollView { VStack(spacing: 8, alignment: .center) {", "}.justify(.center) }"];
+
+fn wide_page(random: &mut Random, shape: Shape) -> Written {
     let mut body = String::new();
     for _ in 0..1 + random.below(3) {
-        section(random, &mut body);
+        section(random, shape, &mut body);
     }
-    let metas = ["", "meta structuralAnimation = 0.2\n", "meta takesTab = true\n"];
-    let handlers = [
-        "",
-        "on key(name, modifiers) { if s0 != 1 { ui.pass() } else { log.append(\"key \" + name) } }\n",
-        "on key(name) { if name == \"k\" { withAnimation(0.3) { s0 = (s0 + 1) % 3 } } else { ui.pass() } }\non keyUp(name) { log.append(\"up \" + name) }\non fieldKey(name, id, send, modifiers) { log.append(\"field \" + name); if s1 != 1 { ui.pass() } }\n",
-    ];
-    let (open, close) = [("ScrollView { VStack {", "} }"), ("VStack {", "}")][random.below(2)];
-    let source = format!(
-        "import ui\n{}state log = []\nstate name = \"\"\nstate on = false\nstate level = 0.5\nstate titles = [\"x\", \"y\"]\nstate rows = [1, 2, 3]\nstate s0 = 0\nstate s1 = 0\nstate s2 = 0\nstate s3 = 0\n{open}\n{body}{close}\n{}",
-        metas[random.below(3)],
-        handlers[random.below(3)],
-    );
-    println!("PAGE\n{source}");
-    source
+    let around = [SCROLLED, COLUMN][random.below(2)];
+    let heard = |keys: &[&str], condition: &str, name: &str| -> String {
+        let hears = |key| format!("\n.onKey(\"{key}\", when: {condition}) {{ log.append(\"{name} {key}\") }}");
+        keys.iter().map(hears).collect()
+    };
+    let tab = heard(&["Tab", "Shift+Tab"], "s0 == 1", "key");
+    let mut modifiers = ["", ".contentAnimation(.easeOut(0.2))", &tab][random.below(3)].to_string();
+    modifiers += &match random.below(3) {
+        0 => String::new(),
+        1 => heard(&NAMED_KEYS, "s0 == 1", "key"),
+        _ => {
+            let turns = "\n.onKey(\"Cmd+K\") { withAnimation(.easeOut(0.3)) { s0 = (s0 + 1) % 3 } }";
+            let fields = ["Down", "Up", "Home", "End", "Enter", "Escape", "Space"];
+            format!("{turns}{}", heard(&fields, "s1 == 1", "field"))
+        }
+    };
+    Written { body, around, modifiers }
 }
 
 fn ends(page: &Page, item: u32) -> (f64, f64) {
@@ -572,7 +656,9 @@ fn random_pages_hold_under_any_input() {
     let (rounds, mut row_stops) = (setting("LOOM_FUZZED_ROUNDS", 150) as usize, 0);
     let (mut walks, mut cut) = (0, 0);
     for round in 0..rounds {
-        let source = wide_page(&mut random);
+        let written = wide_page(&mut random, USUAL);
+        let source = written.source();
+        println!("PAGE\n{source}");
         let quiet = (random.below(2) == 0).then(|| Page::open_quiet(&source, SIZE).find_links());
         let mut fuzzed = Fuzzed { page: Page::open(&source, SIZE).find_links(), quiet, row_stops: 0 };
         if round % 2 == 1 {
@@ -589,7 +675,7 @@ fn random_pages_hold_under_any_input() {
         }
         fuzzed.settle(5.0);
         fuzzed.settle(5.0);
-        if !source.contains("takesTab") && !source.contains("on key") {
+        if !written.modifiers.contains("onKey") {
             fuzzed.let_go();
             println!("AROUND");
             walks += 1;
@@ -602,15 +688,29 @@ fn random_pages_hold_under_any_input() {
     assert!(row_stops > rounds || rounds < 100, "{row_stops} rows took the focus themselves");
 }
 
-const SLIDER: &str = "Slider(value: $level)";
-const FIELD: &str = "TextField(\"Name\", text: $name)";
-const COMBO_BOX: &str = "ComboBox(titles: titles, selected: at).onChange { at = newValue }";
-const SEGMENTS: &str = "Segments(titles: titles, binding: $at)";
+const SLIDER: &str = "Slider($level)";
+const FIELD: &str = "TextField($name, placeholder: \"Name\")";
+
+fn combo_box() -> String {
+    format!("ComboBox(at) {TITLES}.onChange {{ now => at = now }}")
+}
+
+fn segments() -> String {
+    format!("Segments($at) {TITLES}")
+}
+
+fn page_of(body: &str) -> String {
+    let [open, close] = COLUMN;
+    format!(
+        "component Page {{\nstate level = 0.5\nstate name = \"\"\nstate on = false\nstate at = 0\nstate titles = [\"x\", \"y\"]\n{open}\n{body}\n{close}\n}}\n"
+    )
+}
 
 #[test]
 fn tab_gets_through_random_long_lists_where_few_rows_take_focus() {
     let mut random = Random(setting("LOOM_FUZZED_SEED", 0x5851_F42D_4C95_7F2D));
     let (mut found, mut left) = (0, 0);
+    let (combo_box, segments) = (combo_box(), segments());
     for _ in 0..setting("LOOM_FUZZED_ROUNDS", 150) {
         let most = [10, 100, 1000][random.below(3)];
         let count = 2 + random.below(most);
@@ -621,9 +721,9 @@ fn tab_gets_through_random_long_lists_where_few_rows_take_focus() {
         let named: Vec<usize> = stops.iter().copied().collect();
         let form = random.below(5);
         let control = match form {
-            1 => [SLIDER, FIELD, SEGMENTS][random.below(3)],
-            2 => [SLIDER, FIELD, COMBO_BOX, SEGMENTS][random.below(4)],
-            _ => [SLIDER, FIELD, COMBO_BOX][random.below(3)],
+            1 => [SLIDER, FIELD, &segments][random.below(3)],
+            2 => [SLIDER, FIELD, &combo_box, &segments][random.below(4)],
+            _ => [SLIDER, FIELD, &combo_box][random.below(3)],
         };
         let cell = |row: &str| {
             format!(
@@ -631,35 +731,37 @@ fn tab_gets_through_random_long_lists_where_few_rows_take_focus() {
             )
         };
         let half = count / 2;
+        let [column, end] = COLUMN;
         let list = match form {
-            0 => format!("ScrollView {{ List {{ for r in range({count}) key r {{ {} }} }} }}", cell("r")),
+            0 => format!("ScrollView {{ List {{ for r in range({count}) {{ {} }} }} }}", cell("r")),
             1 => format!(
-                "ScrollView(.horizontal) {{ List(.horizontal) {{ for r in range({count}) key r {{ {} }} }} }}",
+                "ScrollView(.horizontal) {{ List(.horizontal) {{ for r in range({count}) {{ {} }} }} }}",
                 cell("r")
             ),
             2 => format!(
-                "ScrollView {{ LazyGrid(columns: 3, spacing: 0) {{ for r in range({count}) key r {{ {} }} }} }}",
+                "ScrollView {{ List(columns: 3, spacing: 0) {{ for r in range({count}) {{ {} }} }} }}",
                 cell("r")
             ),
             3 => format!(
-                "ScrollView {{ List {{ for r in range({half}) key r {{ {} }}\nText(\"between\")\nfor r in range({}) key r {{ {} }} }} }}",
+                "ScrollView {{ List {{ for r in range({half}) {{ {} }}\nText(\"between\")\nfor r in range({}) {{ {} }} }} }}",
                 cell("r"),
                 count - half,
                 cell(&format!("(r + {half})")),
             ),
             _ => format!(
-                "ScrollView {{ List {{ for s in range({}) key s {{ VStack {{ List {{ for r in range(12) key r {{ {} }} }} }} }} }} }}",
+                "ScrollView {{ List {{ for s in range({}) {{ {column} List {{ for r in range(12) {{ {} }} }} {end} }} }} }}",
                 count.div_ceil(12),
                 cell("(s * 12 + r)"),
             ),
         };
         let around = random.below(2) == 0;
-        let button = |name: &str| if around { format!("Button(\"b\") {{}}.id(\"{name}\")") } else { String::new() };
-        let source = format!(
-            "state level = 0.5\nstate name = \"\"\nstate at = 0\nstate titles = [\"x\", \"y\"]\nVStack {{\n{}\n{list}.frame(width: 300, height: 200).id(\"list\")\n{}\n}}",
+        let button =
+            |name: &str| if around { format!("Button(\"b\").onTap {{ }}.id(\"{name}\")") } else { String::new() };
+        let source = page_of(&format!(
+            "{}\n{list}.frame(width: 300, height: 200).id(\"list\")\n{}",
             button("before"),
             button("after"),
-        );
+        ));
         let forward = random.below(2) == 0;
         let right_to_left = random.below(2) == 0;
         println!("LONG from {start} forward {forward} right to left {right_to_left}\n{source}");
@@ -724,26 +826,23 @@ fn tab_gets_through_random_long_lists_where_few_rows_take_focus() {
 
 #[test]
 fn the_keyboard_reaches_every_control_in_random_lists() {
-    let controls = [SLIDER, SEGMENTS, COMBO_BOX, "Button(\"press\") {}", "Toggle(isOn: $on)"];
+    let controls = [SLIDER, &segments(), &combo_box(), "Button(\"press\").onTap { }", "Toggle($on)"];
     let lists = [
-        ("ScrollView { List { for r in range(4) key r {", "} } }.frame(height: 400)"),
-        (
-            "ScrollView(.horizontal) { List(.horizontal) { for r in range(4) key r {",
-            "} } }.frame(width: 4000, height: 200)",
-        ),
-        ("ScrollView { LazyGrid(columns: 2, spacing: 2) { for r in range(4) key r {", "} } }.frame(height: 400)"),
+        ("ScrollView { List { for r in range(4) {", "} } }.frame(height: 400)"),
+        ("ScrollView(.horizontal) { List(.horizontal) { for r in range(4) {", "} } }.frame(width: 4000, height: 200)"),
+        ("ScrollView { List(columns: 2, spacing: 2) { for r in range(4) {", "} } }.frame(height: 400)"),
     ];
     let mut random = Random(setting("LOOM_FUZZED_SEED", 0x9FB2_1C65_1E98_DF25));
     for _ in 0..setting("LOOM_FUZZED_ROUNDS", 150) {
         let (open, close) = lists[random.below(3)];
-        let stack = ["HStack", "VStack"][random.below(2)];
+        let [stack, end] = [ROW, COLUMN][random.below(2)];
         let row: Vec<String> =
             (0..1 + random.below(3)).map(|i| format!("{}.id(\"row\\(r) {i}\")", controls[random.below(5)])).collect();
         let (before, after) = (controls[random.below(5)], controls[random.below(5)]);
-        let source = format!(
-            "state level = 0.5\nstate on = false\nstate at = 0\nstate titles = [\"x\", \"y\"]\nVStack {{\n{before}.id(\"before\")\n{open} {stack} {{\n{}\n}} {close}\n{after}.id(\"after\")\n}}",
+        let source = page_of(&format!(
+            "{before}.id(\"before\")\n{open} {stack}\n{}\n{end} {close}\n{after}.id(\"after\")",
             row.join("\n"),
-        );
+        ));
         let right_to_left = random.below(2) == 0;
         println!("REACHED right to left {right_to_left}\n{source}");
         let mut page = Page::open_quiet(&source, (4000.0, 1000.0));
@@ -860,36 +959,41 @@ fn by_key(page: &mut Page) -> BTreeSet<String> {
     out
 }
 
-fn page_that_keys_can_work(random: &mut Random) -> String {
-    let source = wide_page(random)
-        .replace("\"none\"", "\"group\"")
-        .replace("\"checkBox\"", "\"button\"")
-        .replace("\"radioButton\"", "\"button\"")
-        .replace(".takesFocus(false)", "")
+fn page_that_keys_can_work(random: &mut Random, shape: Shape) -> Written {
+    let mut written = wide_page(random, shape);
+    let mut body = written
+        .body
+        .replace(".focusable(false)", "")
         .replace(".focusable(", ".focusable(true || ")
-        .replace(" \\(x) \\(y)", "")
-        .replace("meta takesTab = true", "")
-        .replace("meta structuralAnimation = 0.2", "");
-    source.split("\non key").next().unwrap().to_string()
+        .replace(" \\(e.x) \\(e.y)", "");
+    for s in 0..4 {
+        body = body
+            .replace(&format!("role: .heading, hidden: s{s} == 0"), &format!("role: s{s} == 0 ? .group : .heading"))
+            .replace(&format!(", selected: s{s} == 1"), "");
+    }
+    written.body =
+        body.replace(", selected: s1 == r % 3", "").replace(".checkBox", ".button").replace(".radioButton", ".button");
+    written.modifiers.clear();
+    written
 }
 
 fn controls_that_move(random: &mut Random) -> String {
-    let flips = ["Toggle", "CheckBox", "RadioButton"][random.below(3)];
+    let (control, value) = [("Toggle", ""), ("CheckBox", ""), ("RadioButton", ", true")][random.below(3)];
     let control = match random.below(8) {
-        0 => format!("{flips}(value: on)"),
-        1 => format!("{flips}(value: on).onTap {{ log.append(\"own\") }}"),
-        2 => format!("{flips}(value: on).onChange {{ on = newValue }}"),
-        3 => format!("{flips}(isOn: $on)"),
-        4 => "ComboBox(titles: titles, selected: 0)".into(),
-        5 => "Segments(titles: titles, selected: 0)".into(),
-        6 => "Progress(value: 0.5)".into(),
+        0 => format!("{control}(on{value})"),
+        1 => format!("{control}(on{value}).onTap {{ log.append(\"own\") }}"),
+        2 if value.is_empty() => format!("{control}(on).onChange {{ now => on = now }}"),
+        2 => format!("{control}(on{value}).onChange {{ on = true }}"),
+        3 => format!("{control}($on{value})"),
+        4 => format!("ComboBox(0) {TITLES}"),
+        5 => format!("Segments(0) {TITLES}"),
+        6 => "Progress(0.5)".into(),
         _ => "Spinner()".into(),
     };
     let around = ["", ".onTap { log.append(\"tap\") }", ".onLongPress { log.append(\"hold\") }"];
     let (inner, outer) = (around[random.below(3)], around[random.below(3)]);
-    format!(
-        "VStack {{ VStack {{ for r in rows key r {{ {control} }}.onMove {{ rows.move(from: from, to: to) }} }}{inner} }}{outer}\n"
-    )
+    let [open, close] = COLUMN;
+    format!("{open} {open} for r in rows {{ {control} }}{MOVES} {close}{inner} {close}{outer}\n")
 }
 
 fn middle_of_a_row_stop(page: &mut Page, random: &mut Random) -> Option<(f64, f64)> {
@@ -905,17 +1009,12 @@ fn a_key_does_again_what_a_click_did() {
     let mut random = Random(setting("LOOM_REPEATED_SEED", 0xA076_1D64_78BD_642F));
     let (mut repeated, mut rows_without_a_tap, mut controls) = (0, 0, 0);
     for round in 0..setting("LOOM_REPEATED_ROUNDS", 100) {
-        let mut source = page_that_keys_can_work(&mut random);
-        if round % 2 == 1 {
-            source = source.replace("HStack {", "ZStack {");
-        }
-        if round % 4 < 2 {
-            let around = "to: to) } }.onLongPress { log.append(\"hold\") } }.onTap { log.append(\"tap\") }.frame(";
-            source = source.replace("to: to) } } }.frame(", around);
-        }
+        let row = if round % 2 == 1 { PILE } else { ROW };
+        let mut written = page_that_keys_can_work(&mut random, Shape { row, has_taps_around: round % 4 < 2 });
         if round % 3 == 0 {
-            source = source.replacen("VStack {\n", &format!("VStack {{\n{}", controls_that_move(&mut random)), 1);
+            written.body.insert_str(0, &controls_that_move(&mut random));
         }
+        let source = written.source();
         println!("REPEATED\n{source}");
         let mut page = Page::open_quiet(&source, SIZE).find_links();
         for _ in 0..8 {
@@ -965,7 +1064,9 @@ fn what_a_click_does_a_key_does_too() {
     let mut random = Random(setting("LOOM_CLICKED_SEED", 0x9E6C_63D0_876A_68EE));
     let mut all = 0;
     for round in 0..setting("LOOM_CLICKED_ROUNDS", 12) {
-        let mut page = Page::open_quiet(&page_that_keys_can_work(&mut random), SIZE);
+        let source = page_that_keys_can_work(&mut random, USUAL).source();
+        println!("PAGE\n{source}");
+        let mut page = Page::open_quiet(&source, SIZE);
         if round % 2 == 1 {
             turn(&mut page, false);
         }

@@ -1333,7 +1333,12 @@ impl Model {
     }
 }
 
-fn random_rows(random: &mut Random) -> String {
+fn old_page_with_rules(random: &mut Random) -> String {
+    let (open, close) = [
+        ("ScrollView { List(spacing: 0) {", "} }"),
+        ("VStack(spacing: 0) {", "}"),
+        ("ScrollView(.horizontal) { List(.horizontal, spacing: 0) {", "} }"),
+    ][random.below(3)];
     let mut rule = |name: &str| {
         let conditions = [
             "r == a",
@@ -1349,7 +1354,43 @@ fn random_rows(random: &mut Random) -> String {
         format!("Text(\"{name} \\(r)\").frame(width: 60, height: 40).{rule}({condition})")
     };
     let (one, other) = (rule("one"), rule("other"));
-    match random.below(7) {
+    let row = rows_of(random.below(7), one, other);
+    format!(
+        "state rows = []\nstate a = 0\nstate b = 0\n{open}\nfor r, i in rows key r % 50 {{\n{row}\n}}.onMove {{ rows.move(from: from, to: to) }}\n{close}"
+    )
+}
+
+fn page_with_rules(random: &mut Random) -> String {
+    let (open, close) = [
+        ("ScrollView { List {", "} }"),
+        ("VStack(alignment: .center) {", "}.justify(.center)"),
+        ("ScrollView(.horizontal) { List(.horizontal) {", "} }"),
+    ][random.below(3)];
+    let mut rule = |name: &str| {
+        let conditions = [
+            "r == a",
+            "r % 5 == b",
+            "i % 7 == b + 2",
+            "b == 1",
+            "rows.count() < 9",
+            "rows.findIndex(row => row == r) == b",
+        ];
+        let (sticks, condition) = (random.below(3) == 0, conditions[random.below(conditions.len())]);
+        let text = format!("Text(\"{name} \\(r)\").frame(width: 60, height: 40)");
+        match sticks {
+            true => format!("if {condition} {{ {text}.sticky() }} else {{ {text} }}"),
+            false => format!("{text}.movable(!({condition}))"),
+        }
+    };
+    let (one, other) = (rule("one"), rule("other"));
+    let row = rows_of(random.below(7), one, other);
+    format!(
+        "component Page {{\nstate rows: [int] = []\nstate a = 0\nstate b = 0\n{open}\nfor r, i in rows key r % 50 {{\n{row}\n}}.onMove {{ e =>\nlet end = e.before == nil ? rows.count() : rows.findIndex(r => r % 50 == e.before)\nrows.move(from: rows.findIndex(r => r % 50 == e.key), before: end)\n}}\n{close}\n}}\n"
+    )
+}
+
+fn rows_of(kind: usize, one: String, other: String) -> String {
+    match kind {
         0 | 1 => one,
         2 => format!("if r % 3 == b {{ {one} }} else {{ {other} }}"),
         3 => format!("if r % 4 != b {{ {one} }}"),
@@ -1361,6 +1402,15 @@ fn random_rows(random: &mut Random) -> String {
 
 #[test]
 fn random_rows_say_the_moves_that_are_worked_out_anew() {
+    random_rows_move(page_with_rules);
+}
+
+#[test]
+fn random_rows_of_an_old_page_say_the_moves_that_are_worked_out_anew() {
+    random_rows_move(old_page_with_rules);
+}
+
+fn random_rows_move(write: impl Fn(&mut Random) -> String) {
     let give = |page: &mut Page, name: &str, value: Value| {
         let slot = page.view.slot(name).unwrap();
         page.view.set(slot, value);
@@ -1369,18 +1419,9 @@ fn random_rows_say_the_moves_that_are_worked_out_anew() {
     let seed = setting("LOOM_RULED_SEED", 1);
     for seed in seed..seed + setting("LOOM_RULED_ROUNDS", 100) {
         let mut random = Random(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
-        let (open, close) = [
-            ("ScrollView { List(spacing: 0) {", "} }"),
-            ("VStack(spacing: 0) {", "}"),
-            ("ScrollView(.horizontal) { List(.horizontal, spacing: 0) {", "} }"),
-        ][random.below(3)];
-        let row = random_rows(&mut random);
-        let mut page = Page::open(
-            &format!(
-                "state rows = []\nstate a = 0\nstate b = 0\n{open}\nfor r, i in rows key r % 50 {{\n{row}\n}}.onMove {{ rows.move(from: from, to: to) }}\n{close}"
-            ),
-            SIZE,
-        );
+        let source = write(&mut random);
+        println!("seed {seed}\n{source}");
+        let mut page = Page::open(&source, SIZE);
         give(&mut page, "rows", listed(&(0..random.below(40) as i64).collect::<Vec<_>>()));
         page.step();
         for _ in 0..30 {

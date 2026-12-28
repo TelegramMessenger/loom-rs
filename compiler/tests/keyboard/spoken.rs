@@ -708,76 +708,115 @@ pub fn says_about(random: &mut Random, n: usize) -> String {
     let s = random.below(4);
     match random.below(22) {
         0 => format!(r#".accessibility("Says \(s{s})")"#),
-        1 => format!(r#".accessibility(role: s{s} == 1 ? "button" : "group")"#),
-        2 => format!(r#".accessibility(role: "checkBox", value: s{s} == 1)"#),
-        3 => format!(r#".accessibility(role: "radioButton", selected: s{s} == 1)"#),
-        4 => format!(r#".accessibility(value: "v\(s{s})", help: s{s} == 1 ? "help" : "")"#),
-        5 => format!(r#".accessibility("", role: s{s} == 0 ? "none" : "heading")"#),
-        6 => ".accessibility(\"\", role: \"groupWithChildren\")".into(),
-        7 => ".accessibility(\"Tabs\", role: \"tabGroup\")".into(),
-        8 => format!(
-            r#".accessibilityAction(s{s} == 1 ? ["a", "", "b"] : ["c"]) {{ log.append("named {n} \(action)") }}"#
-        ),
-        9 => format!(r#".onMenu {{ log.append("menu {n} \(x) \(y)") }}"#),
+        1 => format!(r#".accessibility(role: s{s} == 1 ? .button : .group)"#),
+        2 => format!(r#".accessibility(role: .checkBox, selected: s{s} == 1)"#),
+        3 => format!(r#".accessibility(role: .radioButton, selected: s{s} == 1)"#),
+        4 => format!(r#".accessibility(value: "v\(s{s})", hint: s{s} == 1 ? "help" : "")"#),
+        5 => format!(r#".accessibility("", role: .heading, hidden: s{s} == 0)"#),
+        6 => r#".accessibility("", role: .tabs)"#.into(),
+        7 => r#".accessibility("Tabs", role: .tabs)"#.into(),
+        8 => {
+            let names = format!(r#"(s{s} == 1 ? ["a", "", "b"] : ["c"])"#);
+            format!(r#".onAccessibilityAction{names} {{ i => log.append("named {n} \({names}[i])") }}"#)
+        }
+        9 => format!(r#".onMenu {{ e => log.append("menu {n} \(e.x) \(e.y)") }}"#),
         10 => format!(r#".onLongPress {{ log.append("hold {n}") }}"#),
-        11 => format!(r#".onTap {{ log.append("tap {n} \(x) \(y)") }}"#),
+        11 => format!(r#".onTap {{ e => log.append("tap {n} \(e.x) \(e.y)") }}"#),
         16 => format!(r#".onTap {{ log.append("tap {n}"); s{s} = (s{s} + 1) % 3 }}"#),
         17 => format!(r#".onAccessibilityPress {{ log.append("press {n}") }}"#),
-        18 => format!(
-            r#".reveal(leading: [["id": "l{n}", "title": "L"]], trailing: [["id": "t{n}", "title": "T"]]) {{ log.append("swipe {n} \(action)") }}"#
-        ),
-        19 => ".takesFocus(false)".into(),
+        18 => {
+            let action = |id: &str, title: &str| format!(r#"[RevealAction(id: "{id}{n}", title: "{title}")]"#);
+            let (leading, trailing) = (action("l", "L"), action("t", "T"));
+            format!(
+                r#".reveal(leading: {leading}, trailing: {trailing}).onReveal {{ action => log.append("swipe {n} \(action)") }}"#
+            )
+        }
+        19 => ".focusable(false)".into(),
         20 => format!(".focusable(s{s} == 1)"),
-        14 => format!(r#".accessibility(role: s{s} == 1 ? "groupWithChildren" : "button")"#),
-        15 => format!(r#".accessibility(role: s{s} == 1 ? "tabGroup" : "group")"#),
+        14 => format!(r#".accessibility(role: s{s} == 1 ? .tabs : .button)"#),
+        15 => format!(r#".accessibility(role: s{s} == 1 ? .tabs : .group)"#),
         12 => format!(".disabled(s{s} == 1)"),
         13 => format!(".hidden(s{s} == 1)"),
         _ => String::new(),
     }
 }
 
-pub fn items(random: &mut Random, depth: usize, out: &mut String) {
+fn says_about_a_control(control: &str, random: &mut Random, n: usize) -> String {
+    let says = says_about(random, n).replace(" \\(e.x) \\(e.y)", "");
+    match says.split_once(", selected:") {
+        Some((role, _)) => format!("{role})"),
+        None if control.starts_with("TextField") && says.starts_with(".onTap") => String::new(),
+        None => says,
+    }
+}
+
+pub const HEAD: &str = "component Page {
+state log: [string] = []
+state name = \"\"
+state on = false
+state level = 0.5
+state titles = [\"x\", \"y\"]
+state rows = [1, 2, 3]
+state s0 = 0
+state s1 = 0
+state s2 = 0
+state s3 = 0
+func move(key: int, before: int?) {
+    let end = before == nil ? rows.count() : rows.findIndex(r => r == before)
+    rows.move(from: rows.findIndex(r => r == key), before: end)
+}
+";
+
+pub type Stack = [&'static str; 2];
+
+pub const COLUMN: Stack = ["VStack(spacing: 8, alignment: .center) {", "}.justify(.center)"];
+pub const ROW: Stack = ["HStack(spacing: 8) {", "}.justify(.center)"];
+pub const TITLES: &str = "{ for title, i in titles key i { Option(i) { Text(title) } } }";
+
+pub fn items(random: &mut Random, depth: usize, row: Stack, out: &mut String) {
     for _ in 0..1 + random.below(3) {
         let n = out.len();
         let s = random.below(4);
         let (open, close) = match random.below(if depth == 0 { 9 } else { 16 }) {
-            0 => (format!(r#"Button("b\(s{s})") {{ log.append("button {n}") }}"#), ""),
+            0 => (format!(r#"Button("b\(s{s})")"#), "button"),
             1 | 2 => (format!(r#"Text(s{s} == 2 ? "" : "t\(s{s})")"#), ""),
-            3 => (
-                format!(r#"Text {{ Span("a"); Span("b").link("c"); Span("\(s{s})").link(s{s} == 0 ? "c" : "e") }}"#),
-                "",
-            ),
-            4 => (format!("{}(isOn: $on)", ["Toggle", "CheckBox", "RadioButton"][n % 3]), ""),
-            5 => (format!("Slider(value: $level, step: s{s} * 0.1)"), ""),
-            6 if n.is_multiple_of(2) => ("Segments(titles: titles, binding: $s0)".into(), ""),
-            6 => ("ComboBox(titles: titles, selected: s0).onChange { s0 = newValue }".into(), ""),
-            7 => ("Image(\"star\")".into(), ""),
-            8 => (format!(r#"TextField("Field \(s{s})", text: $name)"#), ""),
-            9 => (format!("if s{s} != 1 {{"), "if"),
-            10 => (format!("for r in range(s{s} + 1) key r {{"), "for"),
-            11 => (format!("ScrollView {{ Rect().frame(height: s{s} * 100);"), "box"),
-            12 => ("ScrollView { List { for r in rows key r {".into(), "list"),
-            _ => (["HStack {", "VStack {"][random.below(2)].into(), "box"),
+            3 => {
+                (format!(r#"Text {{ Span("a") Span("b").link("c") Span("\(s{s})").link(s{s} == 0 ? "c" : "e") }}"#), "")
+            }
+            4 => (["Toggle($on)", "CheckBox($on)", "RadioButton($on, true)"][n % 3].into(), "control"),
+            5 => (format!("Slider($level, step: s{s} * 0.1)"), "control"),
+            6 if n.is_multiple_of(2) => (format!("Segments($s0) {TITLES}"), "control"),
+            6 => (format!("ComboBox(s0) {TITLES}.onChange {{ now => s0 = now }}"), "control"),
+            7 => ("Image(.star)".into(), ""),
+            8 => (format!(r#"TextField($name, placeholder: "Field \(s{s})")"#), "control"),
+            9 => (format!("if s{s} != 1 {{"), "}"),
+            10 => (format!("for r in range(s{s} + 1) {{"), "}"),
+            11 => (format!("ScrollView {{ Rectangle().frame(height: s{s} * 100)"), "}.frame(height: 150)"),
+            12 => ("ScrollView { List { for r in rows {".into(), "list"),
+            _ => {
+                let [open, close] = [row, COLUMN][random.below(2)];
+                (open.into(), close)
+            }
         };
         out.push_str(&open);
-        if !close.is_empty() {
+        if !["", "button", "control"].contains(&close) {
             out.push('\n');
-            items(random, depth - 1, out);
-            out.push('}');
+            items(random, depth - 1, row, out);
         }
         match close {
-            "if" | "for" => {}
+            "}" => out.push('}'),
             "list" => {
-                *out += &format!(" }}{} }}.frame(height: 150){}", says_about(random, n), says_about(random, n + 1))
+                *out += &format!("}} }}{} }}.frame(height: 150){}", says_about(random, n), says_about(random, n + 1))
             }
-            "box" if open.starts_with("Scroll") => *out += &format!(".frame(height: 150){}", says_about(random, n)),
-            _ if ["TextField", "Segments", "ComboBox", "Slider", "Toggle", "CheckBox", "RadioButton"]
-                .iter()
-                .any(|k| open.starts_with(k)) =>
-            {
-                *out += &says_about(random, n).replace(" \\(x) \\(y)", "")
+            "control" => *out += &says_about_a_control(&open, random, n),
+            "button" => {
+                let says = says_about(random, n);
+                if !says.starts_with(".onTap") {
+                    *out += &format!(r#".onTap {{ log.append("button {n}") }}"#);
+                }
+                *out += &says;
             }
-            _ => *out += &says_about(random, n),
+            _ => *out += &format!("{close}{}", says_about(random, n)),
         }
         out.push('\n');
     }
@@ -789,10 +828,9 @@ pub fn setting(name: &str, default: u64) -> u64 {
 
 pub fn random_page(random: &mut Random) -> String {
     let mut body = String::new();
-    items(random, 3, &mut body);
-    let source = format!(
-        "state log = []\nstate name = \"\"\nstate on = false\nstate level = 0.5\nstate titles = [\"x\", \"y\"]\nstate rows = [1, 2, 3]\nstate s0 = 0\nstate s1 = 0\nstate s2 = 0\nstate s3 = 0\nVStack {{\n{body}}}\n"
-    );
+    items(random, 3, ROW, &mut body);
+    let [open, close] = COLUMN;
+    let source = format!("extern image star\n{HEAD}{open}\n{body}{close}\n}}\n");
     println!("PAGE\n{source}");
     source
 }
@@ -802,7 +840,7 @@ pub fn random_change(random: &mut Random) -> (&'static str, Value) {
         0 => ("on", Value::Bool(random.below(2) == 0)),
         1 => ("level", Value::Double(random.below(4) as f64 / 4.0)),
         2 => ("name", Value::string(["", "Ada"][random.below(2)])),
-        3 => ("titles", Value::list((0..random.below(4)).map(|i| Value::Int(i as i64)).collect())),
+        3 => ("titles", Value::list((0..random.below(4)).map(|i| Value::string(&i.to_string())).collect())),
         4 | 5 => {
             let mut rows: Vec<i64> = (0..random.below(30) as i64).collect();
             let from = random.below(8).min(rows.len());

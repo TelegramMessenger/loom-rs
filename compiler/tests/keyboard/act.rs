@@ -118,7 +118,7 @@ impl Pair {
         Pair {
             usual: Page::open(source, SIZE),
             read: Page::open(source, SIZE),
-            has_unsaid: source.contains("\"none\""),
+            has_unsaid: ["\"none\"", ", hidden: "].iter().any(|says| source.contains(says)),
             ways: BTreeMap::new(),
         }
     }

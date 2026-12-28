@@ -3,8 +3,7 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
 
-use loom_compiler::libraries::Libraries;
-use loom_compiler::{Options, compile};
+use loom_compiler::next::{Options, compile};
 use loom_page::drawing::{CHANGE_ADDED, Content, Entry, Kind, Look, Text};
 use loom_page::host::{Format, Host};
 use loom_page::layout::{Rect, TextSize};
@@ -136,20 +135,18 @@ impl Around {
     }
 }
 
-const STATES: &str = r#"state env_radius = 12
-state env_open = false
-state wide = false
+const STATES: &str = r#"state wide = false
 state shown = false
 state away = false
 state word = "one"
 state rows = [1, 2, 3]
-on widen() { withAnimation(0.6) { wide = !wide } }
-on widennow() { wide = !wide }
-on show() { withAnimation(0.6) { shown = !shown } }
-on shownow() { shown = !shown }
-on hide() { away = !away }
-on say() { word = word == "one" ? "three" : "one" }
-on turn() { withAnimation(0.5) { rows = rows[0] == 1 ? [3, 1, 4] : [1, 2, 3] } }
+public func widen() { withAnimation(.easeOut(0.6)) { wide = !wide } }
+public func widennow() { wide = !wide }
+public func show() { withAnimation(.easeOut(0.6)) { shown = !shown } }
+public func shownow() { shown = !shown }
+public func hide() { away = !away }
+public func say() { word = word == "one" ? "three" : "one" }
+public func turn() { withAnimation(.easeOut(0.5)) { rows = rows[0] == 1 ? [3, 1, 4] : [1, 2, 3] } }
 "#;
 
 const EVENTS: [&str; 7] = ["widen", "widennow", "show", "shownow", "hide", "say", "turn"];
@@ -157,25 +154,30 @@ const EVENTS: [&str; 7] = ["widen", "widennow", "show", "shownow", "hide", "say"
 const MOVES: [&str; 5] = [
     "",
     "",
-    ".animation(duration: 1, curve: \"linear\")",
-    ".animation(duration: 0.4, delay: 0.2)",
-    ".colorAnimation(duration: 1, curve: \"linear\")",
+    ".animation(.linear(1), for: .all)",
+    ".animation(.easeOut(0.4).delay(0.2), for: .all)",
+    ".animation(.linear(1), for: .color)",
 ];
 
-const TRANSITIONS: [&str; 5] =
-    ["", ".transition(.fade)", ".transition(.scale)", ".transition(.slideLeading)", ".transition(\"none\")"];
+const TRANSITIONS: [&str; 5] = [
+    "",
+    ".transition(.fade, .linear(0.2))",
+    ".transition(.scale(from: 0.6) + .fade, out: .fade, .easeOut(0.3))",
+    ".transition(.slide(.leading) + .fade, out: .fade, .easeOut(0.2))",
+    ".transition(.none)",
+];
 
 const WHEN: [&str; 7] =
-    ["env_open", "!env_open", "env_radius > 20", "shown", "!shown", "away && !env_open", "shown && env_radius <= 20"];
+    ["env.open", "!env.open", "env.radius > 20", "shown", "!shown", "away && !env.open", "shown && env.radius <= 20"];
 
 fn piece(random: &mut Random, n: usize) -> String {
     let (moves, other) = (random.of_these(&MOVES), random.of_these(&MOVES));
     let (transition, when) = (random.of_these(&TRANSITIONS), random.of_these(&WHEN));
-    let card = "Rect().background(.card)";
+    let card = "Rectangle().background(.card)";
     match random.below(12) {
-        0 => format!("{card}.frame(width: env_radius, height: 5).cornerRadius(3){moves}.id(\"p{n}\")"),
+        0 => format!("{card}.frame(width: env.radius, height: 5).cornerRadius(3){moves}.id(\"p{n}\")"),
         1 => format!("{card}.frame(width: wide ? 80 : 40, height: 5){moves}.id(\"p{n}\")"),
-        2 => format!("Text(env_open ? \"a longer text\" : \"short\"){moves}.id(\"p{n}\")"),
+        2 => format!("Text(env.open ? \"a longer text\" : \"short\"){moves}.id(\"p{n}\")"),
         3 => format!("{card}.frame(width: 9, height: 5).opacity({when} ? 0.5 : 1).offset(x: 3){moves}.id(\"p{n}\")"),
         4 => format!("if {when} {{ {card}.frame(width: 8, height: 5){transition}{moves}.id(\"p{n}\") }}"),
         5 => format!(
@@ -186,14 +188,14 @@ fn piece(random: &mut Random, n: usize) -> String {
             "if {when} {{\n{card}.frame(width: 7, height: 5){moves}.matchedGeometry(\"m{n}\").id(\"p{n}a\")\n}} else {{\n\
              {card}.frame(width: 9, height: 8){other}.matchedGeometry(\"m{n}\").id(\"p{n}b\")\n}}"
         ),
-        7 => format!("Text({when} ? \"large\" : word).contentTransition(\"fade\"){moves}.id(\"p{n}\")"),
+        7 => format!("Text({when} ? \"large\" : word).textTransition(.fade){moves}.id(\"p{n}\")"),
         8 => format!(
-            "Rect().frame(width: 5, height: 5)\
-             .keyframes(background: [.card, .text], opacity: [1, 0], duration: 2, repeat: true).id(\"p{n}\")"
+            "Rectangle().frame(width: 5, height: 5)\
+             .keyframes(background: [.card, .text], opacity: [1, 0], duration: 2, repeat: .forever).id(\"p{n}\")"
         ),
         9 => format!(
             "HStack(spacing: 4) {{\n{card}.frame(width: 6, height: 5){other}\nSpacer()\nText(word)\n}}\
-             .frame(width: wide ? 120 : 60 + env_radius){moves}.id(\"p{n}\")"
+             .frame(width: wide ? 120 : 60 + env.radius){moves}.id(\"p{n}\")"
         ),
         10 => format!(
             "for row in rows key row {{\n\
@@ -208,24 +210,22 @@ fn piece(random: &mut Random, n: usize) -> String {
 }
 
 fn written(random: &mut Random) -> String {
-    let meta = random.of_these(&["", "meta structuralAnimation = 0.5\n"]);
+    let content = random.of_these(&["", ".contentAnimation(.easeOut(0.5))"]);
     let count = 3 + random.below(6);
     let pieces: Vec<String> = (0..count).map(|n| piece(random, n)).collect();
-    format!("{meta}{STATES}VStack(alignment: .leading, spacing: 0) {{\n{}\nSpacer()\n}}\n", pieces.join("\n"))
+    page(STATES, &format!("VStack {{\n{}\nSpacer()\n}}{content}", pieces.join("\n")))
+}
+
+fn page(states: &str, body: &str) -> String {
+    format!(
+        "extern color card, text\nenvironment radius: number = 12\nenvironment open: bool = false\n\
+         component Page {{\n{states}{body}\n}}\n"
+    )
 }
 
 fn compiled(source: &str) -> Document {
-    let libraries = Libraries::standard();
-    let options =
-        Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false, pixels: false };
-    let source = format!("title \"T\"\n{source}");
-    let mut document = compile(&source, &options).unwrap_or_else(|e| panic!("{e}\n{source}")).document;
-    for state in &mut document.state {
-        if let Some(name) = state.name.strip_prefix("env_") {
-            state.name = format!("env.{name}").into();
-        }
-    }
-    document
+    let options = Options { component: Some("Page"), ..Options::default() };
+    compile(source, &options).unwrap_or_else(|e| panic!("{e}\n{source}")).document
 }
 
 struct Opened {
@@ -566,16 +566,16 @@ fn random_environments_play_nothing_but_what_has_an_animation() {
     }
 }
 
-const PULSE: &str = r#"VStack(alignment: .leading, spacing: 0) {
-    Rect().frame(width: 5, height: 5).keyframes(background: [.card, .text], duration: 2, repeat: true).id("pulse")
+const PULSE: &str = r#"VStack {
+    Rectangle().frame(width: 5, height: 5)
+        .keyframes(background: [.card, .text], duration: 2, repeat: .forever).id("pulse")
     Spacer()
-}
-"#;
+}"#;
 
 #[test]
 fn key_frames_take_the_new_colors_also_with_another_size_in_the_same_update() {
     for width in [300.0, 400.0] {
-        let mut opened = Opened::new(&compiled(PULSE), &FIRST, 300.0);
+        let mut opened = Opened::new(&compiled(&page("", PULSE)), &FIRST, 300.0);
         opened.view.update(1.0);
         let dark = Around { card: CARDS[1], ..FIRST };
         opened.surround(&dark);
@@ -589,16 +589,15 @@ fn key_frames_take_the_new_colors_also_with_another_size_in_the_same_update() {
     }
 }
 
-const OWN: &str = r#"VStack(alignment: .leading, spacing: 0) {
-    Rect().frame(width: 10, height: 5).animation(duration: 1, curve: "linear").id("own")
+const OWN: &str = r#"VStack {
+    Rectangle().frame(width: 10, height: 5).animation(.linear(1), for: .all).id("own")
     Spacer()
-}
-"#;
+}"#;
 
 #[test]
 fn a_page_that_turns_round_and_back_before_an_update_moves_nothing() {
     for measures in [false, true] {
-        let mut opened = Opened::new(&compiled(OWN), &FIRST, 300.0);
+        let mut opened = Opened::new(&compiled(&page("", OWN)), &FIRST, 300.0);
         opened.view.update(1.0);
         for right_to_left in [true, false] {
             opened.surround(&Around { right_to_left, ..FIRST });

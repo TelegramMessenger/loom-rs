@@ -4,9 +4,9 @@ use std::rc::Rc;
 
 use loom_compiler::dump::{dump, value as print};
 use loom_compiler::libraries::{Libraries, Library};
-use loom_compiler::{Options, Prelude, compile};
+use loom_compiler::{Options, Prelude, compile, next};
 use loom_page::machine::{Machine, Program};
-use loom_page::{Record, Value, vm};
+use loom_page::{Document, Record, Value, vm};
 
 struct Random(u64);
 
@@ -242,13 +242,20 @@ fn mutated_pages_run_the_same_on_both_interpreters() {
     assert!(compared > compiled * 10, "only {compared} expressions compared");
 }
 
+fn written(source: &str) -> Document {
+    let options = next::Options { component: Some("Page"), ..next::Options::default() };
+    next::compile(source, &options).unwrap_or_else(|e| panic!("{e}\n{source}")).document
+}
+
 #[test]
 fn integer_arithmetic_stays_integer_on_both_interpreters() {
-    let standard = Libraries::standard();
-    let options =
-        Options { prelude: None, libraries: &standard, resolver: None, source_id: None, lints: false, pixels: false };
-    let source = "title \"Sums\"\nstate n = 3\nfunc gap() = 8 - 15 + 14\nText(\"x\").frame(width: gap(), height: n * 2 - 1 + n)\n";
-    let document = compile(source, &options).unwrap().document;
+    let document = written(
+        r#"component Page {
+            state n = 3
+            func gap() -> int { return n + 5 - 15 + 14 }
+            Text("x").frame(width: gap(), height: n * 2 - 1 + n)
+        }"#,
+    );
     let program = Program::prepare(&document.exprs);
     let mut machine = Machine::new(&program);
     let slots = [Value::Int(3)];
@@ -265,13 +272,17 @@ fn integer_arithmetic_stays_integer_on_both_interpreters() {
 }
 
 fn stops_together(functions: &str, call: &str) {
-    let standard = Libraries::standard();
-    let options =
-        Options { prelude: None, libraries: &standard, resolver: None, source_id: None, lints: false, pixels: false };
-    let source = format!(
-        "state out = 0\n{functions}\non step(n) {{\n    out = reduce(range(100000), 0, (s, i) => s + {call})\n}}\nText(\"x\")\n"
-    );
-    let document = compile(&source, &options).unwrap().document;
+    let document = written(&format!(
+        "type Row {{ y: int }}
+        type One {{ u: int }}
+        type Two {{ u: int, w: int }}
+        component Page {{
+            state out = 0
+            {functions}
+            public func step() {{ out = range(100000).reduce(0, (s, i) => s + {call}) }}
+            Text(\"x\")
+        }}"
+    ));
     let program = Program::prepare(&document.exprs);
     let mut machine = Machine::new(&program);
     let mut stack = Vec::new();
@@ -303,10 +314,10 @@ fn stops_together(functions: &str, call: &str) {
 
 #[test]
 fn the_step_limit_stops_both_interpreters_after_a_field_read_in_arithmetic() {
-    stops_together("func f(e) {\n    let q = [u: e.y]\n    return q.u * 2\n}\n", "f([y: i])");
+    stops_together("func f(e: Row) -> int { let q = One(u: e.y); return q.u * 2 }", "f(Row(y: i))");
 }
 
 #[test]
 fn the_step_limit_stops_both_interpreters_inside_arithmetic_on_fields() {
-    stops_together("func f(e) {\n    let q = [u: 0, w: e.y]\n    return q.u * 2 + q.w\n}\n", "f([y: i])");
+    stops_together("func f(e: Row) -> int { let q = Two(u: 0, w: e.y); return q.u * 2 + q.w }", "f(Row(y: i))");
 }

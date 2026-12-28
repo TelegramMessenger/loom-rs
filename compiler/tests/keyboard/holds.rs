@@ -14,34 +14,40 @@ const OTHERS: [u32; 4] = [MOVE, DOWN, UP, CANCEL];
 
 fn random_rows(random: &mut Random) -> String {
     let mut some = |of: usize, text: &'static str| if random.below(of) == 0 { text } else { "" };
-    let handle = some(4, "Rect().frame(width: 40, height: 40).moveHandle().id(\"handle\\(r)\")");
+    let handle = some(4, "Rectangle().frame(width: 40, height: 40).moveHandle().id(\"handle\\(r)\")");
     let drag = some(5, ".onDrag { log.append(\"drag\") }");
     let tap = some(2, ".onTap { log.append(\"tap\") }");
     let long = some(4, ".onLongPress { log.append(\"held\") }");
     let menu = some(3, ".onMenu { log.append(\"held\") }");
     let around = some(2, ".onMenu { log.append(\"held\"); if changes { rows = [3, 4, 5] } }");
     let changes = some(2, "!");
-    let moves = [".onMove { rows.move(from: from, to: to) }", ".onMove {}"][random.below(2)];
+    let moves = [".onMove { e => move(e.key, e.before) }", ".onMove { }"][random.below(2)];
     let (list, end) = [("", ""), ("ScrollView { List {", "} }.frame(width: 200, height: 200)")][random.below(2)];
     format!(
         r#"
+component Page {{
 state rows = [1, 2, 3, 4]
 state locked = 0
 state level = 0.5
-state log = []
+state log: [string] = []
 state changes = {changes}false
-VStack(spacing: 0) {{
-    Button("Top") {{}}.frame(width: 200, height: 40).id("top")
+func move(key: int, before: int?) {{
+    let end = before == nil ? rows.count() : rows.findIndex(r => r == before)
+    rows.move(from: rows.findIndex(r => r == key), before: end)
+}}
+VStack(alignment: .center) {{
+    Button("Top").onTap {{ }}.frame(width: 200, height: 40).id("top")
     {list}
-    for r in rows key r {{
-        HStack {{
+    for r in rows {{
+        HStack(spacing: 8) {{
             {handle}
             Text("row \(r)"){drag}
-            if r == 4 {{ Slider(value: $level).frame(width: 60, height: 20).id("slider") }}
-        }}.frame(width: 200, height: 40){tap}{long}{menu}.id("row\(r)").moveDisabled(r == locked)
+            if r == 4 {{ Slider($level).frame(width: 60, height: 20).id("slider") }}
+        }}.justify(.center).frame(width: 200, height: 40){tap}{long}{menu}.id("row\(r)").movable(r != locked)
     }}{moves}
     {end}
-}}{around}
+}}.justify(.center){around}
+}}
 "#
     )
 }

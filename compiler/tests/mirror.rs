@@ -3,8 +3,7 @@ use std::fmt::Write;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use loom_compiler::libraries::Libraries;
-use loom_compiler::{Options, compile};
+use loom_compiler::next::{Options, compile};
 use loom_page::Value;
 use loom_page::curve::Curve;
 use loom_page::drawing::{CHANGE_ADDED, CHANGE_ANIMATIONS, Content, Look, Style, Text};
@@ -74,12 +73,17 @@ struct Page {
 }
 
 const CURVES: [&str; 5] = [
-    ".animation(duration: 1)",
-    ".animation(.bouncy)",
-    ".animation(duration: 1, delay: 0.2)",
-    ".animation(duration: 0.4, curve: \"linear\")",
-    ".animation(duration: 2, curve: \"easeInOut\")",
+    ".animation(.easeOut(1), for: .all)",
+    ".animation(.spring(duration: 0.5, bounce: 0.3), for: .all)",
+    ".animation(.easeOut(1).delay(0.2), for: .all)",
+    ".animation(.linear(0.4), for: .all)",
+    ".animation(.easeInOut(2), for: .all)",
 ];
+
+const MOVES: &str = ".onMove { e =>
+    let to = e.before == nil ? rows.count() : rows.findIndex(row => row == e.before)
+    rows.move(from: rows.findIndex(row => row == e.key), before: to)
+}";
 
 impl Page {
     fn has(&self, feature: &str) -> bool {
@@ -98,37 +102,41 @@ impl Page {
 
     fn moves(&mut self, out: &mut String, feature: &str) {
         if self.has(feature) && !self.random.one_in(3) {
-            *out += if self.has("curves") { self.random.of_these(&CURVES) } else { self.curve };
+            let curve = if self.has("curves") { self.random.of_these(&CURVES) } else { self.curve };
+            if let Some(still) = CURVES.iter().find_map(|curve| out.strip_suffix(curve)) {
+                out.truncate(still.len());
+            }
+            *out += curve;
         }
     }
 
     fn leaf(&mut self) -> String {
         let mut out = match self.random.below(8) {
-            0 => format!("Text({} ? \"one\" : \"two and three\").contentTransition(.fade)", self.state()),
+            0 => format!("Text({} ? \"one\" : \"two and three\").textTransition(.fade)", self.state()),
             1 => format!("Text({} ? \"On\" : \"Switched off\")", self.state()),
-            2 => format!("Rect().fill(\"red\").frame(height: {})", self.number(6, 20)),
+            2 => format!("Rectangle().fill(.red).frame(height: {})", self.number(6, 20)),
             3 => format!(
-                "Rect().fill(\"red\").frame(width: {}, height: 10).offset(x: {})",
+                "Rectangle().fill(.red).frame(width: {}, height: 10).offset(x: {})",
                 self.number(6, 60),
                 self.number(0, 20)
             ),
             4 => format!("Text(\"word\").frame(width: {})", self.number(30, 80)),
             6 if self.has("others") => {
                 let state = self.state();
-                let control = self.random.of_these(&["Toggle(value: STATE)", "Slider(STATE ? 0.2 : 0.8)", "Divider()"]);
+                let control = self.random.of_these(&["Toggle(STATE)", "Slider(STATE ? 0.2 : 0.8)", "Divider()"]);
                 control.replace("STATE", state)
             }
             5 if self.has("keys") => {
                 let track = self.random.of_these(&["x: [0, 12, 4]", "opacity: [0.2, 1]"]);
                 format!(
-                    "Rect().fill(\"red\").frame(width: 20, height: 10).keyframes({track}, duration: 0.8, restart: a)"
+                    "Rectangle().fill(.red).frame(width: 20, height: 10).keyframes({track}, duration: 0.8, restart: a)"
                 )
             }
-            _ => format!("Rect().fill(\"red\").frame(width: {}, height: {})", self.number(6, 60), self.number(6, 20)),
+            _ => format!("Rectangle().fill(.red).frame(width: {}, height: {})", self.number(6, 60), self.number(6, 20)),
         };
         if self.random.one_in(5) {
             out += self.random.of_these(&[
-                ".alignSelf(.trailing)",
+                ".alignSelf(SIDE)",
                 ".alignSelf(.center)",
                 ".margin(leading: 6)",
                 ".margin(trailing: 8)",
@@ -138,14 +146,15 @@ impl Page {
         out
     }
 
-    fn comes_and_goes(&mut self, view: String) -> String {
+    fn comes_and_goes(&mut self, view: String, own: &str) -> String {
         let transition = self.random.of_these(&[
             "",
-            ".transition(.fade)",
-            ".transition(.slideTrailing)",
-            ".transition(.slideLeading)",
-            ".transition(.scale)",
+            ".transition(.fade, .linear(0.2))",
+            ".transition(.slide(.trailing) + .fade, out: .fade, .easeOut(0.2))",
+            ".transition(.slide(.leading) + .fade, out: .fade, .easeOut(0.2))",
+            ".transition(.scale(from: 0.6) + .fade, out: .fade, .easeOut(0.3))",
         ]);
+        let transition = if transition.is_empty() { own } else { transition };
         let not = self.random.of_these(&["", "!"]);
         let state = self.state();
         if self.has("hidden") && self.random.one_in(2) {
@@ -157,16 +166,19 @@ impl Page {
 
     fn view(&mut self, depth: usize) -> String {
         let view = if depth == 0 || self.random.one_in(4) { self.leaf() } else { self.container(depth) };
-        if self.random.one_in(3) { self.comes_and_goes(view) } else { view }
+        if self.random.one_in(3) { self.comes_and_goes(view, "") } else { view }
     }
 
     fn setting(&mut self) -> String {
-        let badge = "Text(\"new\").padding(horizontal: 4).background(\"blue\").transition(.fade)";
-        let (badge, more) = (self.comes_and_goes(badge.into()), self.comes_and_goes("Text(\"A line below\")".into()));
+        let badge = "Text(\"new\").padding(h: 4).background(.blue)";
+        let (badge, more) = (
+            self.comes_and_goes(badge.into(), ".transition(.fade, .linear(0.2))"),
+            self.comes_and_goes("Text(\"A line below\")".into(), ""),
+        );
         let mut out = format!(
-            "HStack(spacing: 8) {{\nRect().fill(\"green\").frame(width: 20, height: 20)\n\
-             VStack(alignment: .leading, spacing: 2) {{\nText({} ? \"Name\" : \"A longer name\")\n{more}\n}}\n\
-             Spacer()\nHStack(spacing: 4) {{\n{badge}\nText({} ? \"3\" : \"1,204\")\n}}\n}}.padding(horizontal: 12)",
+            "HStack(spacing: 8) {{\nRectangle().fill(.green).frame(width: 20, height: 20)\n\
+             VStack(spacing: 2) {{\nText({} ? \"Name\" : \"A longer name\")\n{more}\n}}\n\
+             Spacer()\nHStack(spacing: 4) {{\n{badge}\nText({} ? \"3\" : \"1,204\")\n}}\n}}.padding(h: 12)",
             self.state(),
             self.state(),
         );
@@ -176,28 +188,33 @@ impl Page {
 
     fn rows(&mut self) -> String {
         let mut row = format!(
-            "HStack(spacing: 4) {{\nText(\"row \\(row)\")\nSpacer()\nRect().fill(\"red\").frame(width: 10 + row * 2, height: 10)\n}}\
+            "HStack(spacing: 4) {{\nText(\"row \\(row)\")\nSpacer()\nRectangle().fill(.red).frame(width: 10 + row * 2, height: 10)\n}}\
              .transition({})",
-            self.random.of_these(&[".fade", ".slideTrailing", ".slideLeading"])
+            self.random.of_these(&[
+                ".fade, .linear(0.2)",
+                ".slide(.trailing) + .fade, out: .fade, .easeOut(0.2)",
+                ".slide(.leading) + .fade, out: .fade, .easeOut(0.2)",
+            ])
         );
         self.moves(&mut row, "views");
-        let around = self.random.of_these(&["VStack(alignment: .leading, spacing: 2)", "HStack(spacing: 2)"]);
-        let drags = if self.has("drags") { ".onMove { rows.move(from: from, to: to) }" } else { "" };
+        let around = self.random.of_these(&["VStack(spacing: 2)", "HStack(spacing: 2)"]);
+        let drags = if self.has("drags") { MOVES } else { "" };
         format!("{around} {{\nfor row in rows key row {{\n{row}\n}}{drags}\n}}")
     }
 
     fn list(&mut self) -> String {
         let mut row = format!(
-            "HStack(spacing: 4) {{\nText(\"row \\(row)\")\nSpacer()\nText({} ? \"on\" : \"turned off\")\n}}.padding(horizontal: 6)",
+            "HStack(spacing: 4) {{\nText(\"row \\(row)\")\nSpacer()\nText({} ? \"on\" : \"turned off\")\n}}.padding(h: 6)",
             self.state()
         );
-        if self.random.one_in(2) {
-            row += ".sticky(row % 4 == 1)";
-        }
+        let sticks = self.random.one_in(2);
         self.moves(&mut row, "views");
+        if sticks {
+            row = format!("if row % 4 == 1 {{\n{row}.sticky()\n}} else {{\n{row}\n}}");
+        }
         match self.random.below(4) {
-            0 => format!("ScrollView {{\nLazyGrid(columns: 3, spacing: 4) {{\nfor row in rows key row {{\n{row}\n}}\n}}\n}}.frame(height: 40)"),
-            1 => "ScrollView(.horizontal) {\nHList(spacing: 4) {\nfor row in range(b ? 40 : 30) key row {\nText(\"r\\(row)\")\n}\n}\n}.frame(height: 20)".into(),
+            0 => format!("ScrollView {{\nList(spacing: 4, columns: 3) {{\nfor row in rows key row {{\n{row}\n}}\n}}\n}}.frame(height: 40)"),
+            1 => "ScrollView(.horizontal) {\nList(.horizontal, spacing: 4) {\nfor row in range(b ? 40 : 30) key row {\nText(\"r\\(row)\")\n}\n}\n}.frame(height: 20)".into(),
             2 => format!("ScrollView {{\nList(spacing: 2) {{\nfor row in range(a ? 40 : 30) key row {{\n{row}\n}}\n}}\n}}.frame(height: 60)"),
             _ => format!("ScrollView {{\nList {{\nfor row in rows key row {{\n{row}\n}}\n}}\n}}.frame(height: 40)"),
         }
@@ -218,37 +235,47 @@ impl Page {
             let at = self.random.below(inside.len() + 1);
             inside.insert(at, "Spacer()".into());
         }
-        let body = inside.join("\n");
-        let packed = body.replace("Spacer()", "");
         let side = self.random.of_these(&["leading", "trailing", "center"]);
         let gap = self.random.of_these(&["0", "4"]);
         let other = self.has("others") && self.random.one_in(2);
-        let mut out = match self.random.below(if self.has("scrolls") { 8 } else { 6 }) {
-            0 if other => format!("Grid(2, spacing: {gap}) {{\n{packed}\n}}"),
-            1 if other => format!("Wrap({gap}) {{\n{packed}\n}}"),
+        let kind = self.random.below(if self.has("scrolls") { 8 } else { 6 });
+        let in_row = kind == 7 || (kind < 2 && !other) || (kind == 3 && other);
+        let side_here = if in_row { ".center" } else { ".trailing" };
+        let body = inside.join("\n").replace("SIDE", side_here);
+        let packed = body.replace("Spacer()", "");
+        let mut frame = if kind > 5 { vec!["height: 40".to_string()] } else { Vec::new() };
+        let mut out = match kind {
+            0 if other => format!("Grid(columns: 2, spacing: {gap}, rowSpacing: {gap}) {{\n{packed}\n}}"),
+            1 if other => format!("Wrap(spacing: {gap}, rowSpacing: {gap}) {{\n{packed}\n}}"),
             2 if other => format!("ViewThatFits {{\n{packed}\n}}"),
             3 if other => {
-                format!("HStack(spacing: {gap}) {{\nGroup {{\n{packed}\n}}.hidden({})\nText(\"end\")\n}}", self.state())
+                format!(
+                    "HStack(spacing: {gap}) {{\nGroup {{\n{packed}\n}}.hidden({})\nText(\"end\")\n}}.justify(.center)",
+                    self.state()
+                )
             }
-            0 | 1 => format!("HStack(spacing: {gap}) {{\n{body}\n}}"),
+            0 | 1 => format!("HStack(spacing: {gap}) {{\n{body}\n}}.justify(.center)"),
             2 => format!("ZStack(alignment: .{side}) {{\n{packed}\n}}"),
             6 => {
-                format!("ScrollView {{\nVStack(alignment: .leading, spacing: 0) {{\n{packed}\n}}\n}}.frame(height: 40)")
+                format!("ScrollView {{\nVStack {{\n{packed}\n}}.justify(.center)\n}}")
             }
-            7 => format!("ScrollView(.horizontal) {{\nHStack(spacing: 0) {{\n{packed}\n}}\n}}.frame(height: 40)"),
-            _ => format!("VStack(alignment: .{side}, spacing: {gap}) {{\n{body}\n}}"),
+            7 => format!("ScrollView(.horizontal) {{\nHStack {{\n{packed}\n}}.justify(.center)\n}}"),
+            _ => format!("VStack(spacing: {gap}, alignment: .{side}) {{\n{body}\n}}.justify(.center)"),
         };
         if self.random.one_in(3) {
             out += self.random.of_these(&[".padding(6)", ".padding(leading: 10)"]);
         }
         if self.random.one_in(2) {
-            write!(out, ".frame(width: {})", self.number(40, 200)).unwrap();
+            frame.insert(0, format!("width: {}", self.number(40, 200)));
+        }
+        if !frame.is_empty() {
+            write!(out, ".frame({})", frame.join(", ")).unwrap();
         }
         if self.random.one_in(3) {
-            out += ".background(\"gray\")";
+            out += ".background(.gray)";
         }
         if self.has("parts") && self.random.one_in(4) {
-            out += self.random.of_these(&[".layoutDirection(SAME)", ".layoutDirection(OTHER)"]);
+            out += self.random.of_these(&[".direction(SAME)", ".direction(OTHER)"]);
         }
         self.moves(&mut out, "containers");
         out
@@ -260,19 +287,21 @@ impl Page {
             for name in 0..self.matched {
                 let state = self.state();
                 for not in ["", "!"] {
-                    let mut view = format!("{}.matchedGeometry(\"m{name}\")", self.container(1));
+                    let mut view = self.container(1);
                     self.moves(&mut view, "containers");
-                    inside.push(format!("HStack(spacing: 0) {{\nif {not}{state} {{ {view} }}\n}}"));
+                    write!(view, ".matchedGeometry(\"m{name}\")").unwrap();
+                    inside.push(format!("HStack {{\nif {not}{state} {{ {view} }}\n}}"));
                 }
             }
         }
-        let meta = if self.has("structure") { "meta structuralAnimation = 1\n" } else { "" };
+        let content = if self.has("structure") { ".contentAnimation(.easeOut(1))" } else { "" };
         let side = self.random.of_these(&["leading", "trailing"]);
         format!(
-            "{meta}state a = false\nstate b = false\nstate c = false\nstate rows = [1, 2, 3]\n\
-             VStack(alignment: .{side}, spacing: 0) {{\n{}\nSpacer()\n}}\
-             .id(\"root\").onTap {{ withAnimation(1) {{ a = !a }} }}\n",
-            inside.join("\n")
+            "extern color blue, gray, green, red\n\
+             component Page($a: bool, b: bool = false, c: bool = false, $rows: [int]) {{\n\
+             VStack(alignment: .{side}) {{\n{}\nSpacer()\n}}\
+             .id(\"root\").onTap {{ withAnimation(.easeOut(1)) {{ a = !a }} }}{content}\n}}\n",
+            inside.join("\n").replace("SIDE", ".trailing")
         )
     }
 }
@@ -327,13 +356,14 @@ fn theme(right_to_left: bool) -> Theme {
 fn opened(source: &str, scale: f64, right_to_left: bool) -> View {
     let (same, other) = if right_to_left { (".rightToLeft", ".leftToRight") } else { (".leftToRight", ".rightToLeft") };
     let source = source.replace("SAME", same).replace("OTHER", other);
-    let libraries = Libraries::standard();
-    let options =
-        Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false, pixels: false };
+    let options = Options { component: Some("Page"), ..Options::default() };
     let document = compile(&source, &options).unwrap_or_else(|e| panic!("{e}\n{source}")).document;
     let mut view = View::with_host(Arc::new(Logic::prepare(&document)), document, Box::new(Measurer));
     view.resize(WIDTH, WIDTH, scale);
     view.set_theme(theme(right_to_left));
+    for (name, value) in [("a", Value::Bool(false)), ("rows", Value::list([1, 2, 3].map(Value::Int).into()))] {
+        view.give(view.slot(name).unwrap(), value);
+    }
     view.update(0.0);
     view
 }
@@ -772,8 +802,10 @@ fn setting(name: &str, otherwise: u64) -> u64 {
     std::env::var(name).ok().and_then(|n| n.parse().ok()).unwrap_or(otherwise)
 }
 
-const THREE_MOVES_AT_ONCE_OR_IN_A_HIDDEN_GROUP_THAT_LEAVES: [u64; 16] =
-    [843, 3391, 4641, 4658, 5565, 8715, 13340, 19650, 20033, 23790, 24938, 28440, 28523, 29280, 30386, 33189];
+const THREE_MOVES_AT_ONCE_OR_IN_A_HIDDEN_GROUP_THAT_LEAVES: [u64; 27] = [
+    843, 2693, 3391, 4641, 4658, 5565, 8715, 11106, 13340, 17669, 19256, 19650, 19866, 20033, 24938, 25390, 25815,
+    27241, 27512, 28154, 28247, 28440, 28523, 29280, 29443, 30386, 33189,
+];
 
 #[test]
 fn a_random_page_moves_as_its_mirror() {
