@@ -274,6 +274,16 @@ window.Values(("bubbleRadius", 16L), ("isCompact", true));
 
 Each call gives all of them: a name that it leaves out has the page's default again. Pages that are open follow, with no entrance or exit. The same values again cost nothing. When an open page declares a value of another type, such as a number where the app gives a text, the call throws, says which, and changes nothing. A page that opens after such a value doesn't open. Values that are given while a page waits for one of the app's functions arrive when it has its answer, and a wrong type isn't told then.
 
+## Items that fly from page to page
+
+An item with [`matchedGeometry`](../reference/language/animation.md#views-that-fly) flies from one page to another when both have the same `LoomWindow`. The app does nothing for it, but the two have to change together:
+
+- **Take the old page out and put the new one in, in one handler.** The new one needs its states and its size by then: set the states before the handler ends, and don't wait for something first. A page that comes a frame later just appears.
+- **Both can also stay.** Change their states in one handler.
+- **Neither page may be inside a `ScrollViewer` or a `ScrollView` of XAML.** A `ContentDialog` and a `Flyout` have one inside, so it holds there too. The item doesn't fly then and comes as any other. A page that scrolls by itself is fine.
+- **Round corners or a `Clip` above the new page would cut the item.** It flies only if the old page is inside them too.
+- During the flight, Loom raises the new page's branch over the old page's with `Canvas.ZIndex`, if it isn't above already.
+
 ## The app's own functions
 
 A page calls the app's functions through a library it imports. The manifest, given as a `LoomLibrary`, says what the page may call:

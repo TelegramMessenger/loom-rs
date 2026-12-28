@@ -67,7 +67,7 @@ namespace Loom
             else if (pages)
             {
                 LoomPages.Get("Views/Notifications.loom", "Pages/unigram.prelude.loom");
-                new Check(_window).Start(new Twin.Pages(_window, int.Parse(_arguments[1]), _arguments.Count > 2 && _arguments[2] == "stacked").Run);
+                new Check(_window).Start(new Twin.Pages(_window, int.Parse(_arguments[1]), _arguments.Count > 2 ? _arguments[2] : null).Run);
             }
             else if (check == "--check")
             {
@@ -80,6 +80,10 @@ namespace Loom
             else if (check == "--around")
             {
                 new Check(_window).Start(check => check.Around());
+            }
+            else if (check == "--flying")
+            {
+                new Check(_window).Start(check => check.Flying());
             }
             else if (check == "--fitting")
             {

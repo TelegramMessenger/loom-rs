@@ -167,6 +167,7 @@ namespace loom
         m_devices.reset();
         m_next = INFINITY;
         m_dirty = false;
+        Plan();
     }
 
     LoomStatus WindowPart::Theme(LoomEnvironment const& environment, std::vector<OwnedMaterial> materials)
@@ -481,6 +482,7 @@ namespace loom
         if (m_dirty && m_laid < MostLaid && !m_context->IsBusy())
         {
             ++m_laid;
+            Miss();
             Walk([](Presenter& page) {
                 if (page.Follows())
                 {
@@ -494,7 +496,7 @@ namespace loom
 
     void WindowPart::Plan()
     {
-        if (m_renders || std::none_of(m_pages.begin(), m_pages.end(), [](Presenter const* page) { return page && page->Plays(); }))
+        if (m_renders || (!Plays() && m_left.empty()))
         {
             return;
         }
@@ -504,10 +506,64 @@ namespace loom
 
     void WindowPart::Rest()
     {
-        if (std::none_of(m_pages.begin(), m_pages.end(), [](Presenter const* page) { return page && page->Plays(); }))
+        if (!Plays() && m_left.empty())
         {
             Stop();
         }
+    }
+
+    bool WindowPart::Plays() const
+    {
+        return std::any_of(m_pages.begin(), m_pages.end(), [](Presenter const* page) { return page && page->Plays(); });
+    }
+
+    void WindowPart::Leaves(LoomRect const& place)
+    {
+        m_left.push_back(place);
+        m_leaves = m_dirty = true;
+        Plan();
+    }
+
+    bool WindowPart::Crosses(Presenter& page)
+    {
+        auto host = page.Host();
+        auto clipper = ClipperOf(host);
+        bool comes = !m_left.empty() || m_crossings.empty();
+        bool shows = !clipper.element ||
+            std::all_of(m_left.begin(), m_left.end(), [&](LoomRect const& left) { return IsInside(left, clipper.area); });
+        bool leaves = std::any_of(m_crossings.begin(), m_crossings.end(), [&](Crossing const& to) { return !to.clipper.element || IsInside(host, to.clipper.element); });
+        if (!(comes && shows) && !leaves)
+        {
+            return false;
+        }
+        m_crossings.push_back({ &page, clipper });
+        return true;
+    }
+
+    void WindowPart::Miss()
+    {
+        Walk([](Presenter& page) {
+            if (page.IsGone())
+            {
+                page.Left();
+            }
+        });
+    }
+
+    void WindowPart::Raise()
+    {
+        for (auto const& to : m_crossings)
+        {
+            for (auto const& from : m_crossings)
+            {
+                if (to.page != from.page)
+                {
+                    to.page->Flies(from.page->Host());
+                }
+            }
+        }
+        m_crossings.clear();
+        m_left.clear();
     }
 
     void WindowPart::Stop()
@@ -530,9 +586,18 @@ namespace loom
             return;
         }
         m_laid = 0;
+        Miss();
+        if (std::exchange(m_leaves, false) && std::any_of(m_pages.begin(), m_pages.end(), [](Presenter const* page) { return page && page->Enters(); }))
+        {
+            return;
+        }
         m_context->Settle();
         if (std::none_of(m_pages.begin(), m_pages.end(), [](Presenter const* page) { return page && page->Runs(); }))
         {
+            if (!m_left.empty())
+            {
+                Update();
+            }
             Stop();
             return;
         }
@@ -609,7 +674,7 @@ namespace loom
 
     bool WindowPart::Update()
     {
-        if (!m_renderer || m_context->IsBusy())
+        if ((!m_renderer && m_left.empty()) || m_context->IsBusy())
         {
             return false;
         }
@@ -623,11 +688,20 @@ namespace loom
         LoomUpdate const* made = nullptr;
         if (auto status = loom_root_update(m_context->Handle(), m_root, now, Clock::Utc(now), &made); status != LOOM_OK)
         {
+            m_crossings.clear();
+            m_left.clear();
             Fail(status);
             return false;
         }
         m_frame = made->frame;
         m_next = made->next;
+        if (!m_renderer)
+        {
+            loom_frame_free(std::exchange(m_frame, nullptr));
+            m_next = INFINITY;
+            m_left.clear();
+            return true;
+        }
         m_renderer->Keep(now);
         size_t at = 0;
         Walk([&](Presenter& page) {
@@ -645,6 +719,7 @@ namespace loom
                 page->Takes(made->ports[i]);
             }
         }
+        Raise();
         Walk([](Presenter& page) { page.Applies(); });
         if (std::exchange(m_repaints, false))
         {

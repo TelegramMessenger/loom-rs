@@ -135,7 +135,16 @@ namespace loom
     {
         LoomApp app = m_app;
         app.context = this;
-        app.port_at = nullptr;
+        app.port_at = [](void* context, LoomRoot root, LoomPort port, LoomPoint* at) {
+            try
+            {
+                return Of(context).PlaceOf(root, port, *at);
+            }
+            catch (...)
+            {
+                return false;
+            }
+        };
         if (m_app.call)
         {
             app.call = [](void* context, LoomCaller const* caller, uint32_t function, LoomValue const* arguments, size_t count,
@@ -550,15 +559,42 @@ namespace loom
 
     void ContextPart::Remove(LoomPort port)
     {
-        m_pages.erase(port);
         if (Refuses(port))
         {
-            Later(port, [this, port] { loom_port_free(m_context, port); });
+            auto* page = PageOf(port);
+            Later(port, [this, port, place = page ? page->Place() : std::nullopt] {
+                m_freed = place;
+                loom_port_free(m_context, port);
+                m_freed.reset();
+            });
         }
         else
         {
             loom_port_free(m_context, port);
         }
+        m_pages.erase(port);
+    }
+
+    bool ContextPart::PlaceOf(LoomRoot root, LoomPort port, LoomPoint& at) const
+    {
+        auto window = std::find_if(m_windows.begin(), m_windows.end(), [root](WindowPart const* one) { return one->Id() == root; });
+        if (window == m_windows.end())
+        {
+            return false;
+        }
+        auto* page = PageOf(port);
+        auto place = page ? page->Place() : m_freed;
+        if (!place)
+        {
+            return false;
+        }
+        at = { place->x, place->y };
+        if (Draws())
+        {
+            return page && (*window)->Crosses(*page);
+        }
+        (*window)->Leaves(*place);
+        return true;
     }
 
     Presenter* ContextPart::PageOf(LoomPort port) const

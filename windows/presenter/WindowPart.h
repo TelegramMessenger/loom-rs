@@ -3,6 +3,7 @@
 #include "ContextPart.h"
 #include "Devices.h"
 #include "Materials.h"
+#include "Places.h"
 #include "Surroundings.h"
 #include "WindowRenderer.h"
 
@@ -99,6 +100,8 @@ namespace loom
         void Laid();
         void Present(bool isPresent);
         void Follow(winrt::UIXaml::XamlRoot const& root);
+        void Leaves(LoomRect const& place);
+        bool Crosses(Presenter& page);
         void Plan();
         void Rest();
         bool Update();
@@ -112,6 +115,9 @@ namespace loom
         LoomStatus Give(LoomEnvironment const& environment);
         void Unfollow();
         void Activated();
+        bool Plays() const;
+        void Raise();
+        void Miss();
         void Stop();
         void Frame();
         void Fail(LoomStatus status);
@@ -135,6 +141,16 @@ namespace loom
         std::unique_ptr<WindowRenderer> m_renderer;
         std::vector<Presenter*> m_pages;
         int m_walks = 0;
+
+        struct Crossing
+        {
+            Presenter* page;
+            Clipper clipper;
+        };
+
+        std::vector<LoomRect> m_left;
+        std::vector<Crossing> m_crossings;
+        bool m_leaves = false;
 
         int m_present = 0;
         winrt::Microsoft::UI::WindowId m_followed{};

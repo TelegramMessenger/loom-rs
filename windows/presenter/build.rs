@@ -16,12 +16,13 @@ const RESOURCES: &str =
     "microsoft.windowsappsdk.foundation/2.7.0/metadata/Microsoft.Windows.ApplicationModel.Resources.winmd";
 const WEBVIEW: &str = "microsoft.web.webview2/1.0.4129.50";
 
-const SOURCES: [&str; 12] = [
+const SOURCES: [&str; 13] = [
     "Element.cpp",
     "ContextPart.cpp",
     "WindowPart.cpp",
     "Presenter.cpp",
     "Surroundings.cpp",
+    "Places.cpp",
     "Overlay.cpp",
     "Contents.cpp",
     "Fields.cpp",

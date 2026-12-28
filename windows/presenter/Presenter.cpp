@@ -277,6 +277,7 @@ namespace loom
             return;
         }
         ++m_opened;
+        Lower();
         m_speech->Close();
         HideTip();
         Cursor(LOOM_CURSOR_ARROW);
@@ -543,6 +544,61 @@ namespace loom
         Host().InvalidateMeasure();
     }
 
+    bool Presenter::IsGone() const
+    {
+        return m_loaded && !IsInWindow(Host());
+    }
+
+    bool Presenter::Enters() const
+    {
+        return !m_loaded && IsInWindow(Host());
+    }
+
+    std::optional<LoomRect> Presenter::Place()
+    {
+        auto host = Host();
+        if (IsInWindow(host))
+        {
+            m_place = IsScrolled(host) ? std::nullopt : std::optional(PlaceOf(host));
+        }
+        return m_place;
+    }
+
+    void Presenter::TrackPlace()
+    {
+        auto host = Host();
+        if (m_moves)
+        {
+            host.EffectiveViewportChanged(std::exchange(m_moves, {}));
+        }
+        if (m_loaded && Place())
+        {
+            m_moves = host.EffectiveViewportChanged([this](auto const&, auto const&) {
+                if (m_loaded && IsInWindow(Host()))
+                {
+                    m_place = PlaceOf(Host());
+                }
+            });
+        }
+    }
+
+    void Presenter::Flies(FrameworkElement const& over)
+    {
+        if (m_port.frame.flying_until >= Clock::NextFrame())
+        {
+            m_raised.Above(Host(), over);
+            m_raised_until = m_port.frame.flying_until;
+        }
+    }
+
+    void Presenter::Lower()
+    {
+        if (std::exchange(m_raised_until, -INFINITY) != -INFINITY)
+        {
+            m_raised.Lower();
+        }
+    }
+
     void Presenter::Show()
     {
         if (m_shows == m_loaded)
@@ -568,6 +624,7 @@ namespace loom
     void Presenter::Entered()
     {
         m_loaded = true;
+        TrackPlace();
         Rooted();
         WatchEffects();
         if (m_engine)
@@ -586,6 +643,8 @@ namespace loom
             return;
         }
         m_loaded = false;
+        TrackPlace();
+        Lower();
         Watch();
         m_policy.Stop();
         HideTip();
@@ -593,7 +652,7 @@ namespace loom
         if (m_engine)
         {
             Do([](Presenter& page) {
-                if (!page.m_pointers->Cancel(Now()) || page.Events())
+                if ((!page.m_pointers->Cancel(Now()) || page.Events()) && !IsInWindow(page.Host()))
                 {
                     page.Show();
                 }
@@ -710,7 +769,7 @@ namespace loom
         m_laid = Host().LayoutUpdated([this](auto const&, auto const&) {
             auto host = Host();
             host.LayoutUpdated(std::exchange(m_laid, {}));
-            if (m_engine && host.XamlRoot())
+            if (m_engine && IsInWindow(host))
             {
                 Reveal();
                 Window().Laid();
@@ -720,7 +779,7 @@ namespace loom
 
     void Presenter::Reveal()
     {
-        if (!m_shows && Host().XamlRoot() && !Context().Refuses(m_engine.Id()))
+        if (!m_shows && IsInWindow(Host()) && !Context().Refuses(m_engine.Id()))
         {
             m_shows = m_engine.Show(true) == LOOM_OK;
         }
@@ -799,12 +858,16 @@ namespace loom
 
     bool Presenter::After()
     {
+        if (Now() > m_raised_until)
+        {
+            Lower();
+        }
         return Arrive();
     }
 
     double Presenter::Due() const
     {
-        return std::min(m_pointers->Next(), m_tip_due);
+        return std::min({ m_pointers->Next(), m_tip_due, m_raised_until > 0 ? m_raised_until : INFINITY });
     }
 
     bool Presenter::Hear(double now)

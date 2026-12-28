@@ -10,6 +10,7 @@
 #include "Keyboard.h"
 #include "Materials.h"
 #include "Overlay.h"
+#include "Places.h"
 #include "Pointer.h"
 #include "Renderer.h"
 #include "Speech.h"
@@ -21,6 +22,7 @@
 #include <deque>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -126,6 +128,12 @@ namespace loom
             return bool(m_laid);
         }
 
+        bool IsGone() const;
+        bool Enters() const;
+        std::optional<LoomRect> Place();
+        void TrackPlace();
+        void Flies(winrt::UIXaml::FrameworkElement const& over);
+        void Lower();
         void Show();
         void Entered();
         void Left();
@@ -211,6 +219,10 @@ namespace loom
         winrt::event_token m_root_changes{};
         bool m_loaded = false;
         bool m_present = false;
+        std::optional<LoomRect> m_place;
+        winrt::event_token m_moves{};
+        Raised m_raised;
+        double m_raised_until = -INFINITY;
         bool m_shows = true;
 
         LoomPresenterApp m_owner{};

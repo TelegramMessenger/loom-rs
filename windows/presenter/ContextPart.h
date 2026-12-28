@@ -79,6 +79,7 @@ namespace loom
         void Add(Presenter& page, LoomPort port);
         void Remove(LoomPort port);
         Presenter* PageOf(LoomPort port) const;
+        bool PlaceOf(LoomRoot root, LoomPort port, LoomPoint& at) const;
 
         class Applying
         {
@@ -165,6 +166,7 @@ namespace loom
 
         std::vector<WindowPart*> m_windows;
         std::unordered_map<LoomPort, Presenter*> m_pages;
+        std::optional<LoomRect> m_freed;
         Phase m_phase = Phase::Idle;
         std::vector<LoomPort> m_asking;
         int m_applies = 0;

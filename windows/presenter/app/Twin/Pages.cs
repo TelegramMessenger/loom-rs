@@ -9,14 +9,16 @@ using Microsoft.UI.Xaml.Controls;
 
 namespace Loom.Twin
 {
-    internal sealed class Pages(MainWindow window, int count, bool stacked)
+    internal sealed class Pages(MainWindow window, int count, string how)
     {
         private const int Openings = 100;
         private const int Changes = 200;
+        private const int Steps = 300;
 
         private readonly NotificationsViewModel _settings = new();
         private readonly List<LoomPresenter> _open = new();
         private Panel _side;
+        private FrameworkElement _shown;
 
         public void Run(Check check)
         {
@@ -40,6 +42,14 @@ namespace Loom.Twin
             QueryThreadCycleTime(ui, out var after);
             Check.Log($"updates: {(after - before) / rate / Changes:0.000} ms on the UI thread for each of {Changes} changes");
 
+            if (how == "scrolled")
+            {
+                for (int round = 0; round < 5; round++)
+                {
+                    Check.Log($"scrolling: {Scrolled(check, ui, 1) / rate / Steps:0.000} ms on the UI thread for each of {Steps} frames, {Scrolled(check, ui, 0) / rate / Steps:0.000} at rest");
+                }
+            }
+
             var took = new List<double>();
             for (int i = 0; i < Openings; i++)
             {
@@ -58,11 +68,35 @@ namespace Loom.Twin
             Memory("closed");
         }
 
+        private ulong Scrolled(Check check, nint ui, double by)
+        {
+            using var done = new ManualResetEventSlim();
+            var step = 0;
+            void Next(object sender, object e)
+            {
+                if (step == Steps)
+                {
+                    Microsoft.UI.Xaml.Media.CompositionTarget.Rendering -= Next;
+                    done.Set();
+                    return;
+                }
+
+                step++;
+                ((ScrollViewer)_shown).ChangeView(null, by * (step < Steps / 2 ? step : Steps - step), null, true);
+            }
+
+            QueryThreadCycleTime(ui, out var before);
+            check.Ui(() => Microsoft.UI.Xaml.Media.CompositionTarget.Rendering += Next);
+            done.Wait();
+            QueryThreadCycleTime(ui, out var after);
+            return after - before;
+        }
+
         private double Open()
         {
             var clock = Stopwatch.StartNew();
             var columns = new Grid();
-            _side = stacked ? new StackPanel() : columns;
+            _side = how == null ? columns : new StackPanel();
             for (int i = 0; i < count; i++)
             {
                 var presenter = new LoomPresenter(window.Loom);
@@ -74,14 +108,15 @@ namespace Loom.Twin
                 presenter.Open(new NotificationsLoom(_settings));
             }
 
-            window.Put(_side);
+            _shown = how == "scrolled" ? new ScrollViewer { Content = _side } : _side;
+            window.Put(_shown);
             window.Root.UpdateLayout();
             return clock.Elapsed.TotalMilliseconds;
         }
 
         private void Close()
         {
-            window.Root.Children.Remove(_side);
+            window.Root.Children.Remove(_shown);
             foreach (var presenter in _open)
             {
                 presenter.Dispose();
