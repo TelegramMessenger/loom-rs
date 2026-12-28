@@ -78,13 +78,22 @@ int loom_abi_context(void) {
     return 0;
 }
 
+static const char* const COUNTING =
+    "// converted\n"
+    "component Page {\n"
+    "    event added(n: int)\n"
+    "    state n = 1\n"
+    "    public func add() { n += 1; emit added(n) }\n"
+    "    Text(\"n \\(n)\")\n"
+    "}\n";
+
 int loom_abi_port(void) {
     LoomRoot woken = 0;
     LoomApp app = {.context = &woken, .wake = wake, .measure_text = measure_text};
     LoomNamedColor color = {.name = text("text"), .color = 0xff000000};
     LoomEnvironment environment = {.colors = &color, .color_count = 1};
     LoomRootSettings settings = {.scale = 1.0, .active = true};
-    LoomCompile compile = {.source = text("title \"T\"\nstate n = 1\non add() { n += 1; emit(\"added\", n) }\nText(\"n \\(n)\")\n")};
+    LoomCompile compile = {.source = text(COUNTING)};
     LoomPage* page = NULL;
     LoomContext* context = NULL;
     LoomRoot root = 0;
@@ -162,6 +171,11 @@ static void hear_fault(void* context, const LoomFault* told) {
                         told->details.size == 7 && memcmp(told->details.data, "offline", 7) == 0;
 }
 
+static const char* const LOOKING =
+    "// converted\n"
+    "extern library app { func look(n: int) -> int }\n"
+    "component Page { Text(\"n \\(app.look(1))\") }\n";
+
 int loom_abi_failed(void) {
     Failing failing = {0};
     LoomString function = text("app.look");
@@ -176,7 +190,7 @@ int loom_abi_failed(void) {
     LoomNamedColor color = {.name = text("text"), .color = 0xff000000};
     LoomEnvironment environment = {.colors = &color, .color_count = 1};
     LoomRootSettings settings = {.scale = 1.0, .active = true};
-    LoomCompile compile = {.source = text("title \"T\"\nimport app\nText(\"n \\(app.look(1))\")\n"),
+    LoomCompile compile = {.source = text(LOOKING),
                            .libraries = &library,
                            .library_count = 1};
     LoomPage* page = NULL;
@@ -246,12 +260,17 @@ static size_t shown_rows(const LoomUpdate* update) {
     return shown;
 }
 
+static const char* const LISTING =
+    "// converted\n"
+    "component Page(all: [int] = []) {\n"
+    "    List { for r in all key r { Text(\"r\\(r)\") } }\n"
+    "}\n";
+
 int loom_abi_row_failed(void) {
     LoomNamedColor color = {.name = text("text"), .color = 0xff000000};
     LoomEnvironment environment = {.colors = &color, .color_count = 1};
     LoomRootSettings settings = {.scale = 1.0, .active = true};
-    LoomCompile compile = {
-        .source = text("title \"T\"\nstate all = []\nList { for r in all key r { Text(\"r\\(r)\") } }\n")};
+    LoomCompile compile = {.source = text(LISTING)};
     LoomValue all = {.kind = LOOM_VALUE_LONG_LIST, .as.long_list = {.id = 7, .size = 4}};
     LoomRowChange changed = {1, 1, 1};
     LoomPage* page = NULL;

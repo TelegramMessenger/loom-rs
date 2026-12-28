@@ -11,24 +11,30 @@
     } while (0)
 
 static const char* const PAGE =
-    "title \"Drawing\"\n"
-    "state dark = false\n"
-    "VStack {\n"
-    "    Text(\"hi\").foreground(dark ? .accent : .text).font(.headline)\n"
-    "    Circle().frame(width: 20, height: 20).fill(\"#ff0000\")\n"
-    "    if dark { Text(\"more\") }\n"
+    "// converted\n"
+    "extern color accent, text\n"
+    "extern font headline\n"
+    "component Page(dark: bool = false) {\n"
+    "    VStack(spacing: 8, alignment: .center) {\n"
+    "        Text(\"hi\").foreground(dark ? .accent : .text).font(.headline)\n"
+    "        Circle().frame(width: 20, height: 20).background(#f00)\n"
+    "        if dark { Text(\"more\") }\n"
+    "    }.justify(.center)\n"
     "}\n";
 
 static const char* const SCROLLING =
-    "title \"Scrolling\"\n"
-    "state rows = 4\n"
-    "state y = 0\n"
-    "VStack {\n"
-    "    ScrollView(anchor: .bottom, offset: $y) {\n"
-    "        VStack(spacing: 0) {\n"
-    "            for i in range(rows) key i { Text(\"r\").frame(height: 50).sticky(i == 0) }\n"
-    "        }\n"
-    "    }.scrollerInsets(top: 3, bottom: 4).frame(height: 100)\n"
+    "// converted\n"
+    "component Page(rows: int = 4) {\n"
+    "    state y: number = 0\n"
+    "    VStack(spacing: 8, alignment: .center) {\n"
+    "        ScrollView(anchor: .end, offset: $y) {\n"
+    "            VStack(alignment: .center) {\n"
+    "                for i in range(rows) key i {\n"
+    "                    if i == 0 { Text(\"r\").frame(height: 50).sticky() } else { Text(\"r\").frame(height: 50) }\n"
+    "                }\n"
+    "            }\n"
+    "        }.scrollBar(top: 3, bottom: 4).frame(height: 100)\n"
+    "    }.justify(.center)\n"
     "}\n";
 
 static LoomString text(const char* s) {
@@ -225,11 +231,12 @@ int loom_abi_drawing(void) {
 }
 
 static const char* const ROWS =
-    "title \"Rows\"\n"
-    "state chats = []\n"
-    "ScrollView {\n"
-    "    List(spacing: 0) {\n"
-    "        for c in chats key c { Text(\"r\").frame(height: 50) }\n"
+    "// converted\n"
+    "component Page(chats: [int] = []) {\n"
+    "    ScrollView {\n"
+    "        List {\n"
+    "            for c in chats key c { Text(\"r\").frame(height: 50) }\n"
+    "        }\n"
     "    }\n"
     "}\n";
 
@@ -349,14 +356,14 @@ int loom_abi_rows(void) {
 }
 
 static const char* const KEYED =
-    "title \"Keyed\"\n"
-    "import scroll\n"
-    "state chats = []\n"
-    "on find(key) { scroll.toRow(\"list\", key, \"top\", false) }\n"
-    "ScrollView {\n"
-    "    List(spacing: 0) {\n"
-    "        for c in chats key c { Text(\"r\").frame(height: 50) }\n"
-    "    }.id(\"list\")\n"
+    "// converted\n"
+    "component Page(chats: [int] = []) {\n"
+    "    public func show(key: int) { scroll.to(\"list\", row: key, .start, animated: false) }\n"
+    "    ScrollView {\n"
+    "        List {\n"
+    "            for c in chats key c { Text(\"r\").frame(height: 50) }\n"
+    "        }.id(\"list\")\n"
+    "    }\n"
     "}\n";
 
 typedef struct Finding {
@@ -385,7 +392,7 @@ static double found(LoomView* view, int64_t key) {
     LoomValue argument;
     argument.kind = LOOM_VALUE_INT;
     argument.as.integer = key;
-    if (loom_view_send(view, 1750000000.0, text("find"), &argument, 1) != LOOM_OK ||
+    if (loom_view_send(view, 1750000000.0, text("show"), &argument, 1) != LOOM_OK ||
         loom_view_update(view, 1750000000.0, 1750000000.0, &update) != LOOM_OK) {
         return -2;
     }
@@ -452,18 +459,28 @@ int loom_abi_row_with_key(void) {
 }
 
 static const char* const POINTER =
-    "title \"Pointer\"\n"
-    "import ui\n"
-    "state on = false\n"
-    "on key(name, modifiers) { if name == \"up\" { ui.pass() } else { emit(\"pressed\", name, modifiers) } }\n"
-    "VStack {\n"
-    "    Rect().frame(width: 100, height: 40).id(\"button\").cursor(\"pointingHand\").tooltip(\"Tap\")\n"
-    "        .onTap { emit(\"tapped\", x) }.onMagnify { emit(\"pinched\", magnification) }\n"
-    "    Toggle(isOn: $on).id(\"toggle\").onChange { emit(\"toggled\", on) }\n"
-    "    HStack { Text(\"r\") }.id(\"row\").reveal(trailing: [[\"id\": \"archive\", \"title\": \"Archive\"]]) {\n"
-    "        emit(\"swiped\", action)\n"
-    "    }\n"
-    "    for r in range(2) key r { Rect().frame(width: 100, height: 40).id(\"moves-\\(r)\") }.onMove { emit(\"moved\", from, to) }\n"
+    "// converted\n"
+    "component Page {\n"
+    "    event moved(from: int, before: int?)\n"
+    "    event pinched(scale: number)\n"
+    "    event pressed(name: string, modifiers: [string])\n"
+    "    event swiped(action: string)\n"
+    "    event tapped(x: number)\n"
+    "    event toggled(on: bool)\n"
+    "    state on = false\n"
+    "    VStack(spacing: 8, alignment: .center) {\n"
+    "        Rectangle().frame(width: 100, height: 40).id(\"button\").cursor(.hand).tooltip(\"Tap\")\n"
+    "            .onTap { e => emit tapped(e.x) }.onPinch { e => emit pinched(e.scale - 1) }\n"
+    "        Toggle($on).id(\"toggle\").onChange { emit toggled(on) }\n"
+    "        HStack(spacing: 8) { Text(\"r\") }.id(\"row\")\n"
+    "            .reveal(trailing: [RevealAction(id: \"archive\", title: \"Archive\")])\n"
+    "            .onReveal { action => emit swiped(action) }\n"
+    "        for r in range(2) key r { Rectangle().frame(width: 100, height: 40).id(\"moves-\\(r)\") }\n"
+    "            .onMove { e => emit moved(e.key, e.before) }\n"
+    "    }.justify(.center)\n"
+    "        .onKey(\"Down\") { emit pressed(\"down\", []) }\n"
+    "        .onKey(\"Shift+Down\") { emit pressed(\"down\", [\"shift\"]) }\n"
+    "        .onKey(\"Shift+Up\", when: !on) { emit pressed(\"up\", [\"shift\"]) }\n"
     "}\n";
 
 int loom_abi_pointer(void) {
@@ -646,15 +663,19 @@ int loom_abi_pointer(void) {
 }
 
 static const char* const MOTION =
-    "title \"Motion\"\n"
-    "state tall = false\n"
-    "state shown = true\n"
-    "on grow() { withAnimation(0.4) { tall = !tall } }\n"
-    "on hide() { withAnimation(0.3) { shown = false } }\n"
-    "VStack(spacing: 0) {\n"
-    "    Rect().frame(width: 100, height: tall ? 100 : 20).id(\"top\")\n"
-    "    Rect().frame(width: 100, height: 20).id(\"below\")\n"
-    "    if shown { Rect().frame(width: 100, height: 20).transition(\"grow|shrink\").id(\"card\") }\n"
+    "// converted\n"
+    "component Page {\n"
+    "    state tall = false\n"
+    "    state shown = true\n"
+    "    public func grow() { withAnimation(.easeOut(0.4)) { tall = !tall } }\n"
+    "    public func hide() { withAnimation(.easeOut(0.3)) { shown = false } }\n"
+    "    VStack(alignment: .center) {\n"
+    "        Rectangle().frame(width: 100, height: tall ? 100 : 20).id(\"top\")\n"
+    "        Rectangle().frame(width: 100, height: 20).id(\"below\")\n"
+    "        if shown {\n"
+    "            Rectangle().frame(width: 100, height: 20).transition(.scale(from: 0.2) + .fade).id(\"card\")\n"
+    "        }\n"
+    "    }.justify(.center)\n"
     "}\n";
 
 static const LoomItem* item_of(const LoomUpdate* update, LoomId id, size_t* index) {
@@ -752,17 +773,17 @@ int loom_abi_motion(void) {
 }
 
 static const char* const SPOKEN =
-    "title \"Spoken\"\n"
-    "state on = false\n"
-    "state level = 0.5\n"
-    "state shown = true\n"
-    "state did = -1\n"
-    "VStack {\n"
-    "    Text { Span(\"See \"); Span(\"this\").link(\"a.b\") }.accessibilityHelp(\"\\(did)\")\n"
-    "    Toggle(isOn: $on).accessibilityLabel(\"Sounds\")\n"
-    "    Slider(value: $level).accessibilityLabel(\"Volume\")\n"
-    "    if shown { Button(\"Pin\") {}.accessibilityAction([\"Up\", \"Down\"]) { did = action } }\n"
-    "    List { for i in range(3) key i { Text(\"Row \\(i)\") } }\n"
+    "// converted\n"
+    "component Page($on: bool, shown: bool = true) {\n"
+    "    state level = 0.5\n"
+    "    state did = -1\n"
+    "    VStack(spacing: 8, alignment: .center) {\n"
+    "        Text { Span(\"See \"); Span(\"this\").link(\"a.b\") }.accessibility(hint: \"\\(did)\")\n"
+    "        Toggle($on).accessibility(\"Sounds\")\n"
+    "        Slider($level).accessibility(\"Volume\")\n"
+    "        if shown { Button(\"Pin\").onTap { }.onAccessibilityAction([\"Up\", \"Down\"]) { i => did = i } }\n"
+    "        List { for i in range(3) key i { Text(\"Row \\(i)\") } }\n"
+    "    }.justify(.center)\n"
     "}\n";
 
 static bool says(LoomString said, const char* words) {
@@ -790,6 +811,8 @@ int loom_abi_spoken(void) {
     loom_page_free(page);
     CHECK(loom_view_theme(view, &theme) == LOOM_OK);
     CHECK(loom_view_resize(view, 200, 400, 1) == LOOM_OK);
+    LoomValue off = boolean(false);
+    CHECK(loom_view_set(view, 1.0, text("on"), &off) == LOOM_OK);
     CHECK(loom_view_update(view, 1.0, 1.0, &update) == LOOM_OK);
     CHECK(update->spoken_count == 0 && update->spoken_change_count == 0);
 
@@ -857,11 +880,19 @@ int loom_abi_spoken(void) {
 }
 
 static const char* const GLIDING =
-    "title \"Gliding\"\n"
-    "state rows = range(40)\n"
-    "ScrollView {\n"
-    "    VStack(spacing: 0) {\n"
-    "        for r in rows key r { Text(\"r\").frame(width: 200, height: 40) }.onMove { rows.move(from: from, to: to) }\n"
+    "// converted\n"
+    "component Page {\n"
+    "    state rows = range(40)\n"
+    "    ScrollView {\n"
+    "        VStack(alignment: .center) {\n"
+    "            for r in rows key r { Text(\"r\").frame(width: 200, height: 40) }\n"
+    "                .onMove { e =>\n"
+    "                    rows.move(\n"
+    "                        from: rows.findIndex(item => item == e.key),\n"
+    "                        before: e.before == nil ? rows.count() : rows.findIndex(item => item == e.before)\n"
+    "                    )\n"
+    "                }\n"
+    "        }\n"
     "    }\n"
     "}\n";
 
@@ -943,10 +974,13 @@ int loom_abi_glide(void) {
 }
 
 static const char* const MATERIALS =
-    "title \"Materials\"\n"
-    "VStack {\n"
-    "    Rect().frame(width: 20, height: 20).background(.header)\n"
-    "    Rect().frame(width: 20, height: 20).background(.text)\n"
+    "// converted\n"
+    "extern color header, text\n"
+    "component Page {\n"
+    "    VStack(spacing: 8, alignment: .center) {\n"
+    "        Rectangle().frame(width: 20, height: 20).background(.header)\n"
+    "        Rectangle().frame(width: 20, height: 20).background(.text)\n"
+    "    }.justify(.center)\n"
     "}\n";
 
 int loom_abi_materials(void) {

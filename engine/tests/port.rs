@@ -259,8 +259,9 @@ fn callbacks(app: &App, functions: &[LoomString]) -> LoomApp {
 
 fn compiled(source: &str, name: &str) -> *mut LoomPage {
     let library = text(LIBRARY);
+    let source = format!("// converted\n{source}");
     let compile = LoomCompile {
-        source: text(source),
+        source: text(&source),
         name: text(name),
         prelude: text(""),
         libraries: &library,
@@ -425,6 +426,11 @@ impl<'a> Window<'a> {
         assert_eq!(status, LOOM_OK, "{}", error());
     }
 
+    fn given(&self, port: LoomPort, names: &[&str]) -> LoomPort {
+        names.iter().for_each(|name| self.set(port, 0.0, name, 0));
+        port
+    }
+
     fn event(&self) -> Option<&'a LoomEvent> {
         unsafe { loom_context_next_event(self.context).as_ref() }
     }
@@ -455,9 +461,22 @@ impl<'a> Window<'a> {
     }
 }
 
-const COUNTS: &str = "title \"Counts\"\nimport app\nstate n = 1\n\
-on grow() { n += 1; emit(\"grown\", n) }\non look() { app.ping(n) }\n\
-VStack(spacing: 0) {\n    Text(\"n \\(n)\").id(\"n\")\n    Rect().fill(\"card\").frame(width: 30, height: 10).id(\"card\")\n}\n";
+const COUNTS: &str = r#"
+extern color card
+extern library app { action ping(n: int) }
+
+component Page {
+    event grown(n: int)
+    state n = 1
+    public func grow() { n += 1; emit grown(n) }
+    public func look() { app.ping(n) }
+
+    VStack(alignment: .center) {
+        Text("n \(n)").id("n")
+        Rectangle().background(.card).frame(width: 30, height: 10).id("card")
+    }.justify(.center)
+}
+"#;
 
 #[test]
 fn a_frame_has_every_port_with_its_size_and_its_items() {
@@ -614,8 +633,17 @@ fn a_context_belongs_to_its_thread() {
     window.close();
 }
 
-const ASKS: &str =
-    "title \"Asks\"\nimport app\nstate n = 1\non grow() { n += 1; emit(\"grown\", n) }\nText(\"\\(app.lookup(n))\")\n";
+const ASKS: &str = r#"
+extern library app { func lookup(n: int) -> int }
+
+component Page {
+    event grown(n: int)
+    state n = 1
+    public func grow() { n += 1; emit grown(n) }
+
+    Text("\(app.lookup(n))")
+}
+"#;
 
 #[test]
 fn a_callback_says_for_whom_it_is_and_can_not_call_back() {
@@ -659,34 +687,55 @@ fn events_of_all_ports_come_in_the_order_in_which_they_happened() {
     window.close();
 }
 
-const WATCHED: &str = "title \"Watched\"\nstate x = 0\nstate y = 0\n\
-on x() { x += 1 }\non y() { y += 1 }\non tell() { emit(\"told\") }\nText(\"\\(x) \\(y)\")\n";
+const WATCHED: &str = r#"
+component Page($x: int, $y: int) {
+    event told()
+    public func bumpX() { x += 1 }
+    public func bumpY() { y += 1 }
+    public func tell() { emit told() }
+
+    Text("\(x) \(y)")
+}
+"#;
 
 #[test]
 fn changes_of_a_state_in_a_row_are_one_event() {
     let app = App::default();
     let window = Window::open(&app);
-    let port = window.port(WATCHED, 5);
+    let port = window.given(window.port(WATCHED, 5), &["x", "y"]);
+    window.update(0.0).free();
     let names = [text("x"), text("y")];
     assert_eq!(unsafe { loom_port_watch(window.context, port, names.as_ptr(), 2) }, LOOM_OK);
-    for name in ["x", "y", "x"] {
+    for name in ["bumpX", "bumpY", "bumpX"] {
         window.send(port, 0.0, name);
     }
     let said = |name: &str| format!("{port} 5 {name}");
     assert_eq!(window.events(), [said("x 2"), said("y 1")]);
 
-    for name in ["x", "tell", "x", "y"] {
+    for name in ["bumpX", "tell", "bumpX", "bumpY"] {
         window.send(port, 0.0, name);
     }
     window.set(port, 0.0, "x", 40);
     assert_eq!(window.events(), [said("x 3"), said("told 0"), said("y 2")], "the app hears nothing of its own change");
-    window.send(port, 0.0, "x");
+    window.send(port, 0.0, "bumpX");
     assert_eq!(window.events(), [said("x 41")]);
     window.close();
 }
 
-const WAITS: &str = "title \"Waits\"\nimport app\nstate got = 0\nstate feed = 0 from app.feed(\"a\")\n\
-on first() { got = await app.fetch(1) }\nText(\"\\(got) \\(feed)\")\n";
+const WAITS: &str = r#"
+extern library app {
+    source feed(topic: string) -> int
+    async func fetch(id: int) -> int
+}
+
+component Page {
+    state got = 0
+    state feed = 0 from app.feed("a")
+    public async func ask() { got = await app.fetch(1) }
+
+    Text("\(got) \(feed)")
+}
+"#;
 
 #[test]
 fn an_answer_and_a_source_find_their_port() {
@@ -697,8 +746,8 @@ fn an_answer_and_a_source_find_their_port() {
     let subscribed = app.subscribed.borrow().clone();
     assert_eq!([subscribed[0].0, subscribed[1].0], [a, b]);
     assert_ne!(subscribed[0].1, subscribed[1].1);
-    window.send(a, 1.0, "first");
-    window.send(b, 1.0, "first");
+    window.send(a, 1.0, "ask");
+    window.send(b, 1.0, "ask");
     let calls = [window.event().unwrap(), window.event().unwrap()];
     assert_eq!([calls[0].port, calls[1].port], [a, b]);
     assert_ne!(calls[0].call, calls[1].call);
@@ -723,8 +772,17 @@ fn an_answer_and_a_source_find_their_port() {
     window.close();
 }
 
-const TICKS: &str = "title \"Ticks\"\nimport app\nstate n = 0\nstate feed = 0 from app.feed(\"a\")\n\
-on begin() { every(1) { n += 1 } }\nText(\"\\(n) \\(feed)\")\n";
+const TICKS: &str = r#"
+extern library app { source feed(topic: string) -> int }
+
+component Page {
+    state n = 0
+    state feed = 0 from app.feed("a")
+    public func begin() { every(1) { n += 1 } }
+
+    Text("\(n) \(feed)")
+}
+"#;
 
 #[test]
 fn a_hidden_port_keeps_its_items_and_only_its_sources_go_on() {
@@ -784,23 +842,9 @@ fn a_port_waits_for_its_size_while_the_others_go_on() {
     window.close();
 }
 
-fn changed(source: &str, change: impl FnOnce(&mut loom_page::Document)) -> *mut LoomPage {
-    let libraries = loom_compiler::libraries::Libraries::standard();
-    let options = loom_compiler::Options {
-        prelude: None,
-        libraries: &libraries,
-        resolver: None,
-        source_id: None,
-        lints: false,
-        pixels: false,
-    };
-    let mut document = loom_compiler::compile(source, &options).unwrap().document;
-    change(&mut document);
-    loaded(&document)
-}
-
 fn converted(source: &str) -> *mut LoomPage {
-    let compiled = loom_compiler::next::compile(source, &loom_compiler::next::Options::default());
+    let options = loom_compiler::next::Options { id: Some("a.loom"), ..Default::default() };
+    let compiled = loom_compiler::next::compile(source, &options);
     loaded(&compiled.unwrap_or_else(|e| panic!("{e}")).document)
 }
 
@@ -812,25 +856,12 @@ fn loaded(document: &loom_page::Document) -> *mut LoomPage {
     page
 }
 
-fn needing(source: &str, needed: &str) -> *mut LoomPage {
-    changed(source, |document| {
-        let slot = document.state.iter().position(|s| &*s.name == needed).unwrap() as i32;
-        document.extra = Some(Box::new(loom_page::Extra { needed: [slot].into(), ..Default::default() }));
-    })
-}
-
 #[test]
 fn a_mistake_in_a_page_says_which_port_and_which_page() {
     let app = App::default();
     let window = Window::open(&app);
-    let page = changed("title \"T\"\nstate rows = [1, 2]\nText(\"\\(rows[5])\")\n", |document| {
-        let is_index = |i: &loom_page::Instr| *i == loom_page::Instr::Index;
-        let expr = document.exprs.iter().position(|e| e.code.iter().any(is_index)).unwrap();
-        let at = document.exprs[expr].code.iter().position(is_index).unwrap();
-        let code = loom_page::FaultCode::Index { expr: expr as i32, at: at as u32 };
-        let place = loom_page::FaultPlace { code, component: "Row".into(), file: "a.loom".into(), line: 3 };
-        document.extra = Some(Box::new(loom_page::Extra { places: [place].into(), ..Default::default() }));
-    });
+    let page =
+        converted("component Page(rows: [int] = [1, 2]) {\n    VStack {\n        Text(\"\\(rows[5])\")\n    }\n}");
     let port = window.port_in(window.root, page, 12);
     unsafe { loom_page_free(page) };
     window.update(1.0).free();
@@ -843,8 +874,20 @@ fn a_mistake_in_a_page_says_which_port_and_which_page() {
 fn an_answer_that_failed_stops_what_asked_and_tells_the_app() {
     let app = App::default();
     let window = Window::open(&app);
-    let source = "title \"F\"\nimport app\nstate n = 1\nstate m = 0\non ask() { n += 1; m = app.lookup(n); n += 10 }\n\
-        VStack { for i in range(2) { Text(\"r\\(i) \\(app.lookup(i))\") }\n Text(\"n\\(n) m\\(m)\") }\n";
+    let source = r#"
+extern library app { func lookup(n: int) -> int }
+
+component Page {
+    state n = 1
+    state m = 0
+    public func ask() { n += 1; m = app.lookup(n); n += 10 }
+
+    VStack(spacing: 8, alignment: .center) {
+        for i in range(2) { Text("r\(i) \(app.lookup(i))") }
+        Text("n\(n) m\(m)")
+    }.justify(.center)
+}
+"#;
     app.fails.set(true);
     let port = window.port(source, 4);
     let other = window.port(COUNTS, 5);
@@ -852,14 +895,14 @@ fn an_answer_that_failed_stops_what_asked_and_tells_the_app() {
     assert_eq!(seen.words(port), ["n1 m0"]);
     assert_eq!((seen.port(port).state, seen.words(other).len()), (LOOM_PORT_READY, 1));
     seen.free();
-    let told = |stops| format!("{port} 4  {LOOM_FAULT_APP} {stops} :0 no database");
-    assert_eq!(app.faults.take(), [told(LOOM_STOPS_BOUNDARY), told(LOOM_STOPS_BOUNDARY)]);
+    let told = |stops, line| format!("{port} 4  {LOOM_FAULT_APP} {stops} :{line} no database");
+    assert_eq!(app.faults.take(), [told(LOOM_STOPS_BOUNDARY, 11), told(LOOM_STOPS_BOUNDARY, 11)]);
     window.send(port, 2.0, "ask");
     window.send(port, 2.0, "ask");
     let seen = window.update(2.0);
     assert_eq!(seen.words(port), ["n3 m0"]);
     seen.free();
-    assert_eq!(app.faults.take(), [told(LOOM_STOPS_ACTION)]);
+    assert_eq!(app.faults.take(), [told(LOOM_STOPS_ACTION, 8)]);
     app.fails.set(false);
     window.send(port, 3.0, "ask");
     let seen = window.update(3.0);
@@ -869,12 +912,21 @@ fn an_answer_that_failed_stops_what_asked_and_tells_the_app() {
     window.close();
 }
 
+const FEEDS: &str = r#"
+extern library app { source feed(topic: string) -> int }
+
+component Page {
+    state n = 0 from app.feed("a")
+    Text("n \(n)")
+}
+"#;
+
 #[test]
 fn a_source_that_failed_shows_an_empty_page_until_it_gives_a_value() {
     let app = App::default();
     let window = Window::open(&app);
     app.fails.set(true);
-    let port = window.port("title \"F\"\nimport app\nstate n = 0 from app.feed(\"a\")\nText(\"n \\(n)\")\n", 4);
+    let port = window.port(FEEDS, 4);
     let seen = window.update(1.0);
     let shown = seen.port(port);
     assert_eq!((shown.state, seen.words(port).len()), (LOOM_PORT_READY, 0));
@@ -888,10 +940,24 @@ fn a_source_that_failed_shows_an_empty_page_until_it_gives_a_value() {
     window.close();
 }
 
-const MOVES: &str = "title \"Moves\"\nimport scroll\nimport ui\nstate word = \"\"\nstate rows = 20\n\
-on down(y) { scroll.toOffset(\"list\", y, false) }\non empty() { rows = 0 }\non jump() { ui.focus(\"word\") }\n\
-VStack(spacing: 0) {\n    TextField($word, placeholder: \"Word\").id(\"word\").frame(width: 50, height: 20)\n\
-    if rows > 0 { ScrollView {\n        VStack(spacing: 0) { for i in range(rows) { Rect().frame(width: 40, height: 60) } }\n    }.id(\"list\").frame(height: 60) }\n}\n";
+const MOVES: &str = r#"
+component Page {
+    state word = ""
+    state rows = 20
+    public func down(y: number) { scroll.to("list", offset: y, animated: false) }
+    public func empty() { rows = 0 }
+    public func jump() { ui.focus("word") }
+
+    VStack(alignment: .center) {
+        TextField($word, placeholder: "Word").id("word").frame(width: 50, height: 20)
+        if rows > 0 {
+            ScrollView {
+                VStack(alignment: .center) { for i in range(rows) { Rectangle().frame(width: 40, height: 60) } }
+            }.id("list").frame(height: 60)
+        }
+    }.justify(.center)
+}
+"#;
 
 #[test]
 fn what_an_unread_event_asked_for_is_dropped_when_it_no_longer_counts() {
@@ -937,9 +1003,22 @@ fn what_an_unread_event_asked_for_is_dropped_when_it_no_longer_counts() {
 fn an_update_with_nothing_to_do_allocates_nothing() {
     let app = App::default();
     let window = Window::open(&app);
-    let rows = "title \"Rows\"\nimport app\nstate feed = 0 from app.feed(\"a\")\n\
-        ScrollView { VStack { for i in range(200) { HStack { Text(\"row \\(i)\"); Rect().frame(width: 9, height: 9) } } } }\n";
-    let waits = needing("title \"T\"\nstate n = 0\nText(\"\\(n)\")\n", "n");
+    let rows = r#"
+extern library app { source feed(topic: string) -> int }
+
+component Page {
+    state feed = 0 from app.feed("a")
+
+    ScrollView {
+        VStack(spacing: 8, alignment: .center) {
+            for i in range(200) {
+                HStack(spacing: 8) { Text("row \(i)"); Rectangle().frame(width: 9, height: 9) }
+            }
+        }
+    }
+}
+"#;
+    let waits = converted("component Page(n: int) { Text(\"\\(n)\") }");
     let (ports, hidden) = ([window.port(rows, 1), window.port(COUNTS, 2)], window.port(COUNTS, 3));
     window.port_in(window.root, waits, 4);
     unsafe {
@@ -973,7 +1052,7 @@ fn an_update_with_nothing_to_do_allocates_nothing() {
 fn a_port_waits_for_the_states_its_page_needs() {
     let app = App::default();
     let window = Window::open(&app);
-    let page = needing("title \"T\"\nstate n = 0\nText(\"\\(n)\")\n", "n");
+    let page = converted("component Page(n: int) { Text(\"\\(n)\") }");
     let port = window.port_in(window.root, page, 1);
     let seen = window.update(1.0);
     assert_eq!(seen.port(port).state, LOOM_PORT_WAITS);
@@ -1000,7 +1079,7 @@ fn a_port_waits_for_the_states_its_page_needs() {
         seen.free();
     }
 
-    let next = needing("title \"T\"\nstate m = 0\nText(\"new \\(m)\")\n", "m");
+    let next = converted("component Page(m: int) { Text(\"new \\(m)\") }");
     let swap = LoomPageSwap { from: page, to: next };
     assert_eq!(unsafe { loom_root_reload(window.context, window.root, &swap, 1) }, LOOM_OK);
     let old = window.update(4.0);
@@ -1025,8 +1104,12 @@ fn a_reload_changes_every_port_with_the_page_or_none() {
     let first = compiled(COUNTS, "counts");
     let second = compiled(&COUNTS.replace("n \\(n)", "m \\(n)"), "counts");
     let third = compiled(WATCHED, "watched");
-    let bad = compiled("title \"B\"\nimport app\nText(\"\\(app.lookup(1))\")\n", "bad");
+    let bad = compiled(
+        "extern library app { func lookup(n: int) -> int }\ncomponent Page { Text(\"\\(app.lookup(1))\") }",
+        "bad",
+    );
     let (a, b) = (window.port_in(window.root, first, 1), window.port_in(window.root, third, 2));
+    window.given(b, &["x", "y"]);
     let elsewhere = window.new_root();
     let c = window.port_in(elsewhere, first, 3);
     window.send(a, 1.0, "grow");
@@ -1070,6 +1153,7 @@ fn a_page_that_the_app_can_not_run_is_named_and_changes_nothing() {
         assert_eq!(port, 0);
         let window = Window { app: &app, context, root };
         let (a, b) = (window.port_in(root, counts, 1), window.port_in(root, watched, 2));
+        window.given(b, &["x", "y"]);
         let before = window.update(1.0);
         let swaps = [LoomPageSwap { from: counts, to: watched }, LoomPageSwap { from: watched, to: asks }];
         assert_eq!(loom_root_reload(context, root, swaps.as_ptr(), 2), LOOM_BAD_PAGE);
@@ -1178,7 +1262,7 @@ fn a_root_that_could_not_update_is_woken_by_the_environment() {
         assert_eq!(loom_context_create(LOOM_INTERFACE, &callbacks(&app, &[]), &mut context), LOOM_OK);
         assert_eq!(loom_root_create(context, &SETTINGS, &mut root), LOOM_OK);
         let window = Window { app: &app, context, root };
-        window.port("title \"T\"\nText(\"a\")\n", 1);
+        window.port("component Page { Text(\"a\") }", 1);
         assert_eq!(window.woken(), [root]);
         assert_eq!(loom_root_update(context, root, 0.0, 0.0, &mut update), LOOM_BAD_CALL);
         assert_eq!(loom_context_environment(context, &environment(&[color("text", 1)], 0)), LOOM_OK);
@@ -1215,13 +1299,24 @@ fn a_context_needs_its_own_version_and_an_app() {
     }
 }
 
-const RICH: &str = "title \"Rich\"\nstate far = false\non go() { withAnimation(0.4) { far = !far } }\n\
-VStack(spacing: 4) {\n\
-    Text(\"a\").padding(4).gradient(colors: [\"#ff0000\", \"#0000ff\"]).border(\"card\", 2).shadow(3).id(\"styled\")\n\
-    Path(\"M0 0 L10 0 L10 10 Z\").fill(\"card\").frame(width: 10, height: 10)\n\
-    Image(\"photo\").frame(width: 10, height: 10)\n\
-    Toggle(isOn: $far)\n\
-    Rect().frame(width: 10, height: 10).offset(x: far ? 40 : 0).id(\"moves\")\n}\n";
+const RICH: &str = r#"
+extern color card
+extern image photo
+
+component Page {
+    state far = false
+    public func go() { withAnimation(.easeOut(0.4)) { far = !far } }
+
+    VStack(spacing: 4, alignment: .center) {
+        Text("a").padding(4).background(.linear([#f00, #00f])).border(.card, 2)
+            .shadow(.black.opacity(0.18), radius: 3, y: 1).id("styled")
+        Path("M0 0 L10 0 L10 10 Z").fill(.card).frame(width: 10, height: 10)
+        Image(.photo).frame(width: 10, height: 10)
+        Toggle($far)
+        Rectangle().frame(width: 10, height: 10).offset(x: far ? 40 : 0).id("moves")
+    }.justify(.center)
+}
+"#;
 
 #[test]
 fn an_item_of_an_older_frame_keeps_all_that_it_had() {
@@ -1292,8 +1387,14 @@ fn a_new_environment_makes_the_calls_to_the_app_again() {
 fn a_tooltip_that_comes_or_goes_wakes_the_app() {
     let app = App::default();
     let window = Window::open(&app);
-    let source = "title \"T\"\nVStack(spacing: 0) {\n    Rect().frame(width: 200, height: 40).tooltip(\"Hello\")\n\
-        Rect().frame(width: 200, height: 60)\n}\n";
+    let source = r#"
+component Page {
+    VStack(alignment: .center) {
+        Rectangle().frame(width: 200, height: 40).tooltip("Hello")
+        Rectangle().frame(width: 200, height: 60)
+    }.justify(.center)
+}
+"#;
     let port = window.port(source, 1);
     window.update(1.0).free();
     window.woken();
@@ -1317,19 +1418,29 @@ fn a_tooltip_that_comes_or_goes_wakes_the_app() {
     window.close();
 }
 
-const LIST: &str = "title \"List\"\nstate n = 1\nstate on = false\non grow() { n += 1 }\non swap() { on = !on }\n\
-ZStack {\n    if on { Text(\"first\") }\n    Text(\"n \\(n)\")\n    \
-for i in range(20) { Text(\"row \\(i)\") }\n}\n";
+const LIST: &str = r#"
+component Page {
+    state n = 1
+    state on = false
+    public func grow() { n += 1 }
+    public func swap() { on = !on }
+
+    ZStack {
+        if on { Text("first") }
+        Text("n \(n)")
+        for i in range(20) { Text("row \(i)") }
+    }
+}
+"#;
 
 #[test]
 fn an_item_that_only_moves_shares_what_it_is_made_of_and_outlives_its_older_self() {
     let app = App::default();
     let window = Window::open(&app);
-    let above = "VStack(spacing: 4) {\n    Rect().frame(width: 10, height: far ? 30 : 10)\n";
-    let port = window.port(
-        &RICH.replace("withAnimation(0.4) { far = !far }", "far = !far").replace("VStack(spacing: 4) {\n", above),
-        1,
-    );
+    let stack = "VStack(spacing: 4, alignment: .center) {\n";
+    let above = format!("{stack}        Rectangle().frame(width: 10, height: far ? 30 : 10)\n");
+    let port = window
+        .port(&RICH.replace("withAnimation(.easeOut(0.4)) { far = !far }", "far = !far").replace(stack, &above), 1);
     let first = window.update(1.0);
     window.send(port, 2.0, "go");
     let second = window.update(2.0);
@@ -1489,8 +1600,14 @@ fn a_text_is_forgotten_when_no_frame_that_the_app_holds_has_it() {
 fn a_text_that_was_never_drawn_is_forgotten_with_the_next_update() {
     let app = App::default();
     let window = Window::open(&app);
-    let page = "title \"T\"\nstate n = 1\non grow() { n += 1 }\n\
-        ViewThatFits { Text(\"far too long for the room that there is \\(n)\"); Text(\"b\") }\n";
+    let page = r#"
+component Page {
+    state n = 1
+    public func grow() { n += 1 }
+
+    ViewThatFits { Text("far too long for the room that there is \(n)"); Text("b") }
+}
+"#;
     let port = window.port(page, 1);
     let held = window.update(1.0);
     let texts = app.texts.borrow().len();
@@ -1582,10 +1699,16 @@ fn a_frame_is_read_and_given_back_on_a_thread_while_the_next_ones_are_made() {
 }
 
 const GROWS: &str = r#"
+component Page {
+    event tapped(row: int)
     state n = 1
-    on more() { n += 1 }
-    on fewer() { n -= 1 }
-    VStack(spacing: 0) { for i in range(n) { Text("row \(i)").onTap { emit("tapped", i) } } }
+    public func more() { n += 1 }
+    public func fewer() { n -= 1 }
+
+    VStack(alignment: .center) {
+        for i in range(n) { Text("row \(i)").onTap { emit tapped(i) } }
+    }.justify(.center)
+}
 "#;
 
 #[test]
@@ -1620,13 +1743,16 @@ fn a_measure_lays_out_no_other_port_and_runs_no_timer() {
     let app = App::default();
     let window = Window::open(&app);
     let ticks = r#"
-        state n = 0
-        on start() { after(1) { n = 1 } }
-        VStack(spacing: 0) {
-            Text("ticks \(n)")
-            if n > 0 { Text("late") }
-        }
-    "#;
+component Page {
+    state n = 0
+    public func start() { after(1) { n = 1 } }
+
+    VStack(alignment: .center) {
+        Text("ticks \(n)")
+        if n > 0 { Text("late") }
+    }.justify(.center)
+}
+"#;
     let port = window.port(ticks, 0);
     let other = window.port(GROWS, 0);
     window.resize(port, 200.0, f64::INFINITY);
@@ -1652,10 +1778,16 @@ fn a_row_that_a_measure_removed_takes_no_click() {
     let app = App::default();
     let window = Window::open(&app);
     let source = r#"
-        state rows = [1, 2, 3]
-        on swap() { rows = [4, 5, 6] }
-        VStack(spacing: 0) { for row in rows key row { Text("row \(row)").onTap { emit("tapped", row) } } }
-    "#;
+component Page {
+    event tapped(row: int)
+    state rows = [1, 2, 3]
+    public func swap() { rows = [4, 5, 6] }
+
+    VStack(alignment: .center) {
+        for row in rows key row { Text("row \(row)").onTap { emit tapped(row) } }
+    }.justify(.center)
+}
+"#;
     let port = window.port(source, 0);
     window.resize(port, 200.0, f64::INFINITY);
     window.update(1.0).free();
@@ -1685,7 +1817,7 @@ fn a_row_that_a_measure_removed_takes_no_click() {
 fn a_port_that_waits_or_is_gone_has_no_size() {
     let app = App::default();
     let window = Window::open(&app);
-    let page = needing("state n = 0\nText(\"n \\(n)\")", "n");
+    let page = converted("component Page(n: int) { Text(\"n \\(n)\") }");
     let mut port = 0;
     let mut size = LoomPoint { x: -1.0, y: -1.0 };
     let measure = |port, size: &mut LoomPoint| unsafe { loom_port_measure(window.context, port, 1.0, 1.0, size) };
@@ -1744,9 +1876,20 @@ fn pointer(window: &Window, port: LoomPort, action: LoomPointerAction, x: f64, y
 fn a_click_between_a_measure_and_its_frame_hits_what_is_on_screen() {
     let app = App::default();
     let window = Window::open(&app);
-    let page = "state rows = [1, 2, 3]\nstate hovered = 0\non add() { rows = [9, 1, 2, 3] }\nVStack(spacing: 0) { \
-                for row in rows key row { Text(\"row \\(row)\").onTap { emit(\"tapped\", row) }\
-                .onHover { emit(\"hovered\", row) } } }";
+    let page = r#"
+component Page {
+    event tapped(row: int)
+    event hovered(row: int)
+    state rows = [1, 2, 3]
+    public func add() { rows = [9, 1, 2, 3] }
+
+    VStack(alignment: .center) {
+        for row in rows key row {
+            Text("row \(row)").onTap { emit tapped(row) }.onHover { emit hovered(row) }
+        }
+    }.justify(.center)
+}
+"#;
     let port = window.port(page, 0);
     window.resize(port, 200.0, f64::INFINITY);
     window.update(1.0).free();
@@ -1771,9 +1914,19 @@ fn a_click_between_a_measure_and_its_frame_hits_what_is_on_screen() {
 fn a_port_measured_at_two_widths_has_the_size_of_the_last() {
     let app = App::default();
     let window = Window::open(&app);
-    let page = "state s = nil\nstate tall = false\non tall() { tall = true }\non low() { tall = false }\n\
-                VStack(spacing: 0) { Rect().frame(height: tall ? 30 : 20).geometry($s)\n\
-                if s != nil && (s.width > 250 || s.height > 25) { Text(\"large\") } else { Text(\"small\")\nText(\"small\") } }";
+    let page = r#"
+component Page {
+    state s = Frame(x: 0, y: 0, width: 0, height: 0)
+    state tall = false
+    public func rise() { tall = true }
+    public func fall() { tall = false }
+
+    VStack(alignment: .center) {
+        Rectangle().frame(height: tall ? 30 : 20).geometry($s)
+        if s.width > 250 || s.height > 25 { Text("large") } else { Text("small"); Text("small") }
+    }.justify(.center)
+}
+"#;
     let port = window.port(page, 0);
     window.resize(port, 200.0, f64::INFINITY);
     window.update(1.0).free();
@@ -1785,9 +1938,9 @@ fn a_port_measured_at_two_widths_has_the_size_of_the_last() {
         let seen = window.update(2.0);
         assert_eq!(seen.words(port), ["small", "small"]);
         seen.free();
-        window.send(port, 2.0, "tall");
+        window.send(port, 2.0, "rise");
         assert_eq!(window.measure(port, 2.0), (200.0, 50.0));
-        window.send(port, 2.0, "low");
+        window.send(port, 2.0, "fall");
         assert_eq!(window.measure(port, 2.0), (200.0, 60.0));
     }
     window.close();
@@ -1797,8 +1950,17 @@ fn a_port_measured_at_two_widths_has_the_size_of_the_last() {
 fn a_scroll_that_was_measured_is_sent_though_the_list_reports_its_place() {
     let app = App::default();
     let window = Window::open(&app);
-    let page = "import scroll\non top() { scroll.toOffset(\"s\", 0.0, false) }\nVStack(spacing: 0) { ScrollView { \
-                VStack(spacing: 0) { for i in range(40) key i { Text(\"row \\(i)\") } } }.id(\"s\").frame(height: 60) }";
+    let page = r#"
+component Page {
+    public func top() { scroll.to("s", offset: 0, animated: false) }
+
+    VStack(alignment: .center) {
+        ScrollView {
+            VStack(alignment: .center) { for i in range(40) key i { Text("row \(i)") } }
+        }.id("s").frame(height: 60)
+    }.justify(.center)
+}
+"#;
     let port = window.port(page, 0);
     window.update(1.0).free();
     let list = unsafe { loom_port_find(window.context, port, text("s")) };
@@ -1817,8 +1979,20 @@ fn a_scroll_that_was_measured_is_sent_though_the_list_reports_its_place() {
     window.close();
 }
 
-const HOLDS: &str = "title \"Holds\"\nstate w = 9\non widen() { w += 1 }\n\
-VStack(spacing: 0) { Image(\"box\").id(\"box\"); Rect().fill(\"card\").frame(width: w, height: 10) }\n";
+const HOLDS: &str = r#"
+extern color card
+extern image box
+
+component Page {
+    state w: number = 9
+    public func widen() { w += 1 }
+
+    VStack(alignment: .center) {
+        Image(.box).id("box")
+        Rectangle().background(.card).frame(width: w, height: 10)
+    }.justify(.center)
+}
+"#;
 
 unsafe fn size_of(context: *mut LoomContext, port: LoomPort, now: f64) -> LoomPoint {
     let mut size = LoomPoint { x: -1.0, y: -1.0 };
@@ -1923,8 +2097,18 @@ fn what_is_changed_inside_a_measure_shows_in_the_next_update_and_wakes() {
     window.close();
 }
 
-const LISTENS: &str = "title \"L\"\nimport app\nstate n = 1\nstate feed = 0 from app.feed(\"a\")\n\
-on grow() { n += 1; emit(\"grown\", n) }\nText(\"n \\(n)\")\n";
+const LISTENS: &str = r#"
+extern library app { source feed(topic: string) -> int }
+
+component Page {
+    event grown(n: int)
+    state n = 1
+    state feed = 0 from app.feed("a")
+    public func grow() { n += 1; emit grown(n) }
+
+    Text("n \(n)")
+}
+"#;
 
 #[test]
 fn a_port_freed_inside_a_measure_is_gone_at_once_and_its_memory_later() {
@@ -1990,8 +2174,17 @@ fn ports_measure_each_other_to_any_depth_but_none_that_waits() {
     window.close();
 }
 
-const SPEAKS: &str = "title \"Speaks\"\nimport format\nVStack(spacing: 0) {\n    Text(l10n(\"hello\"))\n    \
-Text(format.number(7))\n    Text(format.date(0, \"relative\"))\n}\n";
+const SPEAKS: &str = r#"
+extern string hello
+
+component Page(at: date) {
+    VStack(alignment: .center) {
+        Text(l10n("hello"))
+        Text(format.number(7))
+        Text(format.date(at, .relative))
+    }.justify(.center)
+}
+"#;
 
 fn speaking(language: &str) -> LoomEnvironment {
     LoomEnvironment { language: text(language), ..environment(&[], LOOM_ENVIRONMENT_LANGUAGE) }
@@ -2003,12 +2196,14 @@ fn strings_and_formats_are_asked_once_for_a_context_and_a_language() {
     let window = Window::open(&app);
     let (number, date) = (format!(":#{LOOM_FORMAT_NUMBER}"), format!(":#{LOOM_FORMAT_DATE}"));
     let said = |language: &str, what: &str| format!("{language}{what}");
-    let first = window.port(SPEAKS, 1);
+    let first = window.given(window.port(SPEAKS, 1), &["at"]);
     window.update(1.0).free();
     assert_eq!(app.spoken.take(), [said("", ":hello"), number.clone(), date.clone()]);
-    let second = window.port(SPEAKS, 2);
-    let other = window.port_in(window.new_root(), changed(SPEAKS, |_| ()), 3);
+    let second = window.given(window.port(SPEAKS, 2), &["at"]);
+    let elsewhere = window.new_root();
+    let other = window.given(window.port_in(elsewhere, converted(SPEAKS), 3), &["at"]);
     window.update(2.0).free();
+    window.update_of(elsewhere, 2.0).free();
     assert_eq!(app.spoken.take(), [date.clone(), date.clone()], "only a date with \"Today\" is each port's own");
 
     unsafe {
@@ -2032,7 +2227,7 @@ fn strings_and_formats_are_asked_once_for_a_context_and_a_language() {
         assert_eq!(loom_port_free(window.context, first), LOOM_OK);
         assert_eq!(loom_port_free(window.context, second), LOOM_OK);
         assert_eq!(loom_port_free(window.context, other), LOOM_OK);
-        window.port(SPEAKS, 4);
+        window.given(window.port(SPEAKS, 4), &["at"]);
         window.update(6.0).free();
         assert_eq!(app.spoken.take(), [date], "the context keeps them when its ports are gone");
     }
@@ -2043,7 +2238,7 @@ fn strings_and_formats_are_asked_once_for_a_context_and_a_language() {
 fn another_locale_counts_when_the_context_has_no_port() {
     let app = App::default();
     let window = Window::open(&app);
-    let port = window.port(SPEAKS, 1);
+    let port = window.given(window.port(SPEAKS, 1), &["at"]);
     window.update(1.0).free();
     let first = app.spoken.take();
     assert_eq!(first.len(), 3);
@@ -2051,7 +2246,7 @@ fn another_locale_counts_when_the_context_has_no_port() {
         assert_eq!(loom_port_free(window.context, port), LOOM_OK);
         assert_eq!(loom_context_locale(window.context), LOOM_OK);
     }
-    window.port(SPEAKS, 2);
+    window.given(window.port(SPEAKS, 2), &["at"]);
     window.update(2.0).free();
     assert_eq!(app.spoken.take(), first);
     window.close();
@@ -2062,7 +2257,7 @@ fn a_reloaded_page_asks_in_the_language_of_its_port() {
     let app = App::default();
     let window = Window::open(&app);
     let (from, to) = (compiled(SPEAKS, "a"), compiled(&SPEAKS.replace("hello", "bye"), "b"));
-    let port = window.port_in(window.root, from, 1);
+    let port = window.given(window.port_in(window.root, from, 1), &["at"]);
     unsafe {
         assert_eq!(loom_root_environment(window.context, window.root, &speaking("ar")), LOOM_OK);
         window.update(1.0).free();
@@ -2078,9 +2273,23 @@ fn a_reloaded_page_asks_in_the_language_of_its_port() {
     window.close();
 }
 
-const WORDED: &str = "title \"Worded\"\nstate on = false\nstate typed = \"\"\nVStack(spacing: 0) {\n    Text(\"abcd\")\n    \
-Toggle(isOn: $on)\n    TextField($typed)\n    Media(\"face\").frame(width: 10, height: 10)\n    \
-Image(\"cat\").frame(width: 10, height: 10)\n    Rect().frame(width: 10, height: 10)\n}\n";
+const WORDED: &str = r#"
+extern image cat
+
+component Page {
+    state on = false
+    state typed = ""
+
+    VStack(alignment: .center) {
+        Text("abcd")
+        Toggle($on)
+        TextField($typed)
+        Surface("face").frame(width: 10, height: 10)
+        Image(.cat).frame(width: 10, height: 10)
+        Rectangle().frame(width: 10, height: 10)
+    }.justify(.center)
+}
+"#;
 
 fn wording(item: &LoomItem) -> Option<(f64, String)> {
     unsafe {
@@ -2134,7 +2343,7 @@ fn the_text_scale_and_the_language_come_with_every_item_that_has_words() {
 fn a_measure_already_has_the_new_text_scale() {
     let app = App::default();
     let window = Window::open(&app);
-    let port = window.port("title \"T\"\nText(\"abcd\")\n", 1);
+    let port = window.port("component Page { Text(\"abcd\") }", 1);
     window.resize(port, f64::INFINITY, f64::INFINITY);
     window.update(1.0).free();
     assert_eq!(window.measure(port, 1.0).0, 40.0);
@@ -2151,7 +2360,7 @@ fn a_measure_already_has_the_new_text_scale() {
 fn an_inner_level_replaces_only_what_it_sets() {
     let app = App::default();
     let window = Window::open(&app);
-    let port = window.port("title \"T\"\nText(\"a\")\n", 1);
+    let port = window.port("component Page { Text(\"a\") }", 1);
     let outer = LOOM_ENVIRONMENT_TEXT_SCALE | LOOM_ENVIRONMENT_LANGUAGE;
     let of = |now: f64| {
         let seen = window.update(now);
@@ -2217,25 +2426,25 @@ fn other_assets_change_every_frame_and_all_images_and_texts() {
     window.close();
 }
 
-fn reader(name: &str, is_active: bool) -> *mut LoomPage {
-    let source = "title \"T\"\nstate wide = 10\nstate front = false\nVStack(spacing: 0) {\n    \
-        Rect().frame(width: wide, height: 5)\n    Text(\"\\(front)\")\n}\n";
-    changed(source, |document| {
-        for state in &mut document.state {
-            match &*state.name {
-                "wide" => state.name = name.into(),
-                "front" if is_active => state.name = "env.active".into(),
-                _ => {}
-            }
-        }
-    })
+fn reader(reads_app: bool, reads_active: bool) -> *mut LoomPage {
+    let wide = if reads_app { "env.bubbleWidth" } else { "10" };
+    let front = if reads_active { "env.active" } else { "false" };
+    converted(&format!(
+        "environment bubbleWidth: number = 10
+        component Page {{
+            VStack(alignment: .center) {{
+                Rectangle().frame(width: {wide}, height: 5)
+                Text(\"\\({front})\")
+            }}.justify(.center)
+        }}"
+    ))
 }
 
 #[test]
 fn a_page_reads_the_values_of_its_app_and_whether_its_window_is_in_front() {
     let app = App::default();
     let window = Window::open(&app);
-    let page = reader("env.bubbleWidth", true);
+    let page = reader(true, true);
     let (a, b) = (window.port_in(window.root, page, 1), window.port_in(window.root, page, 2));
     let read = |port: LoomPort, seen: &Seen| (seen.items(port)[1].frame.width, seen.words(port)[0].clone());
     let seen = window.update(1.0);
@@ -2455,7 +2664,7 @@ fn what_stands_outside_of_an_if_keeps_all_when_the_environment_changes() {
 fn a_page_that_reads_a_value_as_another_kind_does_not_open() {
     let app = App::default();
     let window = Window::open(&app);
-    let (plain, reads) = (reader("wide", false), reader("env.bubbleWidth", false));
+    let (plain, reads) = (reader(false, false), reader(true, false));
     let port = window.port_in(window.root, plain, 1);
     window.update(1.0).free();
     let wide = LoomValue { kind: LOOM_VALUE_STRING, as_: LoomValueAs { string: text("wide") } };
@@ -2531,10 +2740,21 @@ fn a_value_that_does_not_fit_its_declared_type_is_refused_with_its_place() {
     window.close();
 }
 
-const ANIMATED: &str = "title \"A\"\nstate on = false\non turn() { on = true }\nVStack(spacing: 0) {\n    \
-Rect().background(.card).frame(width: 10, height: 5).animation(duration: 1, curve: \"linear\").id(\"own\")\n    \
-Rect().background(.card).frame(width: 10, height: 5).id(\"plain\")\n    \
-if on { Rect().frame(width: 5, height: 5).transition(.fade).id(\"new\") }\n    Spacer()\n}\n";
+const ANIMATED: &str = r#"
+extern color card
+
+component Page {
+    state on = false
+    public func turn() { on = true }
+
+    VStack(alignment: .center) {
+        Rectangle().background(.card).frame(width: 10, height: 5).animation(.linear(1), for: .all).id("own")
+        Rectangle().background(.card).frame(width: 10, height: 5).id("plain")
+        if on { Rectangle().frame(width: 5, height: 5).transition(.fade).id("new") }
+        Spacer()
+    }.justify(.center)
+}
+"#;
 
 fn animated(seen: &Seen, port: LoomPort) -> Vec<(String, LoomProperty)> {
     let items = seen.items(port).into_iter().filter(|i| i.animation_count > 0);
@@ -2598,15 +2818,27 @@ fn animates_in_an_environment(holds: bool) {
 
 fn matched(on: bool, body: &str) -> String {
     format!(
-        "title \"Matched\"\nstate on = {on}\non turn() {{ on = !on }}\non glide() {{ withAnimation(1) {{ on = !on }} }}\n\
-         on touch() {{ withAnimation(1) {{ emit(\"open\") }} }}\n{body}\n"
+        "extern image box\n\ncomponent Page {{\n    event open()\n    state on = {on}\n    \
+         public func turn() {{ on = !on }}\n    \
+         public func glide() {{ withAnimation(.easeOut(1)) {{ on = !on }} }}\n    \
+         public func touch() {{ withAnimation(.easeOut(1)) {{ emit open() }} }}\n{body}\n}}\n"
     )
 }
 
-const TILE: &str = "VStack(alignment: .leading, spacing: 0) {\n    Rect().frame(width: 10, height: 30)\n    \
-    if on { Rect().frame(width: 40, height: 20).matchedGeometry(\"photo\").id(\"photo\") }\n}";
-const VIEWER: &str = "VStack(alignment: .leading, spacing: 0) {\n    Rect().frame(width: 10, height: 5)\n    \
-    if on { Rect().frame(width: 100, height: 80).matchedGeometry(\"photo\").animation(1).id(\"photo\") }\n}";
+const TILE: &str = r#"
+VStack {
+    Rectangle().frame(width: 10, height: 30)
+    if on { Rectangle().frame(width: 40, height: 20).matchedGeometry("photo").id("photo") }
+}.justify(.center)
+"#;
+const VIEWER: &str = r#"
+VStack {
+    Rectangle().frame(width: 10, height: 5)
+    if on {
+        Rectangle().frame(width: 100, height: 80).matchedGeometry("photo").animation(.easeOut(1), for: .all).id("photo")
+    }
+}.justify(.center)
+"#;
 
 const TILE_AT: [f64; 4] = [0.0, 55.0, 40.0, 20.0];
 const VIEWER_AT: [f64; 4] = [0.0, 12.0, 100.0, 80.0];
@@ -2852,12 +3084,12 @@ fn a_flight_takes_the_curve_of_the_port_that_the_item_leaves_when_its_own_page_g
 }
 
 fn boxed() -> String {
-    VIEWER.replace("    if on", "    Image(\"box\").id(\"box\").frame(width: 3)\n    if on")
+    VIEWER.replace("    if on", "    Image(.box).id(\"box\").frame(width: 3)\n    if on")
 }
 
 fn widening() -> String {
     let page = matched(true, &TILE.replace("width: 10,", "width: w,"));
-    page.replace("state on", "state w = 10\non widen() { w += 1 }\nstate on")
+    page.replace("state on", "state w: number = 10\n    public func widen() { w += 1 }\n    state on")
 }
 
 fn once(act: impl Fn() + 'static) -> impl Fn(LoomPort) -> f64 {
@@ -3006,15 +3238,29 @@ fn nothing_flies_from_a_port_that_is_shown_again_while_another_is_laid_out() {
     window.close();
 }
 
-const LEFT: &str = "title \"Left\"\nimport scroll\nMETA\nstate on = false\non turn() { on = !on }\n\
-on glide() { withAnimation(1) { on = !on } }\non down() { scroll.toOffset(\"list\", 200.0, true) }\n\
-on up() { scroll.toOffset(\"list\", 0.0, true) }\n\
-VStack(alignment: .leading, spacing: 0) {\n    \
-Rect().background(on ? \"#ff0000\" : \"#0000ff\").frame(width: on ? 40 : 10, height: 5).animation(1).id(\"own\")\n    \
-if on { Rect().frame(width: 5, height: 5).transition(.fade).animation(1).id(\"new\") }\n    \
-else { Rect().frame(width: 5, height: 9).transition(.fade).animation(1).id(\"old\") }\n    \
-Text(on ? \"after\" : \"before\").contentTransition(.fade).animation(1).id(\"text\")\n    \
-ScrollView { Rect().frame(width: 5, height: 900) }.id(\"list\").frame(height: 30)\n}\n";
+const LEFT: &str = r#"
+component Page {
+    state on = false
+    public func turn() { on = !on }
+    public func glide() { withAnimation(.easeOut(1)) { on = !on } }
+    public func down() { scroll.to("list", offset: 200, animated: true) }
+    public func up() { scroll.to("list", offset: 0, animated: true) }
+
+    VStack {
+        Rectangle().background(on ? #f00 : #00f).frame(width: on ? 40 : 10, height: 5)
+            .animation(.easeOut(1), for: .all).id("own")
+        if on {
+            Rectangle().frame(width: 5, height: 5)
+                .transition(.fade, .easeOut(1)).animation(.easeOut(1), for: .all).id("new")
+        } else {
+            Rectangle().frame(width: 5, height: 9)
+                .transition(.fade, .easeOut(1)).animation(.easeOut(1), for: .all).id("old")
+        }
+        Text(on ? "after" : "before").textTransition(.fade).animation(.easeOut(1), for: .all).id("text")
+        ScrollView { Rectangle().frame(width: 5, height: 900) }.id("list").frame(height: 30)
+    }.justify(.center)
+}
+"#;
 
 impl Window<'_> {
     fn scrolls(&self) -> Vec<(f64, bool)> {
@@ -3041,13 +3287,13 @@ fn assert_at_once(seen: &Seen, port: LoomPort, now: f64, about: &str) {
 
 #[test]
 fn what_changed_in_a_hidden_port_is_there_at_once_when_it_is_shown() {
-    for meta in ["", "meta structuralAnimation = 1"] {
+    for meta in ["", ".contentAnimation(.easeOut(1))"] {
         for action in ["turn", "glide"] {
             for when in ["before it is hidden", "while it is hidden", "and is measured", "after it is shown"] {
                 let about = format!("{action} {when} {meta}");
                 let app = App::default();
                 let window = Window::open(&app);
-                let port = window.port(&LEFT.replace("META", meta), 1);
+                let port = window.port(&LEFT.replace(".justify(.center)", &format!(".justify(.center){meta}")), 1);
                 window.update(1.0).free();
                 let changes = || window.send(port, 2.0, action);
                 if when.starts_with("before") {
@@ -3091,11 +3337,27 @@ fn what_changed_in_a_hidden_port_is_there_at_once_when_it_is_shown() {
 
 #[test]
 fn a_list_or_a_pager_that_moved_in_a_hidden_port_jumps_when_it_is_shown() {
-    let list = "title \"Far\"\nimport ui\nstate word = \"\"\non go() { ui.focus(\"word\") }\n\
-                ScrollView { VStack(spacing: 0) {\n    Rect().frame(width: 5, height: 900)\n    \
-                TextField($word).id(\"word\").frame(width: 50, height: 20)\n} }.frame(height: 90)\n";
-    let pager = "title \"Pages\"\nstate page = 0\non go() { page = 1 }\n\
-                 Pager(selection: $page) { Text(\"a\"); Text(\"b\") }.frame(width: 200, height: 90)\n";
+    let list = r#"
+component Page {
+    state word = ""
+    public func go() { ui.focus("word") }
+
+    ScrollView {
+        VStack(alignment: .center) {
+            Rectangle().frame(width: 5, height: 900)
+            TextField($word).id("word").frame(width: 50, height: 20)
+        }
+    }.frame(height: 90)
+}
+"#;
+    let pager = r#"
+component Page {
+    state page = 0
+    public func go() { page = 1 }
+
+    Pager($page) { Text("a"); Text("b") }.frame(width: 200, height: 90)
+}
+"#;
     for (source, is_hidden) in [(list, true), (list, false), (pager, true), (pager, false)] {
         let app = App::default();
         let window = Window::open(&app);
@@ -3119,7 +3381,7 @@ fn a_list_or_a_pager_that_moved_in_a_hidden_port_jumps_when_it_is_shown() {
 fn an_animation_that_a_hidden_port_was_playing_ends_at_what_changed_since() {
     let app = App::default();
     let window = Window::open(&app);
-    let port = window.port(&LEFT.replace("META", ""), 1);
+    let port = window.port(LEFT, 1);
     window.send(port, 1.0, "turn");
     window.update(1.0).free();
     window.send(port, 2.0, "turn");
@@ -3139,10 +3401,21 @@ fn an_animation_that_a_hidden_port_was_playing_ends_at_what_changed_since() {
     window.close();
 }
 
-const SHAKES: &str = "title \"Shakes\"\nstate on = false\nstate far = 5\non turn() { on = !on; far += 1 }\n\
-VStack(spacing: 0) {\n    Rect().frame(width: 9, height: 9).keyframes(x: [0, far, 0], duration: 1).id(\"bump\")\n    \
-if on {\n        Rect().frame(width: 9, height: 9).keyframes(x: [0, 9, 0], duration: 1).id(\"shake\")\n        \
-Rect().frame(width: 9, height: 9).keyframes(x: [0, 9, 0], duration: 1, repeat: true).id(\"drift\")\n    }\n}\n";
+const SHAKES: &str = r#"
+component Page {
+    state on = false
+    state far = 5
+    public func turn() { on = !on; far += 1 }
+
+    VStack(alignment: .center) {
+        Rectangle().frame(width: 9, height: 9).keyframes(x: [0, far, 0], duration: 1).id("bump")
+        if on {
+            Rectangle().frame(width: 9, height: 9).keyframes(x: [0, 9, 0], duration: 1).id("shake")
+            Rectangle().frame(width: 9, height: 9).keyframes(x: [0, 9, 0], duration: 1, repeat: .forever).id("drift")
+        }
+    }.justify(.center)
+}
+"#;
 
 #[test]
 fn only_key_frames_that_repeat_start_when_a_port_is_shown_again() {
@@ -3177,7 +3450,7 @@ fn only_key_frames_that_repeat_start_when_a_port_is_shown_again() {
 fn an_item_that_was_given_away_leaves_no_exit_in_a_port_that_is_hidden_and_shown_before_its_turn() {
     let app = App::default();
     let window = Window::open(&app);
-    let source = TILE.replace(".id(\"photo\")", ".transition(.fade).animation(1).id(\"photo\")");
+    let source = TILE.replace(".id(\"photo\")", ".transition(.fade).animation(.easeOut(1), for: .all).id(\"photo\")");
     let (holds, tiles) = (window.port(HOLDS, 1), window.port(&matched(true, &source), 2));
     let viewer = window.port(&matched(false, VIEWER), 3);
     window.put(tiles, 300.0, 200.0);
@@ -3203,9 +3476,9 @@ fn an_item_flies_into_a_port_that_is_shown_again_while_the_rest_changes_at_once(
     for (list, action) in [(VIEWER, "turn"), (TILE, "glide")] {
         let app = App::default();
         let window = Window::open(&app);
-        let changing = "VStack(alignment: .leading, spacing: 0) {\n    \
-                        Rect().frame(width: on ? 30 : 10, height: 5).animation(1).id(\"own\")";
-        let list = matched(false, &list.replace("VStack(alignment: .leading, spacing: 0) {", changing));
+        let changing = "VStack {\n    \
+                        Rectangle().frame(width: on ? 30 : 10, height: 5).animation(.easeOut(1), for: .all).id(\"own\")";
+        let list = matched(false, &list.replace("VStack {", changing));
         let (list, page) = (window.port(&list, 1), window.port(&matched(true, VIEWER), 2));
         window.put(list, 0.0, 0.0);
         window.put(page, 100.0, 50.0);
@@ -3295,8 +3568,12 @@ fn a_root_with_matched_names_and_nothing_to_do_allocates_nothing() {
 fn an_item_that_flies_on_inside_its_port_can_still_be_outside_of_it() {
     let app = App::default();
     let window = Window::open(&app);
-    let page = "VStack {\n    if on { Rect().frame(width: 40, height: 20).matchedGeometry(\"photo\").animation(1) }\n    \
-        if !on { Rect().frame(width: 60, height: 20).matchedGeometry(\"photo\").animation(1) }\n}";
+    let page = r#"
+VStack(spacing: 8, alignment: .center) {
+    if on { Rectangle().frame(width: 40, height: 20).matchedGeometry("photo").animation(.easeOut(1), for: .all) }
+    if !on { Rectangle().frame(width: 60, height: 20).matchedGeometry("photo").animation(.easeOut(1), for: .all) }
+}.justify(.center)
+"#;
     let tiles = window.port(&matched(true, TILE), 1);
     window.put(tiles, 500.0, 0.0);
     window.update(1.0).free();
@@ -3331,22 +3608,23 @@ const NAMES: usize = 3;
 const PLACES: usize = 4;
 
 fn half(chance: &mut Chance, side: usize) -> String {
-    let mut out = String::from("VStack(alignment: .leading, spacing: 3) {\n");
+    let mut out = String::from("VStack(spacing: 3) {\n");
     for place in [0, 1] {
         if chance.below(3) == 0 {
-            out += "Rect().frame(width: 7, height: 9)\n";
+            out += "Rectangle().frame(width: 7, height: 9)\n";
         }
         let wraps = chance.below(3) == 0;
         if wraps {
-            out += "HStack(spacing: 2) {\nRect().frame(width: 5, height: 4)\n";
+            out += "HStack(spacing: 2) {\nRectangle().frame(width: 5, height: 4)\n";
         }
         for name in 0..NAMES {
             let (width, height) = (10 + chance.below(60), 5 + chance.below(20));
-            let curve = ["", ".animation(0.6)", ".animation(0.3)"][chance.below(3) as usize];
-            let exit = ["", ".transition(\"fade\")"][chance.below(2) as usize];
+            let curve = ["", ".animation(.easeOut(0.6), for: .all)", ".animation(.easeOut(0.3), for: .all)"]
+                [chance.below(3) as usize];
+            let exit = ["", ".transition(.fade)"][chance.below(2) as usize];
             let at = side * 2 + place + 1;
             out += &format!(
-                "if p{name} == {at} {{ Rect().frame(width: {width}, height: {height}).matchedGeometry(\"m{name}\"){curve}{exit}.id(\"m{name}\") }}\n"
+                "if p{name} == {at} {{ Rectangle().frame(width: {width}, height: {height}).matchedGeometry(\"m{name}\"){curve}{exit}.id(\"m{name}\") }}\n"
             );
         }
         if wraps {
@@ -3357,11 +3635,12 @@ fn half(chance: &mut Chance, side: usize) -> String {
 }
 
 fn moving(body: &str) -> String {
-    let states: String = (0..NAMES).map(|n| format!("state p{n} = 0\n")).collect();
+    let states: String = (0..NAMES).map(|n| format!("    state p{n} = 0\n")).collect();
     let sets: String = (0..NAMES).map(|n| format!("p{n} = q{n}; ")).collect();
     format!(
-        "title \"Moving\"\n{states}on jump(q0, q1, q2) {{ {sets} }}\n\
-         on glide(q0, q1, q2) {{ withAnimation(0.5) {{ {sets} }} }}\n{body}\n"
+        "extern color card\n\ncomponent Page {{\n{states}    \
+         public func jump(q0: int, q1: int, q2: int) {{ {sets} }}\n    \
+         public func glide(q0: int, q1: int, q2: int) {{ withAnimation(.easeOut(0.5)) {{ {sets} }} }}\n{body}\n}}\n"
     )
 }
 
@@ -3401,16 +3680,16 @@ fn two_ports_fly_what_one_page_with_both_flies() {
         let lists = [chance.below(3) == 0, chance.below(3) == 0];
         let halves = [half(&mut chance, 0), half(&mut chance, 1)];
         let framed = |side: usize| {
-            let end = "Rect().frame(width: 3, height: 400)";
+            let end = "Rectangle().frame(width: 3, height: 400)";
             let body = if lists[side] {
-                let inside = format!("VStack(alignment: .leading, spacing: 0) {{\n{}\n{end}\n}}", halves[side]);
+                let inside = format!("VStack {{\n{}\n{end}\n}}", halves[side]);
                 format!("ScrollView {{\n{inside}\n}}.id(\"list{side}\")")
             } else {
                 halves[side].clone()
             };
-            format!("VStack(spacing: 0) {{ {body}.frame(width: 200, height: 100) }}")
+            format!("VStack(alignment: .center) {{ {body}.frame(width: 200, height: 100) }}")
         };
-        let both = moving(&format!("HStack(spacing: 0) {{\n{}\n{}\n}}", framed(0), framed(1)));
+        let both = moving(&format!("HStack {{\n{}\n{}\n}}", framed(0), framed(1)));
         let whole_root = window.new_root();
         let page = compiled(&both, "");
         let whole = window.port_in(whole_root, page, 9);

@@ -25,9 +25,8 @@ mod tests {
     use core::ffi::{CStr, c_char};
     use std::collections::BTreeMap;
 
-    use loom_compiler::libraries::Libraries;
-    use loom_compiler::{Options, compile};
-    use loom_page::{ActionOp, Extra, FaultCode, FaultPlace, Instr, Value, file};
+    use loom_compiler::next::{Options, compile};
+    use loom_page::file;
 
     #[repr(C)]
     struct Entry {
@@ -162,31 +161,18 @@ mod tests {
 
     #[test]
     fn c_hears_of_a_mistake_in_the_page() {
-        let source = "title \"A\"\nstate rows = [1, 2]\nstate n = 0\non read(i) { n = rows[i] }\non spin() { n = 1 }\nText(\"\\(rows[5])\")\n";
-        let libraries = Libraries::standard();
-        let options = Options {
-            prelude: None,
-            libraries: &libraries,
-            resolver: None,
-            source_id: None,
-            lints: false,
-            pixels: false,
-        };
-        let mut document = compile(source, &options).unwrap().document;
-        let place = |line, holds: &dyn Fn(&Instr) -> bool| {
-            let expr = document.exprs.iter().position(|e| e.code.iter().any(holds) && e.code.contains(&Instr::Index));
-            let expr = expr.unwrap();
-            let at = document.exprs[expr].code.iter().position(|i| *i == Instr::Index).unwrap();
-            let code = FaultCode::Index { expr: expr as i32, at: at as u32 };
-            FaultPlace { code, component: "Row".into(), file: "a.loom".into(), line }
-        };
-        let is_local = |i: &Instr| matches!(i, Instr::Local(_));
-        let [read, text] = [place(7, &is_local), place(8, &|i| *i == Instr::Push(Value::Int(5)))];
-        let action = document.handlers.iter().find(|h| &*h.name == "spin").unwrap().action;
-        let spin = FaultPlace { code: FaultCode::Loop { action }, line: 9, ..read.clone() };
-        let places = [read, text, spin];
-        document.actions[action as usize].ops.push(ActionOp::Jump { action });
-        document.extra = Some(Box::new(Extra { places: places.into(), ..Extra::default() }));
+        let source = r#"component Row {
+    state rows = [1, 2]
+    state n = 0
+
+    public func spin() { for i in range(200000) { n = i } }
+
+    public func read(i: int) { n = rows[i] }
+    Text("\(rows[5])")
+}
+"#;
+        let options = Options { id: Some("a.loom"), ..Options::default() };
+        let document = compile(source, &options).unwrap_or_else(|e| panic!("{e}")).document;
         let bytes = file::write(&document);
         let line = unsafe { loom_abi_fault(bytes.as_ptr(), bytes.len()) };
         assert_eq!(line, 0, "the check that failed, by its line in tests/abi/c/view.c");

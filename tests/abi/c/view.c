@@ -10,20 +10,26 @@
     } while (0)
 
 static const char* const PAGE =
-    "title \"C\"\n"
-    "import app\n"
-    "import format\n"
-    "state n = 1\n"
-    "state feed = 0 from app.feed(\"news\")\n"
-    "on report() { emit(\"feed\", feed) }\n"
-    "on fetch() {\n"
-    "    let v = await app.fetch(n)\n"
-    "    emit(\"got\", v)\n"
+    "// converted\n"
+    "extern library app {\n"
+    "    source feed(topic: string) -> int\n"
+    "    async func fetch(id: int) -> int\n"
+    "    func lookup(n: int) -> int\n"
     "}\n"
-    "VStack {\n"
-    "    Text(\"\\(app.lookup(n))\")\n"
-    "    Text(l10n(\"hi %@\", n))\n"
-    "    Text(format.number(n))\n"
+    "component Page(n: int = 1) {\n"
+    "    event feed(value: int)\n"
+    "    event got(value: int)\n"
+    "    state feed = 0 from app.feed(\"news\")\n"
+    "    public func report() { emit feed(feed) }\n"
+    "    public async func fetch() {\n"
+    "        let v = await app.fetch(n)\n"
+    "        emit got(v)\n"
+    "    }\n"
+    "    VStack(spacing: 8, alignment: .center) {\n"
+    "        Text(\"\\(app.lookup(n))\")\n"
+    "        Text(l10n(\"hi %@\", n))\n"
+    "        Text(format.number(n))\n"
+    "    }.justify(.center)\n"
     "}\n";
 
 static const char* const LIBRARY =
@@ -138,7 +144,7 @@ static void fault(void* context, const LoomFault* told) {
     if (is_whole && is_index && told->at.line == 7 && same(told->details, "index 3, 2 items")) {
         app->read_faults++;
     }
-    if (is_whole && told->kind == LOOM_FAULT_STEPS && told->at.line == 9 && same(told->details, "100000 steps")) {
+    if (is_whole && told->kind == LOOM_FAULT_STEPS && told->at.line == 5 && same(told->details, "100000 steps")) {
         app->step_faults++;
     }
     if (is_whole && is_index && told->at.line == 8 && same(told->details, "index 5, 2 items")) {
