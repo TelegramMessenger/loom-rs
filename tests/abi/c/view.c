@@ -95,7 +95,7 @@ static void subscribe(void* context, uint64_t subscription, uint32_t function, c
                       LoomAnswer* answer) {
     App* app = (App*)context;
     LoomValue first = integer(1);
-    if (function == 0 && count == 1 && arguments[0].kind == LOOM_VALUE_STRING && same(arguments[0].as.string, "news")) {
+    if (function == 1 && count == 1 && arguments[0].kind == LOOM_VALUE_STRING && same(arguments[0].as.string, "news")) {
         app->subscribed++;
         app->subscription = subscription;
     }
@@ -111,7 +111,7 @@ static void unsubscribe(void* context, uint64_t subscription) {
 
 static void call(void* context, uint32_t function, const LoomValue* arguments, size_t count, LoomAnswer* answer) {
     App* app = (App*)context;
-    if (function == 2 && count == 1 && arguments[0].kind == LOOM_VALUE_INT) {
+    if (function == 0 && count == 1 && arguments[0].kind == LOOM_VALUE_INT) {
         LoomValue result = integer(arguments[0].as.integer * 10);
         app->looked_up = arguments[0].as.integer;
         loom_answer(answer, &result);
@@ -201,9 +201,9 @@ int loom_abi_view(void) {
 
     memset(&app, 0, sizeof app);
     memset(&app_calls, 0, sizeof app_calls);
-    functions[0] = text("app.feed");
-    functions[1] = text("app.fetch");
-    functions[2] = text("app.lookup");
+    functions[0] = text("app.lookup");
+    functions[1] = text("app.feed");
+    functions[2] = text("app.fetch");
     app_calls.context = &app;
     app_calls.call = call;
     app_calls.subscribe = subscribe;
@@ -230,7 +230,7 @@ int loom_abi_view(void) {
 
     CHECK(loom_view_send(view, 1750000000.0, text("fetch"), NULL, 0) == LOOM_OK);
     event = loom_view_next_event(view);
-    CHECK(event != NULL && event->kind == LOOM_EVENT_CALL && event->function == 1 && event->call != 0);
+    CHECK(event != NULL && event->kind == LOOM_EVENT_CALL && event->function == 2 && event->call != 0);
     CHECK(event->argument_count == 1 && event->arguments[0].kind == LOOM_VALUE_INT && event->arguments[0].as.integer == 5);
     call_id = event->call;
     CHECK(loom_view_next_event(view) == NULL);
@@ -255,7 +255,7 @@ int loom_abi_view(void) {
     call_id = event->call;
     CHECK(loom_view_answer(view, 1750000001.0, call_id, &offline, true) == LOOM_OK);
     event = loom_view_next_event(view);
-    CHECK(event != NULL && event->kind == LOOM_EVENT_FAILED && event->function == 1);
+    CHECK(event != NULL && event->kind == LOOM_EVENT_FAILED && event->function == 2);
     CHECK(event->argument_count == 1 && event->arguments[0].kind == LOOM_VALUE_STRING);
     CHECK(same(event->arguments[0].as.string, "offline"));
     CHECK(loom_view_next_event(view) == NULL);

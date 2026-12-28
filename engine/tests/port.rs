@@ -258,10 +258,13 @@ fn callbacks(app: &App, functions: &[LoomString]) -> LoomApp {
 }
 
 fn compiled(source: &str, name: &str) -> *mut LoomPage {
+    compiled_as_it_is(&format!("// converted\n{source}"), name)
+}
+
+fn compiled_as_it_is(source: &str, name: &str) -> *mut LoomPage {
     let library = text(LIBRARY);
-    let source = format!("// converted\n{source}");
     let compile = LoomCompile {
-        source: text(&source),
+        source: text(source),
         name: text(name),
         prelude: text(""),
         libraries: &library,
@@ -3251,10 +3254,10 @@ component Page {
             .animation(.easeOut(1), for: .all).id("own")
         if on {
             Rectangle().frame(width: 5, height: 5)
-                .transition(.fade, .easeOut(1)).animation(.easeOut(1), for: .all).id("new")
+                .transition(.fade).animation(.easeOut(1), for: .all).id("new")
         } else {
             Rectangle().frame(width: 5, height: 9)
-                .transition(.fade, .easeOut(1)).animation(.easeOut(1), for: .all).id("old")
+                .transition(.fade).animation(.easeOut(1), for: .all).id("old")
         }
         Text(on ? "after" : "before").textTransition(.fade).animation(.easeOut(1), for: .all).id("text")
         ScrollView { Rectangle().frame(width: 5, height: 900) }.id("list").frame(height: 30)
@@ -3496,6 +3499,36 @@ fn an_item_flies_into_a_port_that_is_shown_again_while_the_rest_changes_at_once(
 }
 
 #[test]
+fn an_old_page_that_gives_a_time_without_a_curve_flies_with_ease_out() {
+    let old = r#"
+state on = false
+on glide() { withAnimation(1) { on = !on } }
+VStack(alignment: .leading, spacing: 0) {
+    Rect().frame(width: 10, height: 30)
+    if on { Rect().frame(width: 40, height: 20).matchedGeometry("photo").id("photo") }
+}"#;
+    let flown = |page: *mut LoomPage| {
+        let app = App::default();
+        let window = Window::open(&app);
+        let (list, viewer) = (window.port_in(window.root, page, 1), window.port(&matched(true, VIEWER), 2));
+        unsafe { loom_page_free(page) };
+        window.put(list, 0.0, 0.0);
+        window.put(viewer, 100.0, 50.0);
+        window.update(1.0).free();
+        window.show(viewer, false);
+        window.send(list, 2.0, "glide");
+        let seen = window.update(2.0);
+        assert_eq!(seen.port(list).flying_until, 3.0);
+        let [photo] = seen.named(list, "photo")[..] else { panic!("no single photo") };
+        let curve = unsafe { (*(*photo.animations).keys).curve };
+        seen.free();
+        window.close();
+        (curve.kind, curve.values)
+    };
+    assert_eq!(flown(compiled_as_it_is(old, "")), flown(compiled(&matched(false, TILE), "")));
+}
+
+#[test]
 fn an_item_never_flies_to_another_root() {
     let app = App::default();
     let window = Window::open(&app);
@@ -3631,7 +3664,7 @@ fn half(chance: &mut Chance, side: usize) -> String {
             out += "}.background(.card).padding(4)\n";
         }
     }
-    out + "}"
+    out + "}.justify(.center)"
 }
 
 fn moving(body: &str) -> String {
