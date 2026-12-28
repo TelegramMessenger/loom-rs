@@ -4,9 +4,10 @@ use super::super::files::Files;
 use super::super::mistake::Mistake;
 use super::super::syntax::{self as tree, View};
 use super::super::{Options, output};
+use super::page::Reached;
 use super::view::for_every_view;
 use super::world::World;
-use super::{Checker, Unused, named_like};
+use super::{Checker, named_like};
 
 pub fn look(source: &str, options: &Options, may_be_page: bool) -> (Files, Vec<Mistake>) {
     let mut mistakes = Vec::new();
@@ -19,7 +20,7 @@ pub fn look(source: &str, options: &Options, may_be_page: bool) -> (Files, Vec<M
     checker.opened = if may_be_page { checker.likely_page() } else { None };
     checker.everything();
     checker.told_capitals();
-    let page = checker.opened.and_then(|opened| checker.page(opened, Unused::LeftOut));
+    let page = checker.opened.and_then(|opened| checker.reached(opened)).map(Reached::page);
     let mut mistakes = checker.told();
     if let Some(page) = page.filter(|_| !mistakes.iter().any(Mistake::is_error)) {
         output::document(&page, &files, &mut mistakes);

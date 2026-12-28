@@ -3,12 +3,12 @@ use std::collections::HashSet;
 use super::super::checked::*;
 use super::super::mistake::Mistake;
 use super::super::place::Place;
+use super::Checker;
 use super::call::SCROLL_TO_ROW;
 use super::close::closest;
 use super::convert::{branches, is_settled};
 use super::walk::{Id, Walk};
 use super::world::{TypeShape, quoted};
-use super::{Checker, Unused};
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum Part {
@@ -21,6 +21,7 @@ enum Part {
     Event(u32),
 }
 
+#[derive(Clone)]
 struct Parts {
     types: Vec<Declared>,
     constants: Vec<Option<Constant>>,
@@ -31,6 +32,13 @@ struct Parts {
     externs: Vec<Extern>,
     events: Vec<Event>,
     locals: Vec<Local>,
+}
+
+#[derive(Clone)]
+pub struct Reached {
+    opened: usize,
+    parts: Parts,
+    all: HashSet<Part>,
 }
 
 #[derive(Default)]
@@ -98,25 +106,20 @@ struct Numbers {
 }
 
 impl Checker<'_> {
-    pub fn page(&mut self, opened: usize, unused: Unused) -> Option<Page> {
+    pub fn reached(&mut self, opened: usize) -> Option<Reached> {
         if self.has_error() {
             return None;
         }
-        let mut parts = self.parts();
+        let parts = self.parts();
         let mut open = vec![Part::Component(opened as u32)];
         for id in self.world.components[opened].functions.iter() {
             if self.world.functions[*id].tree.public {
                 open.push(Part::Function(*id as u32));
             }
         }
-        let mut reached = HashSet::new();
-        let mut known = HashSet::new();
+        let mut reached = Reached { opened, parts, all: HashSet::new() };
         let mut seen = Seen::default();
-        while let Some(part) = open.pop() {
-            if reached.insert(part) {
-                parts.visit(part, &mut open, &mut known, &mut seen)?;
-            }
-        }
+        reached.visit(open, &mut seen)?;
         if let Some(place) = seen.without_type.iter().copied().min_by_key(|place| (place.file, place.start)) {
             self.no_type(place);
             return None;
@@ -126,18 +129,7 @@ impl Checker<'_> {
         if self.has_error() {
             return None;
         }
-        if unused == Unused::Kept {
-            for id in 0..parts.externs.len() as u32 {
-                parts.externs[id as usize].is_used = reached.contains(&Part::Extern(id));
-                open.push(Part::Extern(id));
-            }
-            while let Some(part) = open.pop() {
-                if reached.insert(part) {
-                    parts.visit(part, &mut open, &mut known, &mut Seen::default())?;
-                }
-            }
-        }
-        Some(parts.page(opened, &reached))
+        Some(reached)
     }
 
     fn told_rows(&mut self, seen: &mut Seen) {
@@ -244,6 +236,38 @@ impl Checker<'_> {
             events: world.events.clone(),
             locals: std::mem::take(&mut self.locals),
         }
+    }
+}
+
+impl Reached {
+    fn visit(&mut self, mut open: Vec<Part>, seen: &mut Seen) -> Option<()> {
+        let mut known = HashSet::new();
+        while let Some(part) = open.pop() {
+            if self.all.insert(part) {
+                self.parts.visit(part, &mut open, &mut known, seen)?;
+            }
+        }
+        Some(())
+    }
+
+    fn extern_parts(&self) -> impl Iterator<Item = Part> + use<> {
+        (0..self.parts.externs.len() as u32).map(Part::Extern)
+    }
+
+    pub fn has_unused_externs(&self) -> bool {
+        self.extern_parts().any(|part| !self.all.contains(&part))
+    }
+
+    pub fn with_unused_externs(mut self) -> Option<Reached> {
+        for (one, part) in self.parts.externs.iter_mut().zip(0..) {
+            one.is_used = self.all.contains(&Part::Extern(part));
+        }
+        self.visit(self.extern_parts().collect(), &mut Seen::default())?;
+        Some(self)
+    }
+
+    pub fn page(self) -> Page {
+        self.parts.page(self.opened, &self.all)
     }
 }
 

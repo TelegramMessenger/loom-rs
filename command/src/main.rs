@@ -197,16 +197,20 @@ fn compile_page(
     };
     let plain_root = plain(&root);
     let new_options = || {
-        let new = next::Options::of(&options, arguments.component.as_deref())?;
+        let new = next::Options::of(&options, arguments.component.as_deref()).map_err(|error| vec![error])?;
         Ok(next::Options { root: Some(&plain_root), ..new })
     };
-    let compiled = if is_converted {
-        new_options().map_err(|error| vec![error]).and_then(|options| next::compile_or_tell_all(&source, &options))
+    let compiled = if !is_converted {
+        compile(&source, &options).map(|compiled| (compiled, None)).map_err(|error| vec![error])
+    } else if arguments.contract {
+        new_options()
+            .and_then(|options| next::compile_with_contract(&source, &options))
+            .map(|(compiled, contract)| (compiled, Some(contract)))
     } else {
-        compile(&source, &options).map_err(|error| vec![error])
+        new_options().and_then(|options| next::compile_or_tell_all(&source, &options)).map(|compiled| (compiled, None))
     };
     let shown = Shown { path, prelude: arguments.prelude.as_deref(), source: &source };
-    let compiled = match compiled {
+    let (compiled, new_contract) = match compiled {
         Ok(compiled) => compiled,
         Err(errors) => {
             for error in &errors {
@@ -226,12 +230,12 @@ fn compile_page(
         folder.and_then(|_| fs::write(path, bytes)).map_err(|e| format!("{}: {e}", path.display()))
     };
     if arguments.contract {
-        let contract = if is_converted {
-            new_options().and_then(|options| next::contract(&source, &options)).map(|contract| contract.json())
-        } else {
-            contract(&source, &options).map(|contract| contract.json(&plain(&page)))
+        let contract = match new_contract {
+            Some(contract) => contract.json(),
+            None => contract(&source, &options)
+                .map(|contract| contract.json(&plain(&page)))
+                .map_err(|e| format!("{}: {e}", path.display()))?,
         };
-        let contract = contract.map_err(|e| format!("{}: {e}", path.display()))?;
         write(&output.with_extension("contract"), contract.as_bytes())?;
     }
     write(&output, &file::write(&compiled.document))?;

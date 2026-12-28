@@ -16,7 +16,7 @@ pub mod table;
 pub mod types;
 
 use crate::{CompileError, Compiled, ModuleSource, Resolver};
-use check::Unused;
+use checked::Page;
 use contract::Contract;
 use files::Files;
 use mistake::Mistake;
@@ -55,8 +55,8 @@ pub fn is_converted(source: &str) -> bool {
 }
 
 pub fn contract(source: &str, options: &Options) -> Result<Contract, CompileError> {
-    let (files, page, _) = checked(source, options, Unused::Kept).map_err(first)?;
-    Ok(Contract::of(&page, &files))
+    let (_, (_, contract), _) = checked(source, options, check::check_with_contract).map_err(first)?;
+    Ok(contract)
 }
 
 pub fn compile(source: &str, options: &Options) -> Result<Compiled, CompileError> {
@@ -68,22 +68,36 @@ fn first(mut errors: Vec<CompileError>) -> CompileError {
 }
 
 pub fn compile_or_tell_all(source: &str, options: &Options) -> Result<Compiled, Vec<CompileError>> {
-    let (files, page, mut mistakes) = checked(source, options, Unused::LeftOut)?;
-    let document = output::document(&page, &files, &mut mistakes);
-    let document = without_errors(document, &files, &mistakes)?;
+    let (files, page, mistakes) = checked(source, options, check::check)?;
+    compiled(&page, &files, mistakes, options)
+}
+
+pub fn compile_with_contract(source: &str, options: &Options) -> Result<(Compiled, Contract), Vec<CompileError>> {
+    let (files, (page, contract), mistakes) = checked(source, options, check::check_with_contract)?;
+    Ok((compiled(&page, &files, mistakes, options)?, contract))
+}
+
+fn compiled(
+    page: &Page,
+    files: &Files,
+    mut mistakes: Vec<Mistake>,
+    options: &Options,
+) -> Result<Compiled, Vec<CompileError>> {
+    let document = output::document(page, files, &mut mistakes);
+    let document = without_errors(document, files, &mistakes)?;
     let warnings = mistakes.iter().filter(|_| options.lints).map(|mistake| files.error(mistake)).collect();
     Ok(Compiled { document, warnings })
 }
 
-type Checked = (Files, checked::Page, Vec<Mistake>);
+type Check<T> = fn(&Files, Option<&str>, &mut Vec<Mistake>) -> Option<T>;
 
-fn checked(source: &str, options: &Options, unused: Unused) -> Result<Checked, Vec<CompileError>> {
+fn checked<T>(source: &str, options: &Options, check: Check<T>) -> Result<(Files, T, Vec<Mistake>), Vec<CompileError>> {
     let mut mistakes = Vec::new();
     let files = Files::load(source, options, &mut mistakes);
     without_errors(Some(()), &files, &mistakes)?;
-    let page = check::check_with(&files, options.component, unused, &mut mistakes);
-    let page = without_errors(page, &files, &mistakes)?;
-    Ok((files, page, mistakes))
+    let checked = check(&files, options.component, &mut mistakes);
+    let checked = without_errors(checked, &files, &mistakes)?;
+    Ok((files, checked, mistakes))
 }
 
 fn without_errors<T>(made: Option<T>, files: &Files, mistakes: &[Mistake]) -> Result<T, Vec<CompileError>> {

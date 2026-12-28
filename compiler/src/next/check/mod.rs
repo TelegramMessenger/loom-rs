@@ -25,6 +25,7 @@ use super::checked::{
     self, Component, ComponentId, Expr, ExprKind, Function, FunctionBody, Local, LocalId, LocalKind, Page, Statement,
     Type,
 };
+use super::contract::Contract;
 use super::files::Files;
 use super::mistake::Mistake;
 use super::place::Place;
@@ -37,30 +38,40 @@ pub use capitals::told_once;
 use close::closest;
 pub use look::look;
 use names::Names;
+use page::Reached;
 use view::{Holder, Root, Sent};
 use walk::{Id, Walk};
 use world::{Meaning, TypeShape, World, quoted, twice};
 
 pub fn check(files: &Files, component: Option<&str>, mistakes: &mut Vec<Mistake>) -> Option<Page> {
-    check_with(files, component, Unused::LeftOut, mistakes)
+    reached(files, component, mistakes).map(Reached::page)
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Unused {
-    LeftOut,
-    Kept,
+pub(super) fn check_with_contract(
+    files: &Files,
+    component: Option<&str>,
+    mistakes: &mut Vec<Mistake>,
+) -> Option<(Page, Contract)> {
+    let reached = reached(files, component, mistakes)?;
+    if reached.has_unused_externs() {
+        let contract = Contract::of(&reached.clone().with_unused_externs()?.page(), files);
+        return Some((reached.page(), contract));
+    }
+    let page = reached.page();
+    let contract = Contract::of(&page, files);
+    Some((page, contract))
 }
 
-pub fn check_with(files: &Files, component: Option<&str>, unused: Unused, mistakes: &mut Vec<Mistake>) -> Option<Page> {
+fn reached(files: &Files, component: Option<&str>, mistakes: &mut Vec<Mistake>) -> Option<Reached> {
     let mut found = Vec::new();
     let world = World::of(files, &mut found);
     let opened = opened(files, &world, component, &mut found);
     let mut checker = Checker::new(files, &world, found, opened);
     checker.everything();
     checker.told_capitals();
-    let page = opened.and_then(|opened| checker.page(opened, unused));
+    let reached = opened.and_then(|opened| checker.reached(opened));
     mistakes.extend(checker.told());
-    page.filter(|_| !mistakes.iter().any(Mistake::is_error))
+    reached.filter(|_| !mistakes.iter().any(Mistake::is_error))
 }
 
 fn opened(files: &Files, world: &World, component: Option<&str>, mistakes: &mut Vec<Mistake>) -> Option<usize> {
