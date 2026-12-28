@@ -1074,7 +1074,7 @@ namespace loom
         bool wrap = finite && text.max_lines != 1;
         auto layout = Build(text, string, spans, text.max_width, wrap);
         bool shortened = false;
-        if (finite && text.max_lines > 0 && !Fits(layout.get(), text, text.max_width))
+        if (text.max_lines > 0 && !Fits(layout.get(), text, text.max_width))
         {
             shortened = true;
             if (text.truncation == LOOM_TRUNCATE_END)
@@ -1136,7 +1136,8 @@ namespace loom
         {
             DWRITE_TEXT_METRICS metrics{};
             winrt::check_hresult(layout->GetMetrics(&metrics));
-            winrt::check_hresult(layout->SetMaxWidth(metrics.widthIncludingTrailingWhitespace));
+            float room_to_round = shortened ? 1.0f : 0.0f;
+            winrt::check_hresult(layout->SetMaxWidth(metrics.widthIncludingTrailingWhitespace + room_to_round));
         }
         if (layout->GetMaxHeight() >= Unbounded)
         {
@@ -1445,8 +1446,7 @@ namespace loom
     {
         DWRITE_TEXT_METRICS metrics{};
         winrt::check_hresult(layout->GetMetrics(&metrics));
-        UINT32 count = 0;
-        layout->GetLineMetrics(nullptr, 0, &count);
+        UINT32 count = metrics.lineCount;
         std::vector<DWRITE_LINE_METRICS> lines(count);
         winrt::check_hresult(layout->GetLineMetrics(lines.data(), count, &count));
         UINT32 shown = count;

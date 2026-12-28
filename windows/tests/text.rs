@@ -7,7 +7,7 @@ use loom_engine::ffi::{
     LOOM_CONTROL_SEGMENTS, LOOM_CONTROL_SWITCH, LOOM_ITEM_CONTROL, LOOM_ITEM_IMAGE, LOOM_VALUE_BOOL, LOOM_VALUE_NUMBER,
     LoomControl, LoomImage, LoomMeasure, LoomMeasureAs, LoomString, LoomTextSize, LoomValue, LoomValueAs,
 };
-use loom_windows::{Session, TextCase, Texts, compare_near, measure_texts, text_cases, use_fonts};
+use loom_windows::{Controls, Session, TextCase, Texts, compare_near, measure_texts, text_cases, use_fonts};
 
 const TOLERANCE: u8 = 2;
 const NOW: f64 = 1_750_000_000.0;
@@ -533,4 +533,95 @@ fn what_has_no_text_has_no_lines() {
         assert!(size.width > 0.0 && size.height > 0.0, "{name} is empty");
         assert_eq!(size.lines, 0, "{name}");
     }
+}
+
+#[test]
+fn a_line_limit_holds_wherever_the_text_stands() {
+    const WIDE: f64 = 240.0;
+    const CELL: f64 = 100.0;
+    let texts = [
+        ("short", "leftToRight", "Hx\\nHx\\nHx"),
+        ("wider below", "leftToRight", "Hx\\nHx Hx\\nHx Hx Hx"),
+        ("too wide", "leftToRight", "Hx\\nHx Hx Hx Hx Hx Hx Hx Hx Hx Hx Hx Hx Hx Hx\\nHx"),
+        ("right to left", "rightToLeft", "הדר\\nהדר הדר\\nהדר הדר הדר"),
+        ("too wide, right to left", "rightToLeft", "הדר\\nהדר הדר הדר הדר הדר הדר הדר הדר הדר הדר הדר הדר\\nהדר"),
+    ];
+    let mut wrong = Vec::new();
+    for (name, direction, text) in texts {
+        for limit in [1, 2] {
+            let mut pictures = |container: &str| {
+                let cells: String = ["tail", "middle", "head"]
+                    .map(|cut| {
+                        format!(
+                            "    {container} {{ Text(\"{text}\").lineLimit({limit}).truncation(.{cut}).font(size: 16)\
+                             .frame(height: {CELL}) }}.frame(width: {WIDE}, height: {CELL})\n"
+                        )
+                    })
+                    .concat();
+                let page = format!(
+                    "VStack(spacing: 0) {{\n{cells}}}.foreground(\"#000000\").background(\"#ffffff\").layoutDirection(.{direction})"
+                );
+                let mut session = Session::open(&page, WIDE, 3.0 * CELL, 1.0).unwrap();
+                [1.0, 1.5].map(|text_scale| {
+                    session.enlarge(text_scale).unwrap();
+                    session.update(NOW).unwrap();
+                    let picture = session.capture().unwrap();
+                    let reference = session.reference().unwrap();
+                    if compare_near(&picture, &reference, TOLERANCE).is_some() {
+                        wrong
+                            .push(format!("{name}, {limit} lines, {container} at {text_scale}: the reference differs"));
+                    }
+                    let rows: Vec<u32> =
+                        (0..picture.height()).filter(|&y| ink_across(&picture, y..y + 1).is_some()).collect();
+                    let lines = rows.chunk_by(|a, b| b - a < 4).count();
+                    if lines != 3 * limit {
+                        wrong.push(format!(
+                            "{name}, {limit} lines, {container} at {text_scale}: {lines} in three texts"
+                        ));
+                    }
+                    picture
+                })
+            };
+            let below = pictures("VStack");
+            let beside = pictures("HStack");
+            pictures("ScrollView(.horizontal)");
+            for (i, (a, b)) in below.iter().zip(&beside).enumerate() {
+                if a.pixels() != b.pixels() {
+                    wrong
+                        .push(format!("{name}, {limit} lines, size {i}: an HStack draws it another way than a VStack"));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+#[test]
+fn a_title_of_several_lines_shows_its_whole_first_line() {
+    let words = ["הדר הדר הדר", "הגדרות", "וצלילים של", "שלום עולם", "התראות", "כל הצאטים"];
+    let mut sessions = ["", "\\nx"].map(|below| {
+        let titles = words.map(|word| format!("\"{word}{below}\"")).join(", ");
+        let page = format!(
+            "VStack {{ Segments(titles: [{titles}], selected: 0).frame(width: 780) }}.frame(width: 800, height: 50)\
+             .background(\"#ffffff\").layoutDirection(.rightToLeft)"
+        );
+        let mut session = Session::open(&page, 800.0, 50.0, 1.0).unwrap();
+        session.set_controls(Controls::default()).unwrap();
+        session.update(NOW).unwrap();
+        session
+    });
+    let mut wrong = Vec::new();
+    for step in 0..24 {
+        let size = 12.0 + f64::from(step) * 0.25;
+        let [one, several] = sessions.each_mut().map(|session| {
+            session.set_body_font("", size).unwrap();
+            session.update(NOW).unwrap();
+            session.capture().unwrap()
+        });
+        assert!(ink_across(&one, 0..50).is_some(), "no title is drawn");
+        if one.pixels() != several.pixels() {
+            wrong.push(size);
+        }
+    }
+    assert!(wrong.is_empty(), "a first line is cut at {wrong:?}");
 }
