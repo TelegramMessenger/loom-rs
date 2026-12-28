@@ -52,6 +52,11 @@ namespace loom
             return loom_port_resize(m_context, m_port, width, height);
         }
 
+        LoomStatus Measure(double now, double utc, LoomPoint& size) const
+        {
+            return loom_port_measure(m_context, m_port, now, utc, &size);
+        }
+
         LoomStatus Show(bool shown) const
         {
             return loom_port_show(m_context, m_port, shown);

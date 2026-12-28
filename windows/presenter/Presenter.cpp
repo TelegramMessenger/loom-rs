@@ -329,6 +329,7 @@ namespace loom
         m_tip_item = 0;
         m_tip_text.clear();
         m_natural = {};
+        m_fit = {};
         m_keys.IsTabStop(false);
         m_owner = {};
         Release();
@@ -637,17 +638,62 @@ namespace loom
         m_fits_down = std::isinf(available.Height);
         if (m_engine && (m_fits_across || m_fits_down))
         {
-            Resize(available.Width, available.Height);
-            if (Window().IsDirty() && !m_failed && !Context().IsBusy())
-            {
-                if (!m_shows)
-                {
-                    m_shows = m_engine.Show(true) == LOOM_OK;
-                }
-                Update();
-            }
+            auto size = Fit(available.Width, available.Height);
+            return { m_fits_across ? float(size.x) : available.Width, m_fits_down ? float(size.y) : available.Height };
         }
-        return { m_fits_across ? float(m_natural.x) : available.Width, m_fits_down ? float(m_natural.y) : available.Height };
+        return { m_fits_across ? 0 : available.Width, m_fits_down ? 0 : available.Height };
+    }
+
+    LoomPoint Presenter::Fit(double width, double height)
+    {
+        Window().Rescale(ScaleNow());
+        bool fits = m_fit.width == width && m_fit.height == height;
+        if (!fits || Window().IsDirty() || !m_shows)
+        {
+            Follow();
+        }
+        if (fits && !Window().IsDirty())
+        {
+            return m_fit.size;
+        }
+        Resize(width, height);
+        if (m_failed || Context().Refuses(m_engine.Id()))
+        {
+            return m_fit.size;
+        }
+        double now = Clock::NextFrame();
+        LoomPoint size{};
+        if (m_engine.Measure(now, Clock::Utc(now), size) == LOOM_OK)
+        {
+            m_fit = { width, height, size };
+        }
+        Dirty();
+        return m_fit.size;
+    }
+
+    void Presenter::Follow()
+    {
+        if (m_laid)
+        {
+            return;
+        }
+        m_laid = Host().LayoutUpdated([this](auto const&, auto const&) {
+            auto host = Host();
+            host.LayoutUpdated(std::exchange(m_laid, {}));
+            if (m_engine && host.XamlRoot())
+            {
+                Reveal();
+                Window().Laid();
+            }
+        });
+    }
+
+    void Presenter::Reveal()
+    {
+        if (!m_shows && Host().XamlRoot() && !Context().Refuses(m_engine.Id()))
+        {
+            m_shows = m_engine.Show(true) == LOOM_OK;
+        }
     }
 
     winrt::Windows::Foundation::Size Presenter::Arrange(winrt::Windows::Foundation::Size size)
@@ -662,6 +708,10 @@ namespace loom
         if (m_engine)
         {
             Resize(m_fits_across ? INFINITY : size.Width, m_fits_down ? INFINITY : size.Height);
+            if ((m_fits_across || m_fits_down) && Window().IsDirty())
+            {
+                Follow();
+            }
             Plan();
         }
         return size;
@@ -888,8 +938,18 @@ namespace loom
         if (Items const items(*update); items.Count())
         {
             auto const& frame = items[0].frame;
-            bool grew = (m_fits_across && frame.width != m_natural.x) || (m_fits_down && frame.height != m_natural.y);
+            bool fits = m_width == m_fit.width && m_height == m_fit.height;
+            auto known = fits ? m_fit.size : m_natural;
+            bool grew = (m_fits_across && frame.width != known.x) || (m_fits_down && frame.height != known.y);
             m_natural = { frame.width, frame.height };
+            if (fits)
+            {
+                m_fit.size = m_natural;
+            }
+            else
+            {
+                m_fit = { NAN, NAN, m_fit.size };
+            }
             if (grew)
             {
                 Host().InvalidateMeasure();

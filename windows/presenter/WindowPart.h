@@ -74,6 +74,7 @@ namespace loom
         }
 
         void Wake();
+        void Laid();
         void Plan();
         void Rest();
         bool Update();
@@ -89,7 +90,10 @@ namespace loom
         LoomRoot m_root = 0;
         LoomRootSettings m_settings;
         bool m_speaks;
+        static constexpr int MostLaid = 8;
+
         double m_scale = 1;
+        int m_laid = 0;
         bool m_due = false;
         LoomFrame const* m_frame = nullptr;
         std::shared_ptr<Devices> m_devices;

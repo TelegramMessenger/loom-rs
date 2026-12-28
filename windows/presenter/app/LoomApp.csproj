@@ -48,6 +48,7 @@
     <None Include="$(LoomTarget)loom_presenter.dll" Link="loom_presenter.dll" CopyToOutputDirectory="PreserveNewest" />
     <None Include="$(LoomTarget)loom_presenter.pdb" Link="loom_presenter.pdb" CopyToOutputDirectory="PreserveNewest" Condition="Exists('$(LoomTarget)loom_presenter.pdb')" />
     <None Include="Pages\access.loom" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Pages\around.loom" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Pages\below.loom" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Pages\bubbles.loom" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Pages\unigram.prelude.loom" CopyToOutputDirectory="PreserveNewest" Condition="'$(LoomReload)' != 'true'" />
@@ -57,6 +58,7 @@
     <None Include="Pages\elements.loom" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Pages\entering.loom" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Pages\fields.loom" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Pages\fitting.loom" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Pages\glide.loom" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Pages\lists.loom" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Pages\pair.loom" CopyToOutputDirectory="PreserveNewest" />

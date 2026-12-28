@@ -1,0 +1,210 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+using Microsoft.UI.Composition;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Hosting;
+using Microsoft.UI.Xaml.Media;
+
+namespace Loom
+{
+    internal sealed partial class Check
+    {
+        private static double Drawn(LoomPresenter presenter)
+        {
+            var root = ElementCompositionPreview.GetElementChildVisual(presenter.Element.Children[0]) as ContainerVisual;
+            return root?.Children.FirstOrDefault()?.Size.Y ?? 0;
+        }
+
+        private static bool Fits(LoomPresenter presenter) => Math.Abs(Drawn(presenter) - presenter.Element.ActualHeight) < 1;
+
+        public void Fitting()
+        {
+            const int Several = 12;
+            var (page, around) = Ui(() => (LoomPage.Compile("Pages/fitting.loom"), LoomPage.Compile("Pages/around.loom")));
+            var pages = new List<(LoomPresenter Presenter, TestView View)>();
+            var late = new List<string>();
+            var (frames, layouts) = (0, 0);
+            StackPanel stack = null;
+
+            void Watched(object sender, object e)
+            {
+                frames++;
+                foreach (var (presenter, _) in pages.Where(x => !Fits(x.Presenter)))
+                {
+                    late.Add($"{frames}: {Drawn(presenter)} drawn, {presenter.Element.ActualHeight} high");
+                }
+            }
+
+            void Add()
+            {
+                var presenter = new LoomPresenter(_window.Loom);
+                presenter.Theme(false, Views.Look.Colors(false), Views.Look.Fonts);
+                var view = new TestView(page, null);
+                presenter.Open(view);
+                pages.Add((presenter, view));
+                stack.Children.Add(presenter.Element);
+            }
+
+            void InTime(string what, Action act)
+            {
+                Ui(() => { late.Clear(); act(); });
+                Thread.Sleep(300);
+                Right(what, Ui(() => late.Count == 0 && pages.All(x => Fits(x.Presenter) && x.Presenter.Element.ActualHeight > 0)),
+                    Ui(() => $"late in {string.Join(" | ", late.Take(6))}; at the end {string.Join(" | ", pages.Select(x => $"{Drawn(x.Presenter)} of {x.Presenter.Element.ActualHeight}"))}"));
+            }
+
+            void Rests(string what)
+            {
+                var before = Ui(() => layouts);
+                Thread.Sleep(500);
+                var after = Ui(() => layouts);
+                Right(what, after == before, $"{after - before} layouts in half a second");
+            }
+
+            Ui(() =>
+            {
+                _window.Hide();
+                stack = new StackPanel { Width = 300, HorizontalAlignment = HorizontalAlignment.Left };
+                _window.Put(stack);
+                stack.LayoutUpdated += (sender, e) => layouts++;
+                CompositionTarget.Rendering += Watched;
+            });
+            InTime("a page's first picture has its items and its height", Add);
+            InTime("a change of the page's comes with its height", () => pages[0].View.Give("rows", 6));
+            InTime("so does one that XAML lays out first", () => { pages[0].View.Give("rows", 9); pages[0].Presenter.Element.InvalidateMeasure(); });
+            InTime("and another width", () => stack.Width = 160);
+            InTime("and both at once", () => { pages[0].View.Give("rows", 2); stack.Width = 340; });
+
+            var measured = Ui(() =>
+            {
+                var presenter = pages[0].Presenter;
+                var said = new List<bool>();
+                foreach (var rows in new[] { 4, 7 })
+                {
+                    var before = presenter.Element.ActualHeight;
+                    pages[0].View.Give("rows", rows);
+                    presenter.Element.InvalidateMeasure();
+                    _window.Root.UpdateLayout();
+                    said.Add(presenter.Element.ActualHeight > before && Fits(presenter));
+                }
+
+                return said;
+            });
+            Right("a layout that the app asks for has the height at once", measured.All(x => x), string.Join(", ", measured));
+
+            InTime("several pages come together", () => { for (int i = pages.Count; i < Several; i++) Add(); });
+            InTime("and change together", () => { for (int i = 0; i < pages.Count; i++) pages[i].View.Give("rows", i + 1); });
+            InTime("and turn together", () => stack.Width = 200);
+            Rests("then nothing is laid out any more");
+
+            Ui(() => pages[0].Presenter.Element.MinWidth = 260);
+            Thread.Sleep(300);
+            Rests("nor for a page that is arranged wider than it was measured");
+            Ui(() => pages[0].Presenter.Element.ClearValue(FrameworkElement.MinWidthProperty));
+
+            const int Most = 40;
+            var grown = 0;
+            void Grows(object sender, SizeChangedEventArgs e)
+            {
+                if (grown < Most)
+                {
+                    pages[0].View.Give("rows", ++grown);
+                    pages[0].Presenter.Element.InvalidateMeasure();
+                }
+            }
+
+            Ui(() => { pages[0].Presenter.Element.SizeChanged += Grows; pages[0].View.Give("rows", 0); });
+            Right("a page that grows whenever its size changes gets there", Comes(() => Ui(() => grown == Most && Fits(pages[0].Presenter))), $"{Ui(() => grown)} of {Most}");
+            Rests("and rests then");
+            Ui(() =>
+            {
+                CompositionTarget.Rendering -= Watched;
+                pages.ForEach(x => x.Presenter.Dispose());
+                pages.Clear();
+                stack.Children.Clear();
+            });
+
+            Nested nested = null;
+            LoomPresenter outer = null;
+            Ui(() =>
+            {
+                nested = new Nested(page);
+                outer = new LoomPresenter(_window.Loom);
+                outer.Theme(false, Views.Look.Colors(false), Views.Look.Fonts);
+                outer.Open(nested.Around = new TestView(around, nested));
+                stack.Children.Add(outer.Element);
+            });
+            bool Holds() => nested.Page != null && nested.Page.Element.ActualHeight > 0 && Fits(outer) && Fits(nested.Page) && Math.Abs(outer.Element.ActualHeight - nested.Page.Element.ActualHeight - 40) < 1;
+            string Heights() => Ui(() => $"{Drawn(outer)} of {outer.Element.ActualHeight} around {(nested.Page == null ? "nothing" : $"{Drawn(nested.Page)} of {nested.Page.Element.ActualHeight}")}");
+            Right("a page measures another one inside it", Comes(() => Ui(Holds)), Heights());
+            Right("which has the same window", Ui(() => nested.Page.View is TestView inner && inner.Engine.Root == nested.Around.Engine.Root), "it hasn't");
+            Ui(() => nested.Rows(8));
+            Right("and grows with it", Comes(() => Ui(() => Holds() && nested.Page.Element.ActualHeight > 200)), Heights());
+            Shot("fitting");
+            var asked = Ui(() => nested.Asked);
+            Rests("and rests");
+            Right("without being asked again", Ui(() => nested.Asked) == asked, $"{Ui(() => nested.Asked) - asked} times");
+            Ui(() => outer.Dispose());
+        }
+
+        private sealed unsafe class Nested(LoomPage page) : ILoomContents
+        {
+            private readonly Grid _place = new();
+            private ulong _item;
+
+            public LoomPresenter Page { get; private set; }
+
+            public TestView Around { get; set; }
+
+            public int Asked { get; private set; }
+
+            public void Rows(int count)
+            {
+                ((TestView)Page.View).Give("rows", count);
+                Page.Element.InvalidateMeasure();
+                Around.SizeChanged(_item);
+            }
+
+            public nint Make(LoomView view, LoomItem* item)
+            {
+                _item = item->Id;
+                return LoomView.ToNative(_place);
+            }
+
+            public bool Change(LoomView view, LoomItem* item) => true;
+
+            public void Drop(LoomView view, ulong item)
+            {
+            }
+
+            public void Playable(LoomView view, ulong item, bool playable)
+            {
+            }
+
+            public bool Measure(LoomMeasure* what, out LoomPoint size)
+            {
+                size = default;
+                if (what->Kind != LoomItemKind.Content)
+                {
+                    return false;
+                }
+
+                Asked++;
+                if (Page == null)
+                {
+                    Page = new LoomPresenter();
+                    Page.Theme(false, Views.Look.Colors(false), Views.Look.Fonts);
+                    Page.Open(new TestView(page, null));
+                    _place.Children.Add(Page.Element);
+                }
+
+                Page.Element.Measure(new Windows.Foundation.Size(what->MaxWidth, double.PositiveInfinity));
+                size = new LoomPoint { X = Page.Element.DesiredSize.Width, Y = Page.Element.DesiredSize.Height };
+                return true;
+            }
+        }
+    }
+}

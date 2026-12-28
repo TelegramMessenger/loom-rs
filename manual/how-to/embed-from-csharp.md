@@ -237,7 +237,7 @@ The runtime answers `format.number`, `format.date` and the rest of the [`format`
 | `format.duration(65, "clock")` | `Duration(seconds, style)`: two units, or a clock | 1m 5s, 1:05 |
 | `time.tzOffset()` | `UtcOffset(seconds)`, the offset at that time, or now, in seconds | 3600 |
 
-`LoomView.Culture` and `LoomView.TimeZone` are the language and the time zone, the user's own while they are null. After the user changes either, call `LocaleChanged()` on each open view: the page asks again. The answers follow .NET's data for the culture, which writes dates and numbers the way Windows does.
+`LoomView.Culture` and `LoomView.TimeZone` are the language and the time zone, the user's own while they are null. After the user changes either, call `LocaleChanged()` on one open view: all pages of the thread ask again. The answers follow .NET's data for the culture, which writes dates and numbers the way Windows does.
 
 .NET has no words for some of it: a relative date and a duration's units are in English, and only English `"relative"` dates say "Today" or "Yesterday". An app with its own strings for them derives from `LoomFormatter` and overrides those:
 

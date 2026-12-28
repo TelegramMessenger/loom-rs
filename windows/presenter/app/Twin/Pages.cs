@@ -9,14 +9,14 @@ using Microsoft.UI.Xaml.Controls;
 
 namespace Loom.Twin
 {
-    internal sealed class Pages(MainWindow window, int count)
+    internal sealed class Pages(MainWindow window, int count, bool stacked)
     {
         private const int Openings = 100;
         private const int Changes = 200;
 
         private readonly NotificationsViewModel _settings = new();
         private readonly List<LoomPresenter> _open = new();
-        private Grid _side;
+        private Panel _side;
 
         public void Run(Check check)
         {
@@ -61,12 +61,13 @@ namespace Loom.Twin
         private double Open()
         {
             var clock = Stopwatch.StartNew();
-            _side = new Grid();
+            var columns = new Grid();
+            _side = stacked ? new StackPanel() : columns;
             for (int i = 0; i < count; i++)
             {
                 var presenter = new LoomPresenter(window.Loom);
                 _open.Add(presenter);
-                _side.ColumnDefinitions.Add(new ColumnDefinition());
+                columns.ColumnDefinitions.Add(new ColumnDefinition());
                 Grid.SetColumn(presenter.Element, i);
                 _side.Children.Add(presenter.Element);
                 presenter.Theme(false, Look.Colors(false), Look.Fonts);

@@ -1,0 +1,8 @@
+title "Around"
+import ui
+state shown = true
+VStack(spacing: 0, alignment: .leading) {
+    Text("above").frame(height: 20)
+    if shown { Media("page").fillWidth().id("page") }
+    Text("below").frame(height: 20)
+}.fillWidth().background("#e0e0e0")

@@ -254,6 +254,22 @@ namespace loom
         Plan();
     }
 
+    void WindowPart::Laid()
+    {
+        if (m_dirty && m_laid < MostLaid && !m_context->IsBusy())
+        {
+            ++m_laid;
+            Walk([](Presenter& page) {
+                if (page.Follows())
+                {
+                    page.Reveal();
+                }
+            });
+            Update();
+        }
+        Plan();
+    }
+
     void WindowPart::Plan()
     {
         if (m_renders || std::none_of(m_pages.begin(), m_pages.end(), [](Presenter const* page) { return page && page->Plays(); }))
@@ -291,6 +307,7 @@ namespace loom
         {
             return;
         }
+        m_laid = 0;
         m_context->Settle();
         if (std::none_of(m_pages.begin(), m_pages.end(), [](Presenter const* page) { return page && page->Runs(); }))
         {

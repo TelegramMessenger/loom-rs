@@ -145,6 +145,15 @@ namespace loom
         void EffectsChanged();
         double ScaleNow() const;
         void Resize(double width, double height);
+        LoomPoint Fit(double width, double height);
+        void Follow();
+        void Reveal();
+
+        bool Follows() const
+        {
+            return bool(m_laid);
+        }
+
         void Show();
         void Entered();
         void Left();
@@ -278,7 +287,16 @@ namespace loom
         double m_height = 0;
         bool m_fits_across = false;
         bool m_fits_down = false;
+        struct Fitted
+        {
+            double width = NAN;
+            double height = NAN;
+            LoomPoint size{};
+        };
+
         LoomPoint m_natural{};
+        Fitted m_fit;
+        winrt::event_token m_laid{};
         uint32_t m_held = 0;
         LoomFocus m_enters = LOOM_FOCUS_NONE;
         bool m_arrives = false;
