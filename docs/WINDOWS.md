@@ -455,6 +455,8 @@ An element of the page gets its place and its size from the page. If the page gi
 - It comes before `Make`, so the element may not be in a window yet.
 - It also comes for the page's own controls and fields. Answer `false` for those, and they keep their size.
 
+The size is a `LoomTextSize`, as the engine asks for it. `new LoomTextSize(width, height)` is for an element without text: its `Lines` are 0. With `Lines` set, both baselines and `LineEnd` count too. The engine reads only the width and the height today.
+
 For XAML, the whole panel is one Tab stop (`TabFocusNavigation` is `Once`). `Presenter::Typing` sets it to `Local` only for a Tab that stays inside one of the app's elements, and XAML moves the focus there.
 
 ### Size

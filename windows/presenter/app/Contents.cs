@@ -109,9 +109,9 @@ namespace Loom
             }
         }
 
-        public bool Measure(LoomMeasure* what, out LoomPoint size)
+        public bool Measure(LoomMeasure* what, out LoomTextSize size)
         {
-            size = new LoomPoint { X = 200, Y = _height };
+            size = new LoomTextSize(200, _height);
             return what->Kind == LoomItemKind.Content && ((LoomContent*)what->As)->Name.Is("measured"u8);
         }
 

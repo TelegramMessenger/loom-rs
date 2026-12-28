@@ -135,9 +135,9 @@ namespace Loom.Views
 
         public void Playable(LoomView view, ulong item, bool playable) => model.Try("playable");
 
-        public bool Measure(LoomMeasure* what, out LoomPoint size)
+        public bool Measure(LoomMeasure* what, out LoomTextSize size)
         {
-            size = new LoomPoint { X = 40, Y = 40 };
+            size = new LoomTextSize(40, 40);
             var measuring = model.Measuring;
             model.Measuring = null;
             measuring?.Invoke();

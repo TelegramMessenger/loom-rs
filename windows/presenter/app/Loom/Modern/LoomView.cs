@@ -502,9 +502,7 @@ namespace Loom
             view._context.Measure(view);
             try
             {
-                var wishes = view.Contents!.Measure(what, out var wished);
-                *size = new LoomTextSize { Width = wished.X, Height = wished.Y };
-                return wishes ? (byte)1 : (byte)0;
+                return view.Contents!.Measure(what, out *size) ? (byte)1 : (byte)0;
             }
             catch (Exception error) when (UnhandledException != null)
             {

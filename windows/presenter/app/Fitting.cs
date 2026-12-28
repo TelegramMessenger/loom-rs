@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Threading;
 using Microsoft.UI.Composition;
 using Microsoft.UI.Xaml;
@@ -155,6 +156,50 @@ namespace Loom
             Rests("and rests");
             Right("without being asked again", Ui(() => nested.Asked) == asked, $"{Ui(() => nested.Asked) - asked} times");
             Ui(() => outer.Dispose());
+
+            var (whole, plain) = Ui(() => (Wished(page, new LoomTextSize(120, 40) { Baseline = 15, LastBaseline = 35, Lines = 2, LineEnd = 64 }), Wished(page, new LoomTextSize(30, 20))));
+            Right("the engine gets all of a text's size that the app gives", whole == "120 x 40, 15 and 35, 2 lines to 64", whole);
+            Right("and none of it for what has no text", plain == "30 x 20, 0 and 0, 0 lines to 0", plain);
+        }
+
+        private unsafe string Wished(LoomPage page, LoomTextSize wishes)
+        {
+            using var presenter = new LoomPresenter(_window.Loom);
+            var view = new TestView(page, new Wishing(wishes));
+            presenter.Open(view);
+            var handle = GCHandle.Alloc(view);
+            LoomApp app;
+            LoomPresenterAssets assets;
+            LoomView.Answer(&app, &assets);
+            var caller = new LoomCaller { Tag = (ulong)GCHandle.ToIntPtr(handle) };
+            LoomMeasure what;
+            LoomTextSize size;
+            new Span<byte>(&what, sizeof(LoomMeasure)).Clear();
+            new Span<byte>(&size, sizeof(LoomTextSize)).Fill(0xff);
+            var answers = ((delegate* unmanaged[Cdecl]<void*, LoomCaller*, LoomMeasure*, LoomTextSize*, byte>)app.Measure)(null, &caller, &what, &size);
+            handle.Free();
+            return answers == 0 ? "no answer" : $"{size.Width} x {size.Height}, {size.Baseline} and {size.LastBaseline}, {size.Lines} lines to {size.LineEnd}";
+        }
+
+        private sealed unsafe class Wishing(LoomTextSize wishes) : ILoomContents
+        {
+            public nint Make(LoomView view, LoomItem* item) => 0;
+
+            public bool Change(LoomView view, LoomItem* item) => true;
+
+            public void Drop(LoomView view, ulong item)
+            {
+            }
+
+            public void Playable(LoomView view, ulong item, bool playable)
+            {
+            }
+
+            public bool Measure(LoomMeasure* what, out LoomTextSize size)
+            {
+                size = wishes;
+                return true;
+            }
         }
 
         private sealed unsafe class Nested(LoomPage page) : ILoomContents
@@ -191,7 +236,7 @@ namespace Loom
             {
             }
 
-            public bool Measure(LoomMeasure* what, out LoomPoint size)
+            public bool Measure(LoomMeasure* what, out LoomTextSize size)
             {
                 size = default;
                 if (what->Kind != LoomItemKind.Content)
@@ -209,7 +254,7 @@ namespace Loom
                 }
 
                 Page.Element.Measure(new Windows.Foundation.Size(what->MaxWidth, double.PositiveInfinity));
-                size = new LoomPoint { X = Page.Element.DesiredSize.Width, Y = Page.Element.DesiredSize.Height };
+                size = new LoomTextSize(Page.Element.DesiredSize.Width, Page.Element.DesiredSize.Height);
                 return true;
             }
         }

@@ -22,7 +22,7 @@ namespace Loom
 
         void Playable(LoomView view, ulong item, bool playable);
 
-        bool Measure(LoomMeasure* what, out LoomPoint size);
+        bool Measure(LoomMeasure* what, out LoomTextSize size);
     }
 
     public readonly record struct LoomGlyph(string Text, string? Family, double Size);

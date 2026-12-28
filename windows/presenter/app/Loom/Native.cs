@@ -323,6 +323,12 @@ namespace Loom
         public double LastBaseline;
         public uint Lines;
         public double LineEnd;
+
+        public LoomTextSize(double width, double height) : this()
+        {
+            Width = width;
+            Height = height;
+        }
     }
 
     [StructLayout(LayoutKind.Sequential)]

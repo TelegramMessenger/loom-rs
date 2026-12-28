@@ -142,7 +142,7 @@ The presenter asks the app for each `Media` through an `ILoomContents`, which th
 | `Change(view, item)` | Its name, size, tint or something else changed | Returns whether what it made can show the item now. If not, the presenter calls `Drop` and then `Make`. |
 | `Playable(view, item, playable)` | It came on screen, or left it | Starts or stops what moves by itself, such as a video. It stays playable until it is half a screen away, at least 200 points, so that scrolling back and forth doesn't stop and start it. |
 | `Drop(view, item)` | It is gone | Lets go of what it made. In an update, every `Drop` comes before any `Make`. |
-| `Measure(what, out size)` | The page gave it no size | Answers its size, or `false`. It is also asked about the page's own controls and fields: answer `false` for those. |
+| `Measure(what, out size)` | The page gave it no size | Answers its size, or `false`: `new LoomTextSize(width, height)`. What draws text of its own also sets `Lines`, `Baseline`, `LastBaseline` and `LineEnd`, which Loom doesn't use yet. It is also asked about the page's own controls and fields: answer `false` for those. |
 
 [`windows/presenter/app/Contents.cs`](../../windows/presenter/app/Contents.cs) does all five, with a drawn visual, a XAML button, a slider and a text field of the app's own, and [`Pages/contents.loom`](../../windows/presenter/app/Pages/contents.loom) is its page.
 
