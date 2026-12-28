@@ -1327,8 +1327,11 @@ impl<'a> Checker<'a> {
 
     fn app_text(&mut self, key: Option<&Expr>) {
         let Some(Expr { kind: ExprKind::Text(key), place, .. }) = key else { return };
+        if self.world.has_app_name(self.file, AppName::String, key) {
+            return;
+        }
         let known = self.world.app_names(self.file, AppName::String);
-        if known.is_empty() || known.contains(&key.as_str()) {
+        if known.is_empty() {
             return;
         }
         let help = match closest(key, known) {

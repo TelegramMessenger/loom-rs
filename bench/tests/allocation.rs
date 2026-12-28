@@ -204,6 +204,25 @@ fn a_padding_allocates_at_most_66_times_in_the_compiler() {
     assert!(each <= 66, "{each} allocations a padding");
 }
 
+fn allocations_a_text_of(names: usize) -> usize {
+    let declared: String = (0..names).map(|n| format!("extern string Name{n}\n")).collect();
+    let page = |uses: usize| {
+        let texts = "Text(l10n(\"Name3\"))\n".repeat(uses);
+        let source = format!("{declared}component Page {{\n    VStack {{\n{texts} }}\n}}");
+        compiled(&source);
+        let before = ALLOCATIONS.with(Cell::get);
+        compiled(&source);
+        ALLOCATIONS.with(Cell::get) - before
+    };
+    (page(300) - page(100)) / 200
+}
+
+#[test]
+fn a_text_of_the_app_allocates_as_often_among_1000_as_among_10() {
+    let (few, many) = (allocations_a_text_of(10), allocations_a_text_of(1000));
+    assert!(many <= few + 1, "{few} among 10, {many} among 1000");
+}
+
 #[test]
 fn a_drag_that_doesnt_move_the_slot_allocates_nothing() {
     let document = compiled(REORDERED);

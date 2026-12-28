@@ -339,6 +339,33 @@ fn a_misspelled_side_gets_the_sides_of_its_stack() {
 }
 
 #[test]
+fn a_text_that_the_app_lacks_gets_the_nearest_name() {
+    let tells = |declared: &str, name: &str, help: &str| {
+        let source = format!("{declared}\ncomponent Page {{\n    Text(l10n(«\"{name}\"))\n}}\n");
+        tells(&source, &format!("There is no string `{name}` / {help}"));
+    };
+    let declared = "extern string Sent, Send, Cancel";
+    tells(declared, "Sen", "Write `\"Send\"`");
+    tells("extern string Send, Sent, Cancel", "Sen", "Write `\"Send\"`");
+    tells(declared, "sent", "Write `\"Sent\"`");
+    tells(declared, "Close", "Write `extern string Close`, if the app has it");
+}
+
+#[test]
+fn a_text_that_only_the_page_declares_is_unknown_in_the_file_it_imports() {
+    let page = "import \"./other.loom\"\nextern string Page\ncomponent Page { Other() }\n";
+    let told = |key: &str| {
+        let other = format!("extern string Other\ncomponent Other() {{ Text(l10n(\"{key}\")) }}\n");
+        with(page, Some("Page"), &[("other.loom", &other)]).mistakes.iter().map(told).collect::<Vec<_>>()
+    };
+    let unknown =
+        |key: &str| vec![format!("There is no string `{key}` / Write `extern string {key}`, if the app has it")];
+    assert_eq!(told("Other"), Vec::<String>::new());
+    assert_eq!(told("Page"), unknown("Page"));
+    assert_eq!(told("Pag"), unknown("Pag"));
+}
+
+#[test]
 fn a_name_with_a_capital_is_warned_about() {
     let warns = |page: &str, what: &str, help: &str| {
         let wanted = format!("The name of {what} starts with a small letter / {help}");
