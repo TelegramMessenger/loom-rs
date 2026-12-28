@@ -2051,9 +2051,11 @@ impl Items {
     }
 
     fn takes_key(&mut self, row: u32, key: &Value) -> bool {
-        let is_refused = refusal(key).is_some();
-        if is_refused || self.items[row as usize].refused {
-            return is_refused && self.items[row as usize].refused;
+        if self.stopped.is_some() {
+            let is_refused = refusal(key).is_some();
+            if is_refused || self.items[row as usize].refused {
+                return is_refused && self.items[row as usize].refused;
+            }
         }
         let own = &mut self.items[row as usize].key;
         if own == key {
@@ -3768,11 +3770,18 @@ impl Items {
     fn value(&mut self, cx: &mut Cx, p: Prop, (at, k): (u32, u32), scope: u32, len: usize) -> Value {
         let locals = &self.scopes[scope as usize];
         let value = cx.prop(p, &locals[..len.min(locals.len())]);
-        let is_no_number = matches!(value, Value::Double(number) if number.is_nan());
-        if cx.machine.has_stopped() || self.is_failing || is_no_number {
-            self.note_value(cx, (at, k), is_no_number);
+        if self.stopped.is_some() {
+            self.check_value(cx, (at, k), &value);
         }
         value
+    }
+
+    #[inline(never)]
+    fn check_value(&mut self, cx: &mut Cx, place: (u32, u32), value: &Value) {
+        let is_no_number = matches!(value, Value::Double(number) if number.is_nan());
+        if cx.machine.has_stopped() || self.is_failing || is_no_number {
+            self.note_value(cx, place, is_no_number);
+        }
     }
 
     fn current_shape(&self, cx: &mut Cx, at: u32) -> Value {

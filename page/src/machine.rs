@@ -1920,30 +1920,48 @@ impl Machine {
                 let start = STEP_LIMIT - self.allowance;
                 let (value, steps) = self.run(program, *id, slots, locals, start);
                 *work += steps - start;
-                if steps > STEP_LIMIT && value.is_null() {
-                    self.ran_too_long(index);
+                if steps > STEP_LIMIT {
+                    self.ran_too_long(index, &value);
                 }
                 value
             }
-            _ => {
-                let before = *work;
-                let Machine { stack, allowance, host, .. } = self;
-                let value =
-                    vm::eval_stopping(&exprs[index], slots, locals, exprs, work, stack, *allowance, &mut **host);
-                self.has_stopped |= value.is_none();
-                let value = value.unwrap_or_default();
-                if *work - before > self.allowance && value.is_null() {
-                    self.ran_too_long(index);
-                }
-                value
-            }
+            _ => self.eval_unprepared(exprs, index, slots, locals, work),
         }
+    }
+
+    #[inline(never)]
+    fn eval_unprepared(
+        &mut self,
+        exprs: &[Expr],
+        index: usize,
+        slots: &[Value],
+        locals: &[Value],
+        work: &mut i64,
+    ) -> Value {
+        let before = *work;
+        let Machine { stack, allowance, host, .. } = self;
+        let value = vm::eval_stopping(&exprs[index], slots, locals, exprs, work, stack, *allowance, &mut **host);
+        self.has_stopped |= value.is_none();
+        let value = value.unwrap_or_default();
+        if *work - before > self.allowance {
+            self.ran_too_long(index, &value);
+        }
+        value
     }
 
     #[cold]
     #[inline(never)]
-    fn ran_too_long(&mut self, expr: usize) {
-        if let Some(place) = self.host.expression_place(expr) {
+    fn stop(&mut self, registers: usize) {
+        self.registers[..registers].fill(Value::Null);
+        self.has_stopped = true;
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn ran_too_long(&mut self, expr: usize, value: &Value) {
+        if value.is_null()
+            && let Some(place) = self.host.expression_place(expr)
+        {
             self.fail(place, Failure::TooLong { limit: self.allowance });
         }
     }
@@ -1958,12 +1976,15 @@ impl Machine {
         let cx = Context { program, constants, slots, locals };
         let (mut pc, mut steps, mut limit, mut out) = (0, start, i64::MAX, Value::Null);
         match exec(&cx, code, &mut pc, regs, &mut steps, &mut limit, caches, 0, None, &mut out, &mut **host) {
-            exit @ (Exit::Return | Exit::Stop) => {
+            Exit::Return => {
                 for r in &mut regs[..size] {
                     *r = Value::Null;
                 }
-                self.has_stopped |= matches!(exit, Exit::Stop);
                 (out, steps)
+            }
+            Exit::Stop => {
+                self.stop(size);
+                (Value::Null, steps)
             }
             Exit::Call => self.drive(program, entry, slots, locals, (pc, steps, limit)),
         }
