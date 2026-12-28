@@ -91,13 +91,20 @@ namespace Loom
 
             Ui(() => { left.Give("told", "typed"); first.ScrollTo(440); });
             Right("a page scrolls", Comes(() => Ui(() => Math.Abs(first.ScrollPosition - 440) < 1)), $"{Ui(() => first.ScrollPosition)}");
+            System.Drawing.Color Mark() => Pixels(30, 13, 30, 13)[0];
+            Right("a mark is blue", Comes(() => Blue(Mark())), Mark().ToString());
             Ui(() => side.Children.Remove(first.Element));
             Thread.Sleep(200);
+            Ui(() => left.Give("far", true));
             Ui(() => { for (int i = 0; i < 5; i++) left.Give("name", $"hidden {i}"); right.Give("name", "seen"); });
             Right("the other page goes on while one is out of the window", Comes(() => Shows(second).Contains("name seen")), Shows(second));
             Ui(() => side.Children.Add(first.Element));
             Right("a page that comes back shows what it was given", Comes(() => Shows(first).Contains("name hidden 4") && Shows(first).Contains("typed")), Shows(first));
             Right("where it was scrolled", Ui(() => Math.Abs(first.ScrollPosition - 440) < 1), $"{Ui(() => first.ScrollPosition)}");
+            Right("and what changed meanwhile is there at once", Comes(() => Mark() is { R: > 250, B: < 5 }), Mark().ToString());
+            Ui(() => left.Give("far", false));
+            Thread.Sleep(500);
+            Right("where a change that is seen takes its time", Mark() is { R: > 100, B: > 0 }, Mark().ToString());
             Shot("shared-back");
 
             var failures = new List<string>();

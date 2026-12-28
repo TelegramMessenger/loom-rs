@@ -3,7 +3,9 @@ import ui
 state name = "none"
 state told = ""
 state on = false
+state far = false
 VStack(spacing: 8, alignment: .leading) {
+    HStack {}.frame(width: 60, height: 10).background(far ? "#ff0000" : "#0000ff").animation(duration: 20, curve: "linear")
     Text("name \(name)")
     Text("told \(told)")
     if on { Text(l10n("shared.words")) }
@@ -16,4 +18,5 @@ VStack(spacing: 8, alignment: .leading) {
             }
         }
     }.frame(width: 160, height: 300)
+    Spacer()
 }.padding(8)
