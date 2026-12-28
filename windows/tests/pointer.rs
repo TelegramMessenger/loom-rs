@@ -150,14 +150,18 @@ impl Hand {
         }
     }
 
-    fn speed_over(&mut self, points: f64, mut each_time: impl FnMut(&mut Hand)) -> f64 {
+    fn speed_over(&mut self, points: f64, refreshes: f64, mut each_time: impl FnMut(&mut Hand)) -> f64 {
         self.goes_on(self.at(0), 50.0 * points.signum(), &mut each_time);
         let (begun, from) = self.stops_the_clock();
-        self.session.pace(1.0).unwrap();
+        self.session.pace(refreshes).unwrap();
         self.goes_on(from, points, &mut each_time);
         let (ended, to) = self.stops_the_clock();
         self.session.pace(1.0).unwrap();
-        println!("{:.0} points in {:.3} s of the compositor's clock", to - from, ended - begun);
+        println!(
+            "{refreshes} refreshes a frame: {:.0} points in {:.3} s of the compositor's clock",
+            to - from,
+            ended - begun
+        );
         (to - from) / (ended - begun)
     }
 
@@ -894,22 +898,51 @@ fn gliding(source: &str) -> (Hand, u32, f64) {
     (hand, list, glided.at)
 }
 
+const REFRESHES_A_FRAME: [f64; 6] = [1.0, 2.0, 3.0, 4.0, 6.0, 10.0];
+
 #[test]
 fn a_list_glides_as_fast_and_is_heard_while_the_hand_moves_on() {
     const LEAST: f64 = 1500.0 * (40.0 / 64.0) * (40.0 / 64.0);
-    let mut hand = Hand::mouse(MOVABLE);
-    hand.down(100.0, 75.0);
-    hand.moves(100.0, 85.0);
-    set_settles(false);
-    let mut near = false;
-    let speed = hand.speed_over(600.0, |hand| {
-        near = !near;
-        hand.moves(100.0, HEIGHT - if near { 20.0 } else { 24.0 });
-        std::thread::sleep(std::time::Duration::from_millis(3));
-    });
-    set_settles(true);
-    assert!(speed > 0.9 * LEAST, "{speed} points a second, not {LEAST} at least");
-    hand.up(100.0, HEIGHT - 20.0);
+    for refreshes in REFRESHES_A_FRAME {
+        let mut hand = Hand::mouse(MOVABLE);
+        hand.down(100.0, 75.0);
+        hand.moves(100.0, 85.0);
+        set_settles(false);
+        let mut near = false;
+        let speed = hand.speed_over(600.0, refreshes, |hand| {
+            near = !near;
+            hand.moves(100.0, HEIGHT - if near { 20.0 } else { 24.0 });
+            std::thread::sleep(std::time::Duration::from_millis(3));
+        });
+        set_settles(true);
+        assert!(speed > 0.9 * LEAST, "{refreshes} refreshes a frame: {speed} points a second, not {LEAST} at least");
+        hand.up(100.0, HEIGHT - 20.0);
+    }
+}
+
+#[test]
+fn a_notch_of_the_wheel_does_not_slow_a_glide_while_the_hand_moves_on() {
+    const FURTHER_OFF: f64 = 1500.0 * (59.0 / 64.0) * (59.0 / 64.0);
+    for lines in [3.0, -3.0] {
+        let mut hand = Hand::mouse(MOVABLE);
+        hand.down(100.0, 75.0);
+        hand.moves(100.0, 85.0);
+        set_settles(false);
+        hand.moves(100.0, HEIGHT - 1.0);
+        let (mut near, mut turned) = (true, false);
+        let speed = hand.speed_over(3_000.0, 1.0, |hand| {
+            if !turned && hand.at(0) > 500.0 {
+                turned = true;
+                hand.wheel(100.0, HEIGHT - 1.0, lines);
+            }
+            near = !near;
+            hand.moves(100.0, HEIGHT - if near { 1.0 } else { 5.0 });
+            std::thread::sleep(std::time::Duration::from_millis(3));
+        });
+        set_settles(true);
+        assert!(speed > 0.9 * FURTHER_OFF && speed < 1.1 * HELD_AT_THE_EDGE, "{lines} lines: {speed} points a second");
+        hand.up(100.0, HEIGHT - 1.0);
+    }
 }
 
 #[test]
@@ -1049,11 +1082,31 @@ fn a_list_glides_to_its_end_whatever_the_wheel_adds() {
 }
 
 #[test]
+fn a_glide_that_the_wheel_took_part_in_leaves_the_page_at_rest() {
+    const ROWS: f64 = 100.0;
+    let end = ROWS * 50.0 - HEIGHT;
+    for lines in [3.0, -3.0] {
+        let (mut hand, _, at) = gliding(&MOVABLE.replace("range(1000)", "range(100)"));
+        assert!(at < end - FURTHER, "{lines}: at {at} already");
+        hand.session.pace(1.0).unwrap();
+        set_settles(false);
+        hand.wheel(100.0, HEIGHT - 1.0, lines);
+        let begun = now();
+        while hand.stirs() + hand.stirs() > 0 {
+            assert!(now() - begun < SURELY, "{lines}: still moving at {} of {end}", hand.at(0));
+        }
+        set_settles(true);
+        assert!((hand.at(0) - end).abs() < 0.5, "{lines}: at {}, not {end}", hand.at(0));
+        hand.up(100.0, HEIGHT - 1.0);
+    }
+}
+
+#[test]
 fn a_list_that_gets_another_size_glides_on_to_its_new_end() {
-    const ROWS: f64 = 60.0;
+    const ROWS: f64 = 100.0;
     for height in [HEIGHT - 150.0, HEIGHT + 20.0] {
         let end = ROWS * 50.0 - height;
-        let (mut hand, list, at) = gliding(&MOVABLE.replace("range(1000)", "range(60)"));
+        let (mut hand, list, at) = gliding(&MOVABLE.replace("range(1000)", "range(100)"));
         assert!(at < end - FURTHER, "{height}: at {at} already");
         hand.session.resize(WIDTH, height).unwrap();
         hand.passes(0.0);
@@ -1064,22 +1117,69 @@ fn a_list_that_gets_another_size_glides_on_to_its_new_end() {
 }
 
 #[test]
-fn a_list_of_uneven_rows_glides_up_at_its_speed_while_its_start_moves() {
-    let mut hand = Hand::mouse(UNEVEN);
-    let list = hand.session.scroll_index(0).unwrap();
-    hand.session.scroll_to(list, 20_000.0).unwrap();
-    hand.passes(0.0);
-    hand.down(100.0, 300.0);
-    hand.moves(100.0, 290.0);
-    hand.moves(100.0, 1.0);
+fn a_list_glides_as_fast_while_its_height_changes_and_after_it_did_with_a_notch() {
+    for (lines, changes) in [(0.0, usize::MAX), (3.0, 1)] {
+        let mut hand = Hand::mouse(MOVABLE);
+        hand.down(100.0, 75.0);
+        hand.moves(100.0, 85.0);
+        hand.moves(100.0, HEIGHT - 1.0);
+        set_settles(false);
+        hand.wheel(100.0, HEIGHT - 1.0, lines);
+        let mut changed = 0;
+        let speed = hand.speed_over(3_000.0, 1.0, |hand| {
+            if changed < changes && hand.at(0) > 1_000.0 {
+                changed += 1;
+                hand.session.resize(WIDTH, HEIGHT - if changed % 2 == 1 { 100.0 } else { 90.0 }).unwrap();
+            }
+            hand.passes(0.0);
+            std::thread::sleep(std::time::Duration::from_millis(3));
+        });
+        set_settles(true);
+        let fast = speed > 0.9 * HELD_AT_THE_EDGE && speed < 1.25 * HELD_AT_THE_EDGE;
+        assert!(changed > 0 && fast, "{lines} lines: {speed} points a second");
+        hand.up(100.0, HEIGHT - 1.0);
+        hand.is_told_where_its_list_is(1.0, &format!("{lines} lines"));
+    }
+}
+
+#[test]
+fn a_list_glides_on_at_its_speed_when_the_hand_goes_to_its_other_end() {
+    let mut hand = Hand::mouse(MOVABLE);
+    hand.down(100.0, 75.0);
+    hand.moves(100.0, 85.0);
     set_settles(false);
-    let speed = -hand.speed_over(-2_000.0, |hand| {
-        hand.passes(0.0);
-        std::thread::sleep(std::time::Duration::from_millis(3));
-    });
+    for (y, points) in [(HEIGHT - 1.0, 5_000.0), (1.0, -1_000.0)] {
+        hand.moves(100.0, y);
+        let speed = hand.speed_over(points, 3.0, |hand| {
+            hand.passes(0.0);
+            std::thread::sleep(std::time::Duration::from_millis(3));
+        });
+        let off = (speed * points.signum() - HELD_AT_THE_EDGE).abs();
+        assert!(off < 0.1 * HELD_AT_THE_EDGE, "to {y}: {speed} points a second");
+    }
     set_settles(true);
-    assert!(speed > 0.9 * HELD_AT_THE_EDGE, "{speed} points a second, not {HELD_AT_THE_EDGE}");
     hand.up(100.0, 1.0);
+}
+
+#[test]
+fn a_list_of_uneven_rows_glides_up_at_its_speed_while_its_start_moves() {
+    for refreshes in REFRESHES_A_FRAME {
+        let mut hand = Hand::mouse(UNEVEN);
+        let list = hand.session.scroll_index(0).unwrap();
+        hand.session.scroll_to(list, 20_000.0).unwrap();
+        hand.passes(0.0);
+        hand.down(100.0, 300.0);
+        hand.moves(100.0, 290.0);
+        hand.moves(100.0, 1.0);
+        set_settles(false);
+        let speed = -hand.speed_over(-2_000.0, refreshes, |hand| {
+            hand.passes(0.0);
+            std::thread::sleep(std::time::Duration::from_millis(3));
+        });
+        set_settles(true);
+        assert!(speed > 0.9 * HELD_AT_THE_EDGE, "{refreshes} refreshes a frame: {speed} points a second");
+        hand.up(100.0, 1.0);
+    }
 }
 
 #[test]

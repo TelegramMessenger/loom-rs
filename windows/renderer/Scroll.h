@@ -6,7 +6,6 @@
 
 #include <functional>
 #include <memory>
-#include <optional>
 #include <string>
 
 namespace loom
@@ -125,12 +124,6 @@ namespace loom
             double aims = 0;
         };
 
-        struct Gliding
-        {
-            double speed = 0;
-            double until = 0;
-        };
-
         winrt::Windows::Foundation::Numerics::float3 Along(double value) const;
         void Begin(Side& side);
         void End(Side& side);
@@ -139,7 +132,9 @@ namespace loom
         void Mode(Side const& side) const;
         void Send(Side& side, double to);
         void Shift(double by);
-        void Halt(Side& side);
+        void Halt(Side& side, bool arrived = false);
+        bool Gliding() const;
+        void BeginGlide();
         void EndGlide();
         void Answered(Side& side, int request);
         void Ignored(Side& side, int request);
@@ -179,8 +174,6 @@ namespace loom
         bool m_hovers = false;
         bool m_stopped = false;
         bool m_gliding = false;
-        bool m_glide_unheard = false;
-        std::optional<Gliding> m_next_glide;
         BarPart m_held = BarPart::None;
         winrt::Windows::Foundation::Numerics::float2 m_pointer{};
         double m_grip = 0;
