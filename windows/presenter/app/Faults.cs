@@ -227,6 +227,7 @@ namespace Loom
         private void Mistakes()
         {
             var told = new List<string>();
+            const string Whole = "first 1 | second 1 | third 1 | fourth 1";
             Action also = null;
             TestView page = null;
             LoomView.PageFault += (sender, args) =>
@@ -242,7 +243,21 @@ namespace Loom
                 Right(what, heard == wanted, heard);
             }
 
-            void Look(string name, Action then) => Ui(() => { also = then; page.Give(name, 7); });
+            void Breaks(string name, Action then) => Ui(() => { also = then; page.Give(name, 7); });
+
+            string Shows(LoomPresenter presenter) => Ui(() =>
+            {
+                FrameworkElementAutomationPeer.CreatePeerForElement(presenter.Element).GetChildren();
+                return string.Join(" | ", Says(presenter.Handle));
+            });
+
+            void Repairs(string name)
+            {
+                Ui(() => page.Give(name, 0));
+                Hears($"nothing is told once {name} is right", "");
+                Right("and the page is there again", Shows(_window.Presenter) == Whole, Shows(_window.Presenter));
+            }
+
             string Outside(int line, int index) => $"Index Row v6.loom:{line}: an index is outside its list; index {index}, 3 items";
 
             Ui(() =>
@@ -254,13 +269,16 @@ namespace Loom
             Hears("a mistake while the page opens is told", Outside(10, 3));
             Ui(() => page.Give("first", 8));
             Hears("and not again for its line", "");
+            Right("a page that is stopped has nothing for a screen reader", Shows(_window.Presenter) == "", Shows(_window.Presenter));
 
-            Look("second", () => throw new InvalidOperationException("the listener"));
+            Repairs("first");
+            Breaks("second", () => throw new InvalidOperationException("the listener"));
             Hears("a mistake later is told too", Outside(11, 7));
             Right("what the listener throws goes to UnhandledException", Ui(() => _caught.Count == 1 && _caught[0].Contains("the listener")), Ui(() => string.Join(" | ", _caught)));
 
+            Repairs("second");
             string refused = null;
-            Look("third", () =>
+            Breaks("third", () =>
             {
                 try
                 {
@@ -274,8 +292,9 @@ namespace Loom
             Hears("a listener that opens a page hears the mistake", Outside(12, 7));
             Right("is refused, and the page stays open", Ui(() => page.IsOpen) && refused?.Contains("TryEnqueue") == true, refused);
 
+            Repairs("third");
             var isOpen = true;
-            Look("fourth", () => { _window.Presenter.Close(); isOpen = page.IsOpen; });
+            Breaks("fourth", () => { _window.Presenter.Close(); isOpen = page.IsOpen; });
             Hears("a listener that closes the presenter hears the mistake", Outside(13, 7));
             Right("and the page is closed at once", !isOpen && Ui(() => page.Presenter == null), "it's open");
             Ui(() => _window.Presenter.Open(page));

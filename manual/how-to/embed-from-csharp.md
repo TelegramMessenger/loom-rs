@@ -376,21 +376,29 @@ These exceptions don't come here:
 
 ## When the page makes a mistake
 
-An index outside its list, and a loop that runs out of steps, don't stop a page. `LoomView.PageFault`, a static event for every page, says where they happened:
+An index outside its list, a function that calls itself too deep, an expression or a loop that runs out of steps, and a size that isn't a number stop the smallest part of the page around them:
+
+| Where the mistake is | What stops |
+| --- | --- |
+| In an action | The rest of the action. What it changed before stays, and so does what the page shows. It runs again the next time. |
+| In a row, or in its key | That row is left out, and the others stay |
+| Anywhere else | The page shows nothing. It is still open, and its states stay. |
+
+A row or a page comes back by itself when something that it reads changes. `LoomView.PageFault`, a static event for every page, says where the mistake is:
 
 ```csharp
 LoomView.PageFault += (sender, args) => Log.Warning($"{args.File}:{args.Line} in {args.Component}: {args.Message}");
 ```
 
-- `sender` is the page's `LoomView`. `args.Kind` is `Index` or `Steps`, and `args.Component` is empty when the mistake isn't in a component.
+- `sender` is the page's `LoomView`. `args.Kind` is `Index`, `Number`, `Recursion` or `Steps`, or `Engine` for a mistake in Loom's engine, which stops the page for good, and `args.Component` is empty when the mistake isn't in a component.
 - `args.Message` is the same text for every fault of its kind. `args.Details` is such as `index 7, 3 items`, or `index a text, 3 items` for an index that isn't a number. The number can be one of the page's, so leave it out of a report that leaves the device. `args.ToString()` leaves it out too.
 - For a loop, `args.Line` is that of the loop that last went round, which can have ended since.
-- A page tells each kind once for each line, until it is reloaded or opened again.
+- A row or a page tells its first mistake once, and again if it has come back and stops again. With several mistakes it tells the next one when the first is repaired. An action tells each kind once for each line, until the page is reloaded or opened again.
 - The event comes in the middle of what the page is doing. As in [the other handler](#when-the-apps-code-throws), you may close a page in it, but not open one: post that.
 - An exception in the handler goes to `LoomView.UnhandledException` if anybody subscribes to that, and to the debugger's output otherwise. It never ends the app.
 - With no subscriber, the mistake is written to the debugger's output in a Debug build.
 
-Only a page whose compiled file says where these mistakes can be tells of them, and the compiler doesn't write that.
+This needs a compiled file that says where such mistakes can be. The compiler writes one for a page of the new language, but not for one of the old. Without it an index outside its list gives `nil`, the page goes on, and nothing is told.
 
 ## While you develop
 
