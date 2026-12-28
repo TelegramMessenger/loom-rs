@@ -381,7 +381,17 @@ fn nothing_is_offered_where_nothing_can_stand() {
 
 #[test]
 fn every_word_that_begins_a_declaration_does() {
-    let rest = ["A { Text(\"a\") }", "A { a: int }", "A { a }", "a() -> int = 1", "a = 1", "a from \"./a\"", "color a"];
+    let rest = [
+        "A { Text(\"a\") }",
+        "A { a: int }",
+        "A { a }",
+        "a() -> int = 1",
+        "a = 1",
+        "a from \"./a\"",
+        "color a",
+        "a: int = 1",
+    ];
+    assert_eq!(rest.len(), DECLARATIONS.len());
     for (word, rest) in DECLARATIONS.iter().zip(rest) {
         assert_eq!(first_mistake(&format!("{word} {rest}")), None, "{word}");
     }

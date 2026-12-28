@@ -630,6 +630,7 @@ fn a_first_value_that_changes_is_a_let_or_once() {
     );
     for (first, from) in [
         ("env.reducedMotion", "`env.reducedMotion`, and doesn't change when `env.reducedMotion` does"),
+        ("env.dark || still", "`env.dark`, and doesn't change when `env.dark` does"),
         ("calm()", "`env.reducedMotion`, which `calm()` reads, and doesn't change when `env.reducedMotion` does"),
         ("on && calm()", "`on`, and doesn't change when `on` does"),
         ("still", "`still`, and doesn't change when `still` does"),
@@ -846,13 +847,94 @@ fn one_wrong_name_gives_one_message() {
 }
 
 #[test]
+fn a_first_value_from_the_environment_is_once() {
+    for (name, value) in [("env.dark", "env.dark"), ("env.gap", "env.gap > 2")] {
+        let page =
+            format!("environment gap: number = 4\ncomponent Page {{ state a = «{value}\nText(a ? \"\" : \"a\") }}\n");
+        let help = format!("Write `let` if it should follow, or `once({value})` if it shouldn't");
+        tells(&page, &format!("`a` starts from `{name}`, and doesn't change when `{name}` does / {help}"));
+        has_no_mistake(&page.replace(&format!("«{value}"), &format!("once({value})")));
+    }
+}
+
+#[test]
+fn a_value_of_the_environment_has_one_name_a_type_and_a_default() {
+    let page = "component Page { Text(\"\\(env.gap)\") }\n";
+    has_no_mistake(&format!("let one = 1\nfunc half(n: number) = n / 2\nenvironment gap: number = half(one)\n{page}"));
+    has_no_mistake("environment gap: number = 4\ncomponent Page { Text(\"\") }\n");
+    for (declared, wanted) in [
+        (
+            "environment gap: number = «\"a\"",
+            "`env.gap` takes a number, not a string / `number(\"a\")` gives one, or `nil` when the text isn't one",
+        ),
+        (
+            "environment gap: number = 1\nenvironment «dark: bool = true",
+            "`dark` is a name of the language / Choose another name",
+        ),
+        (
+            "environment gap: number = 1\nenvironment «rtl: bool = true",
+            "`rtl` is a name of the language / Choose another name",
+        ),
+        (
+            "environment gap: number = 1\nenvironment «gap: number = 1",
+            "`gap` is declared twice / Rename one of them / It is declared here first",
+        ),
+        (
+            "environment gap: «(int) => int = n => n",
+            "Only a function takes another function / Give what it works out instead",
+        ),
+    ] {
+        tells(&format!("{declared}\n{page}"), wanted);
+    }
+    let alone = "It is worked out before the page opens. Write a value that stands on its own";
+    let head = "extern func width() -> number\nlet now = env.textScale\nfunc wide() = width() + 1\n";
+    for (default, read) in [
+        ("env.textScale", "env.textScale"),
+        ("now + 1", "env.textScale"),
+        ("wide()", "width()"),
+        ("l10n(\"a\").count()", "l10n()"),
+    ] {
+        let page = format!("{head}environment gap: number = «{default}\n{page}");
+        tells(&page, &format!("The default of `env.gap` can't use `{read}` / {alone}"));
+    }
+}
+
+#[test]
+fn a_file_reads_the_environment_of_the_files_that_it_imports() {
+    let gap = "environment gap: number = 4\ncomponent Gap { Text(\"\\(env.gap)\") }\n";
+    let page = |head: &str, read: &str| format!("{head}component Page {{ Text(\"\\(env.{read})\") }}\n");
+    for import in ["import \"./gap.loom\"\n", "import gap from \"./gap.loom\"\n"] {
+        assert_eq!(with(&page(import, "gap"), None, &[("gap.loom", gap)]).told(), "");
+    }
+    let row = "import \"./gap.loom\"\ncomponent Row { Gap() }\n";
+    let others = [("gap.loom", gap), ("row.loom", row)];
+    tells_in(
+        &page("import \"./row.loom\"\n", "«gap"),
+        None,
+        &others,
+        "There is no `env.gap` / Import `gap.loom`, which declares it / It is declared here",
+    );
+    tells_in(&page("import \"./gap.loom\"\n", "«gab"), None, &others, "There is no `env.gab` / Write `env.gap`");
+    tells(
+        &page("", "«theme"),
+        "There is no `env.theme` / Declare it at the top of the file: `environment theme: number = 0`",
+    );
+    tells_in(
+        &page("import \"./gap.loom\"\nenvironment «gap: number = 4\n", "gap"),
+        None,
+        &others,
+        "Two files of this page declare `env.gap`, and the app gives both with one name \
+         / Declare it in one file, and import that file in the other / It is also declared here",
+    );
+}
+
+#[test]
 fn what_the_language_does_not_have_is_told_by_name() {
     for (page, wanted) in [
         ("component Page { on start() { }\nText(\"\") }", "`on start` isn't in the language"),
         ("component Page { on stop() { }\nText(\"\") }", "`on stop` isn't in the language"),
         ("component Page { kept state a = 1\nText(\"\\(a)\") }", "`kept` isn't in the language"),
         ("component Page { driven a = 1 / 2\nText(\"\") }", "`driven` isn't in the language"),
-        ("environment gap: number = 4\ncomponent Page { Text(\"\") }", "`environment` isn't in the language"),
         ("look Row.wide(n: int) { content }\ncomponent Page { Text(\"\") }", "`look` isn't in the language"),
         (
             "layout Flow(gap: number) { slot body\nsize(proposal) { return body.size(proposal) }\n\

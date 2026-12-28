@@ -266,7 +266,7 @@ impl<'a> Writer<'a> {
         self.reads_environment = false;
         let mut code = self.code(first, scope)?;
         if self.reads_environment {
-            let mistake = later(first.place, "env in a first value");
+            let mistake = later(first.place, "`env.reducedMotion` in a first value");
             return Err(Box::new(mistake.help("Read it where you use it")));
         }
         if self.in_milliseconds.contains(&slot) {

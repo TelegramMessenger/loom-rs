@@ -17,6 +17,7 @@ pub static WORDS: &[Word] = &[
     word("latest", "A new run ends the one that is waiting"),
     word("switch", "One of several cases"),
     word("test", "A test, which pages leave out"),
+    word("environment", "A value of the page's surroundings that the app sets"),
     word("extern func", "A value that the app gives at once"),
     word("extern async func", "An answer that comes later"),
     word("extern source", "A value that changes by itself"),

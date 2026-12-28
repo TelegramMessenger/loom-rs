@@ -60,6 +60,10 @@ impl<'a> Show<'a> {
             let value = self.typed(&constant.value);
             self.line(&format!("constant {} = {value}", constant.name));
         }
+        for one in &page.environments {
+            let default = self.expr(&one.default);
+            self.line(&format!("environment {}: {} = {default}", one.name, page.written(&one.ty)));
+        }
         for external in &page.externs {
             let parameters: Vec<String> = external
                 .parameters
@@ -506,7 +510,7 @@ impl<'a> Show<'a> {
             ExprKind::App { kind, name } => format!("app {} {name:?}", kind.word()),
             ExprKind::Local(id) => self.local(*id),
             ExprKind::Constant(id) => format!("constant {}", self.page.constant(*id).name),
-            ExprKind::Environment(name) => format!("env.{name}"),
+            ExprKind::Environment(name) => format!("env.{}", self.page.environment_name(*name)),
             ExprKind::Field { of, name, optional } => {
                 format!("{}{}.{name}", self.expr(of), if *optional { "?" } else { "" })
             }

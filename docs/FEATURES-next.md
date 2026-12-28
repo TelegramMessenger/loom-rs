@@ -18,6 +18,7 @@ An **instance** is a component where it stands on the page: two rows are two ins
 | latest | A new run ends the one that is waiting | |
 | switch | One of several cases | |
 | test | A test, which pages leave out | |
+| environment | A value of the page's surroundings that the app sets | |
 | extern func | A value that the app gives at once | |
 | extern async func | An answer that comes later | |
 | extern source | A value that changes by itself | |

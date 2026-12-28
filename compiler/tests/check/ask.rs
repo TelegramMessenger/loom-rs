@@ -167,6 +167,8 @@ fn a_member_is_offered_by_the_type_before_it() {
     has(&page("", "Text(spans: [«x»])"), &["Span"], &["scroll"]);
     has(&page("", "Text(format.«x»(1))"), &["date"], &["remove"]);
     has(&page("", "Text(\"\\(env.«x»)\")"), &["dark", "textScale", "reducedMotion"], &["rtl"]);
+    let declared = "// Between two bubbles.\nenvironment bubbleGap: number = 4\n";
+    has(&format!("{declared}component Page {{ Text(\"\\(env.«x»)\") }}"), &["dark", "bubbleGap"], &["rtl"]);
     assert_eq!(names(&page("", "Text(\"\\(Step.«x»)\")")), [""; 0]);
     let copy = "Text(\"a\").onTap { tasks[0] = {...tasks[0], «x»: 1} }";
     has(&page(state, copy), &["id", "title", "note"], &[]);

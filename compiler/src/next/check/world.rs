@@ -13,6 +13,7 @@ use super::close::closest;
 use super::statement::{CHANGES, awaits, binds_in, called, way_to};
 
 const MOST_PARAMETERS: usize = 16;
+const ENGINE_S_DIRECTION: &str = "rtl";
 const INNER: [&str; 2] = ["numeric", "ordered"];
 pub const NAMESPACES: [&str; 6] = ["scroll", "ui", "time", "format", "text", "env"];
 
@@ -34,6 +35,7 @@ pub struct Scope<'a> {
     order: Vec<&'a str>,
     pub seen: HashMap<&'a str, Declared>,
     pub app: HashMap<(AppName, &'a str), Place>,
+    pub environment: HashMap<&'a str, usize>,
 }
 
 #[derive(Clone, Copy)]
@@ -54,6 +56,11 @@ pub struct TypeItem<'a> {
     pub place: Place,
     pub shape: TypeShape<'a>,
     pub is_refused: bool,
+}
+
+pub struct EnvironmentItem<'a> {
+    pub tree: &'a tree::Environment,
+    pub ty: Type,
 }
 
 pub enum TypeShape<'a> {
@@ -119,7 +126,7 @@ pub struct World<'a> {
     pub externs: Vec<ExternEntry<'a>>,
     pub libraries: Vec<HashMap<&'a str, Meaning>>,
     pub events: Vec<Event>,
-    pub environments: HashMap<&'a str, Place>,
+    pub environments: Vec<EnvironmentItem<'a>>,
     asked: Option<Place>,
     pub asked_type: Cell<Option<Option<u32>>>,
 }
@@ -297,6 +304,12 @@ impl<'a> World<'a> {
         names
     }
 
+    pub fn environment_names(&self, file: u32) -> Vec<&'a str> {
+        let mut names: Vec<&str> = self.scopes[file as usize].environment.keys().copied().collect();
+        names.sort_unstable();
+        names
+    }
+
     pub fn names_of(&self, file: u32, is_wanted: impl Fn(Meaning) -> bool) -> Vec<&'a str> {
         let seen = self.scopes[file as usize].seen.iter();
         let mut names: Vec<&str> =
@@ -458,15 +471,26 @@ impl<'a> Names<'_, 'a> {
                 Declaration::Look(look) => {
                     self.refuse(look.of.place, "look");
                 }
-                Declaration::Environment(environment) => {
-                    self.refuse(environment.name.place, "environment");
-                    self.world.environments.insert(&environment.name.text, environment.name.place);
-                }
+                Declaration::Environment(environment) => self.environment(&mut scope, environment),
                 Declaration::Extern(of) => self.external(&mut scope, of),
                 Declaration::Test(_) => {}
             }
         }
         self.world.scopes.push(scope);
+    }
+
+    fn environment(&mut self, scope: &mut Scope<'a>, environment: &'a tree::Environment) {
+        let name = &environment.name;
+        self.is_free(name, table::environment(&name.text).is_some() || name.text == ENGINE_S_DIRECTION);
+        let mut known = self.world.environments.iter().map(|one| &one.tree.name);
+        if let Some(first) = known.find(|known| known.text == name.text) {
+            if first.place.file == name.place.file {
+                return self.mistakes.push(twice(name, first.place));
+            }
+            self.mistakes.push(twice_in_the_page(first, name.place));
+        }
+        scope.environment.insert(&name.text, self.world.environments.len());
+        self.world.environments.push(EnvironmentItem { tree: environment, ty: Type::Wrong });
     }
 
     fn function(&mut self, function: &'a tree::Function, of: Option<usize>) {
@@ -557,6 +581,10 @@ impl<'a> Names<'_, 'a> {
             }
         }
         from.extend(files.shared.filter(|shared| *shared as usize != number).map(|s| (s, Place::default(), Some(""))));
+        let is_seen = |file: u32| file as usize == number || from.iter().any(|(of, ..)| *of == file);
+        let environments = self.world.environments.iter().enumerate();
+        let environments = environments.filter(|(_, one)| is_seen(one.tree.name.place.file));
+        let environment = environments.map(|(id, one)| (one.tree.name.text.as_str(), id)).collect();
         for (of, place, path) in from {
             let scope = &self.world.scopes[of as usize];
             for (key, place) in &scope.app {
@@ -582,6 +610,7 @@ impl<'a> Names<'_, 'a> {
         }
         self.world.scopes[number].seen = seen;
         self.world.scopes[number].app = app;
+        self.world.scopes[number].environment = environment;
     }
 
     fn resolved(&mut self, ty: &'a TypeName, generics: &[Name], can_be_function: bool) -> Type {
@@ -654,6 +683,10 @@ impl<'a> Names<'_, 'a> {
                     _ => {}
                 }
             }
+        }
+        for i in 0..self.world.environments.len() {
+            let tree = self.world.environments[i].tree;
+            self.world.environments[i].ty = self.resolved(&tree.ty, &[], false);
         }
         for i in 0..self.world.functions.len() {
             let function = self.world.functions[i].tree;
@@ -839,6 +872,12 @@ fn has_function(ty: &Type) -> bool {
         Type::List(of) | Type::Dictionary(of) | Type::Optional(of) => has_function(of),
         _ => false,
     }
+}
+
+fn twice_in_the_page(name: &Name, other: Place) -> Mistake {
+    let message = format!("Two files of this page declare `env.{}`, and the app gives both with one name", name.text);
+    let help = "Declare it in one file, and import that file in the other";
+    Mistake::error(name.place, message).help(help).note(other, "It is also declared here")
 }
 
 pub fn twice(name: &Name, first: Place) -> Mistake {

@@ -18,9 +18,9 @@ use half::{
 };
 
 const MARKER: &str = "〇";
-const DECLARATIONS: [&str; 7] = ["component", "type", "enum", "func", "let", "import", "extern"];
+const DECLARATIONS: [&str; 8] = ["component", "type", "enum", "func", "let", "import", "extern", "environment"];
 const NEVER_INSIDE: [&str; 4] = ["component", "type", "enum", "import"];
-const OTHER_DECLARATIONS: [&str; 6] = ["async", "public", "layout", "look", "environment", "test"];
+const OTHER_DECLARATIONS: [&str; 5] = ["async", "public", "layout", "look", "test"];
 const LATER_WORDS: [(&str, &str); 7] = [
     ("from", " a()"),
     ("in", " [] { Text(\"\") }"),

@@ -174,7 +174,7 @@ const PAIRS: [(&str, &str); 45] = [
     (".tint", "Toggle($isOn) { Text(\"Tea\") }.tint(.accent)"),
 ];
 
-const WORD_PAGES: [(&str, &str); 27] = [
+const WORD_PAGES: [(&str, &str); 28] = [
     ("state", "Text(typed)"),
     ("once", "state first = once(maybe ?? 0)\nText(\"\\(first)\").onTap { first += 1 }"),
     ("public", "public func clear() { typed = \"\" }\nText(typed)"),
@@ -186,6 +186,7 @@ const WORD_PAGES: [(&str, &str); 27] = [
     ("latest", "Text(typed).onTap(latest: true) { pick = await ask(1) }"),
     ("switch", "state size: Cup = .small\nswitch size { case .small: Text(\"Tea\") else: Text(\"Milk\") }"),
     ("test", "Text(typed)\n}\ntest \"nothing\" {"),
+    ("environment", "Text(\"\\(env.room)\")\n}\nenvironment room: number = 4\ntest \"nothing\" {"),
     ("extern func", "Text(price(1))"),
     ("extern async func", "Text(typed).onTap { pick = await ask(1) }"),
     ("extern source", "state level = 0.0 from battery(1)\nText(\"\\(level)\")"),

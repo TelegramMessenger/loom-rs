@@ -430,18 +430,30 @@ impl<'a> Checker<'a> {
 
     fn environment(&mut self, name: &Name, place: Place) -> Expr {
         let path = format!("env.{}", name.text);
-        let Some(value) = table::environment(&name.text) else {
-            if !self.world.environments.contains_key(name.text.as_str()) {
-                let known = table::ENVIRONMENT.iter().map(|value| value.name);
-                let help = match closest(&name.text, known.clone()) {
-                    Some(near) => format!("Write `env.{near}`"),
-                    None => format!("There is {}", listed(known)),
-                };
-                self.stranger(&path, Mistake::error(name.place, format!("There is no {}", quoted(&path))).help(help));
-            }
-            return wrong(place);
-        };
-        made(ExprKind::Environment(value.name), Type::read(value.ty).unwrap_or(Type::Wrong), place)
+        if let Some(value) = table::environment(&name.text) {
+            let read = ExprKind::Environment(EnvironmentName::Own(value.name));
+            return made(read, Type::read(value.ty).unwrap_or(Type::Wrong), place);
+        }
+        if let Some(id) = self.world.scopes[self.file as usize].environment.get(name.text.as_str()) {
+            let read = ExprKind::Environment(EnvironmentName::Declared(EnvironmentId(*id as u32)));
+            return made(read, self.world.environments[*id].ty.clone(), place);
+        }
+        let mut mistake = Mistake::error(name.place, format!("There is no {}", quoted(&path)));
+        let elsewhere = self.world.environments.iter().find(|one| one.tree.name.text == name.text);
+        if let Some(one) = elsewhere {
+            let declared = one.tree.name.place;
+            let file = quoted(&self.files.name(declared.file));
+            mistake = mistake.help(format!("Import {file}, which declares it")).note(declared, "It is declared here");
+        } else {
+            let known = self.world.environment_names(self.file).into_iter();
+            let known = known.chain(table::ENVIRONMENT.iter().map(|value| value.name));
+            mistake = mistake.help(match closest(&name.text, known) {
+                Some(near) => format!("Write `env.{near}`"),
+                None => format!("Declare it at the top of the file: `environment {}: number = 0`", name.text),
+            });
+        }
+        self.stranger(&path, mistake);
+        wrong(place)
     }
 
     fn of_type(&mut self, id: usize, name: &Name, place: Place) -> Expr {

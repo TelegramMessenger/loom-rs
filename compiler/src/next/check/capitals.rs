@@ -138,6 +138,13 @@ impl Checker<'_> {
                     .any(|file| names.is_taken(file, better, name.place) || names.is_called(file, better))
             }));
         }
+        for one in &world.environments {
+            let name = &one.tree.name;
+            found.extend(warning("a value of the environment", &name.text, name.place, |better| {
+                table::environment(better).is_some()
+                    || world.environments.iter().any(|one| one.tree.name.text == better)
+            }));
+        }
         for one in &world.functions {
             let name = &one.tree.name;
             found.extend(warning("a function", &name.text, name.place, |better| {

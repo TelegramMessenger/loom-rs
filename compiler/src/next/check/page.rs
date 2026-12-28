@@ -14,6 +14,7 @@ use super::{Checker, Unused};
 enum Part {
     Type(u32),
     Constant(u32),
+    Environment(u32),
     Function(u32),
     Component(u32),
     Extern(u32),
@@ -23,6 +24,7 @@ enum Part {
 struct Parts {
     types: Vec<Declared>,
     constants: Vec<Option<Constant>>,
+    environments: Vec<Environment>,
     functions: Vec<Option<Function>>,
     components: Vec<Option<Component>>,
     externs: Vec<Extern>,
@@ -86,6 +88,7 @@ impl Seen {
 struct Numbers {
     types: Vec<Option<u32>>,
     constants: Vec<Option<u32>>,
+    environments: Vec<Option<u32>>,
     functions: Vec<Option<u32>>,
     components: Vec<Option<u32>>,
     externs: Vec<Option<u32>>,
@@ -198,6 +201,14 @@ impl Checker<'_> {
             Some(Constant { name: one.name.text.clone(), value, place: one.place })
         });
         let constants = constants.collect();
+        let environments = world.environments.iter().zip(std::mem::take(&mut self.environments));
+        let environments = environments.map(|(one, default)| Environment {
+            name: one.tree.name.text.clone(),
+            ty: one.ty.clone(),
+            default,
+            place: one.tree.place,
+        });
+        let environments = environments.collect();
         let mut externs = Vec::with_capacity(world.externs.len());
         for entry in &world.externs {
             let mut parameters = Vec::with_capacity(entry.parameters.len());
@@ -224,6 +235,7 @@ impl Checker<'_> {
         Parts {
             types,
             constants,
+            environments,
             functions: self.functions.iter_mut().map(|function| function.take().map(|function| *function)).collect(),
             components: self.finished.iter_mut().map(|one| one.take().map(|one| one.component)).collect(),
             externs,
@@ -254,12 +266,14 @@ impl Parts {
                 let ty = key.map_or(&self.locals[item.0 as usize].ty, |key| &key.ty);
                 seen.keys.insert(Key::of(ty));
             }
-            Id::Environment(_) | Id::AppText(_) | Id::Outside => {}
+            Id::Environment(EnvironmentName::Declared(id)) => open.push(Part::Environment(id.0)),
+            Id::Environment(EnvironmentName::Own(_)) | Id::AppText(_) | Id::Outside => {}
         };
         let mut walk = Walk(&mut see);
         match part {
             Part::Type(id) => walk.declared(&mut self.types[id as usize]),
             Part::Constant(id) => walk.expr(&mut self.constants[id as usize].as_mut()?.value),
+            Part::Environment(id) => walk.environment(&mut self.environments[id as usize]),
             Part::Function(id) => walk.function(self.functions[id as usize].as_mut()?),
             Part::Component(id) => walk.component(self.components[id as usize].as_mut()?),
             Part::Extern(id) => walk.external(&mut self.externs[id as usize]),
@@ -312,6 +326,7 @@ impl Parts {
         let mut numbers = Numbers {
             types: numbered(self.types.len(), Part::Type),
             constants: numbered(self.constants.len(), Part::Constant),
+            environments: numbered(self.environments.len(), Part::Environment),
             functions: numbered(self.functions.len(), Part::Function),
             components,
             externs: numbered(self.externs.len(), Part::Extern),
@@ -327,6 +342,9 @@ impl Parts {
         types.iter_mut().for_each(|one| walk.declared(one));
         let mut constants = kept(self.constants, |id| reached.contains(&Part::Constant(id)));
         constants.iter_mut().for_each(|one| walk.expr(&mut one.value));
+        let environments = self.environments.into_iter().map(Some);
+        let mut environments = kept(environments, |id| reached.contains(&Part::Environment(id)));
+        environments.iter_mut().for_each(|one| walk.environment(one));
         let mut externs = kept(self.externs.into_iter().map(Some), |id| reached.contains(&Part::Extern(id)));
         externs.iter_mut().for_each(|one| walk.external(one));
         let owners: Vec<Option<usize>> = {
@@ -358,7 +376,18 @@ impl Parts {
             })
             .ty(&mut local.ty);
         }
-        Page { opened: ComponentId(0), types, constants, functions, components, externs, events, texts, locals }
+        Page {
+            opened: ComponentId(0),
+            types,
+            constants,
+            environments,
+            functions,
+            components,
+            externs,
+            events,
+            texts,
+            locals,
+        }
     }
 }
 
@@ -388,7 +417,9 @@ impl Numbers {
                     (&known.key, known.values, known.is_plural) == (&text.key, text.values, text.is_plural)
                 })
             })),
-            Id::Environment(_) | Id::Inside(_) | Id::OfView(_) | Id::RowsOf(..) | Id::Outside => {}
+            Id::Environment(EnvironmentName::Declared(id)) => renumber(&mut id.0, &self.environments),
+            Id::Environment(EnvironmentName::Own(_)) | Id::Inside(_) | Id::OfView(_) | Id::RowsOf(..) | Id::Outside => {
+            }
         }
     }
 }

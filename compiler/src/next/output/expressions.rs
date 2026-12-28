@@ -256,7 +256,7 @@ impl<'a> Writer<'a> {
             ExprKind::Text(name) | ExprKind::Case { name, .. } | ExprKind::App { name, .. } => Value::string(name),
             ExprKind::Cases => self.cases(&e.ty),
             ExprKind::Constant(id) => self.constants[id.0 as usize].clone().unwrap_or(Value::Null),
-            ExprKind::Environment(name) => return self.environment(e, name),
+            ExprKind::Environment(name) => return self.environment(e, *name),
             ExprKind::Lambda { .. } => return Err(later(e.place, "A function as a value")),
             _ => return Err(later(e.place, "This")),
         }))

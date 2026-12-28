@@ -3,10 +3,11 @@ use loom_page::view::DIRECTION_SLOT;
 use loom_page::{BinaryOp, Builtin, EachOp, Instr, Source, StateSlot, Value};
 
 use super::actions::append;
-use super::checked::{Expr, ExprKind, Type};
+use super::checked::{Environment, EnvironmentName, Expr, ExprKind, Type};
 use super::page::app_name;
 use super::scope::Scope;
 use super::{Result, Writer, later};
+use crate::next::mistake::Mistake;
 use crate::next::place::Place;
 
 const SCALE: &str = "#scale";
@@ -131,7 +132,11 @@ impl<'a> Writer<'a> {
         Instr::Slot(self.hidden(SCALE, Value::Double(1.0)))
     }
 
-    pub(super) fn environment(&mut self, e: &Expr, name: &str) -> Result<Instr> {
+    pub(super) fn environment(&mut self, e: &Expr, name: EnvironmentName) -> Result<Instr> {
+        let name = match name {
+            EnvironmentName::Own(name) => name,
+            EnvironmentName::Declared(id) => return self.declared_environment(self.page.environment(id)),
+        };
         let initial = match name {
             "reducedMotion" => return self.reduced_motion(e.place),
             "scale" => return Ok(self.scale()),
@@ -140,6 +145,19 @@ impl<'a> Writer<'a> {
             _ => Value::Bool(false),
         };
         Ok(Instr::Slot(self.hidden(&format!("{ENVIRONMENT_SLOT}{name}"), initial)))
+    }
+
+    fn declared_environment(&mut self, one: &'a Environment) -> Result<Instr> {
+        let slot = format!("{ENVIRONMENT_SLOT}{}", one.name);
+        if !self.hidden.iter().any(|known| *known.name == *slot) {
+            let Some(default) = self.constant(&one.default, &Scope::empty())? else {
+                let message = format!("The default of `env.{}` isn't known before the page opens", one.name);
+                let help = "Write a value that stands on its own";
+                return Err(Box::new(Mistake::error(one.default.place, message).help(help)));
+            };
+            return Ok(Instr::Slot(self.hidden(&slot, default)));
+        }
+        Ok(Instr::Slot(self.hidden(&slot, Value::Null)))
     }
 
     fn reduced_motion(&mut self, place: Place) -> Result<Instr> {

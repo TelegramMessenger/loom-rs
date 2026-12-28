@@ -675,6 +675,10 @@ impl Checker<'_> {
                     let signature = format!("env.{}: {}", value.name, value.ty);
                     listed.add(0, Item { says: value.says.into(), ..item(value.name, What::Value, signature) });
                 }
+                for name in self.world.environment_names(ask.file) {
+                    let id = self.world.scopes[ask.file as usize].environment[name];
+                    listed.add(0, self.environment_item(id));
+                }
             }
             Some(Spot::Space(space, stands)) => {
                 for (entry, name) in in_space(space, *stands) {
@@ -850,6 +854,13 @@ impl Checker<'_> {
         let parameters = self.parameters_told(&one.parameters);
         let signature = format!("{word} {}({parameters}){gives}", one.tree.name.text);
         (self.named_told(What::Function, &one.tree.name, one.tree.place, signature), result)
+    }
+
+    fn environment_item(&self, id: usize) -> Item {
+        let one = &self.world.environments[id];
+        let name = &one.tree.name;
+        let signature = format!("env.{}: {}", name.text, self.world.written(&one.ty));
+        self.named_told(What::Value, name, one.tree.place, signature)
     }
 
     fn component_told(&self, id: usize) -> Item {
@@ -1257,6 +1268,10 @@ impl Checker<'_> {
             let id = world.functions.iter().position(|one| one.tree.name.place == place)?;
             Some(self.function_told(id).0)
         };
+        let environment = || {
+            let id = world.environments.iter().position(|one| one.tree.name.place == place)?;
+            Some(self.environment_item(id))
+        };
         let component = || {
             let id = world.components.iter().position(|one| one.tree.name.place == place)?;
             Some(self.component_told(id))
@@ -1278,7 +1293,7 @@ impl Checker<'_> {
         };
         let part = || self.part_told(place);
         let found = types.or_else(constant).or_else(function).or_else(component).or_else(code).or_else(event);
-        let found = found.or_else(named).or_else(part);
+        let found = found.or_else(environment).or_else(named).or_else(part);
         found.into_iter().for_each(|one| listed.add(0, one));
     }
 

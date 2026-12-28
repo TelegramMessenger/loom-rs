@@ -263,5 +263,8 @@ fn a_material_that_cannot_stand_there_yet_is_named() {
 #[test]
 fn a_first_value_from_env_says_where_to_read_it() {
     let why = why_not_whole("component Main { state calm = once(env.reducedMotion) Text(calm ? \"a\" : \"b\") }");
-    assert!(why.ends_with(" env in a first value can't be compiled. Read it where you use it"), "{why}");
+    assert!(
+        why.ends_with(" `env.reducedMotion` in a first value can't be compiled. Read it where you use it"),
+        "{why}"
+    );
 }

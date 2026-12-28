@@ -11,6 +11,9 @@ pub struct LocalId(pub u32);
 pub struct ConstantId(pub u32);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct EnvironmentId(pub u32);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct FunctionId(pub u32);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -27,6 +30,7 @@ pub struct Page {
     pub opened: ComponentId,
     pub types: Vec<Declared>,
     pub constants: Vec<Constant>,
+    pub environments: Vec<Environment>,
     pub functions: Vec<Function>,
     pub components: Vec<Component>,
     pub externs: Vec<Extern>,
@@ -94,6 +98,20 @@ pub struct Constant {
     pub name: String,
     pub value: Expr,
     pub place: Place,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Environment {
+    pub name: String,
+    pub ty: Type,
+    pub default: Expr,
+    pub place: Place,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum EnvironmentName {
+    Own(&'static str),
+    Declared(EnvironmentId),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -382,7 +400,7 @@ pub enum ExprKind {
     App { kind: AppName, name: String },
     Local(LocalId),
     Constant(ConstantId),
-    Environment(&'static str),
+    Environment(EnvironmentName),
     Field { of: Box<Expr>, name: String, optional: bool },
     Index { of: Box<Expr>, at: Box<Expr> },
     Key { of: Box<Expr>, at: Box<Expr> },
@@ -430,6 +448,17 @@ impl Page {
 
     pub fn constant(&self, id: ConstantId) -> &Constant {
         &self.constants[id.0 as usize]
+    }
+
+    pub fn environment(&self, id: EnvironmentId) -> &Environment {
+        &self.environments[id.0 as usize]
+    }
+
+    pub fn environment_name(&self, name: EnvironmentName) -> &str {
+        match name {
+            EnvironmentName::Own(name) => name,
+            EnvironmentName::Declared(id) => &self.environment(id).name,
+        }
     }
 
     pub fn written(&self, ty: &Type) -> String {

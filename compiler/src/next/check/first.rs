@@ -3,15 +3,17 @@ use std::collections::HashSet;
 use super::super::checked::*;
 use super::super::mistake::Mistake;
 use super::super::place::Place;
-use super::super::syntax::{self as tree, Member};
-use super::Checker;
+use super::super::syntax::{self as tree, Member, Name};
 use super::walk::{Id, Walk};
 use super::world::quoted;
+use super::{Checker, Item};
+
+const NEVER_FIRST: EnvironmentName = EnvironmentName::Own("reducedMotion");
 
 pub enum Read {
     Local(LocalId),
     Constant(usize),
-    Environment(&'static str),
+    Environment(EnvironmentName),
 }
 
 type Reads = Vec<(Read, Option<usize>)>;
@@ -32,22 +34,23 @@ impl<'a> Checker<'a> {
         let Some(finished) = &self.finished[id] else { return };
         let Some(made) = finished.component.states.iter().find(|state| state.local == own) else { return };
         let reads = self.reads(&made.first);
-        let environment = self.environment_in(&reads, &mut HashSet::new());
+        let never_first = self.environment_in(&reads, |name| name == NEVER_FIRST, &mut HashSet::new()).is_some();
         let place = state.first.place;
         let shown = quoted(&state.name.text);
         for (read, function) in reads {
             let local = match read {
                 Read::Environment(name) => {
                     if !state.once {
-                        self.not_once(state, &format!("env.{name}"), function, environment, place);
+                        let name = self.environment_told(name);
+                        self.not_once(state, &name, function, never_first, place);
                         return;
                     }
                     continue;
                 }
                 Read::Constant(constant) => {
-                    if !state.once && self.follows_the_environment(constant, &mut HashSet::new()).is_some() {
+                    if !state.once && self.follows_the_environment(constant) {
                         let name = self.world.constants[constant].name.text.clone();
-                        self.not_once(state, &name, function, environment, place);
+                        self.not_once(state, &name, function, never_first, place);
                         return;
                     }
                     continue;
@@ -60,7 +63,7 @@ impl<'a> Checker<'a> {
             };
             let Some(position) = position else {
                 if !state.once {
-                    self.not_once(state, &name, function, environment, place);
+                    self.not_once(state, &name, function, never_first, place);
                     return;
                 }
                 continue;
@@ -107,44 +110,94 @@ impl<'a> Checker<'a> {
                 return;
             }
             if !state.once {
-                self.not_once(state, &name, function, environment, place);
+                self.not_once(state, &name, function, never_first, place);
                 return;
             }
         }
     }
 
-    fn environment_in(&self, reads: &Reads, seen: &mut HashSet<usize>) -> Option<&'static str> {
+    fn environment_in(
+        &self,
+        reads: &Reads,
+        is_wanted: fn(EnvironmentName) -> bool,
+        seen: &mut HashSet<usize>,
+    ) -> Option<EnvironmentName> {
         reads.iter().find_map(|(read, _)| match read {
-            Read::Environment(name) => Some(*name),
-            Read::Constant(id) => self.follows_the_environment(*id, seen),
-            Read::Local(_) => None,
+            Read::Environment(name) => Some(*name).filter(|name| is_wanted(*name)),
+            Read::Constant(id) if seen.insert(*id) => {
+                self.environment_in(&self.reads(self.constants[*id].as_ref()?), is_wanted, seen)
+            }
+            Read::Constant(_) | Read::Local(_) => None,
         })
     }
 
-    fn follows_the_environment(&self, constant: usize, seen: &mut HashSet<usize>) -> Option<&'static str> {
-        if !seen.insert(constant) {
-            return None;
-        }
-        self.environment_in(&self.reads(self.constants[constant].as_ref()?), seen)
+    fn follows_the_environment(&self, constant: usize) -> bool {
+        let Some(value) = &self.constants[constant] else { return false };
+        self.environment_in(&self.reads(value), |_| true, &mut HashSet::from([constant])).is_some()
     }
 
-    fn not_once(
-        &mut self,
-        state: &tree::State,
-        name: &str,
-        function: Option<usize>,
-        environment: Option<&str>,
-        place: Place,
-    ) {
+    fn environment_told(&self, name: EnvironmentName) -> String {
+        match name {
+            EnvironmentName::Own(name) => format!("env.{name}"),
+            EnvironmentName::Declared(id) => format!("env.{}", self.world.environments[id.0 as usize].tree.name.text),
+        }
+    }
+
+    pub fn stands_alone(&mut self, name: &Name, default: &Expr) {
+        if let Some(read) = self.known_later(default) {
+            let message = format!("The default of `env.{}` can't use {}", name.text, quoted(&read));
+            let help = "It is worked out before the page opens. Write a value that stands on its own";
+            self.error(default.place, message, help);
+        }
+    }
+
+    fn known_later(&self, value: &Expr) -> Option<String> {
+        let (mut seen, mut open) = (HashSet::new(), Vec::new());
+        let mut found = self.read_later(&mut |walk| walk.expr(&mut value.clone()), &mut open);
+        while let (None, Some(item)) = (&found, open.pop()) {
+            if !seen.insert(item) {
+                continue;
+            }
+            found = match item {
+                Item::Function(id) => self.functions[id].as_ref().and_then(|function| {
+                    self.read_later(&mut |walk| walk.function(&mut (**function).clone()), &mut open)
+                }),
+                Item::Constant(id) => self.constants[id]
+                    .as_ref()
+                    .and_then(|value| self.read_later(&mut |walk| walk.expr(&mut value.clone()), &mut open)),
+                Item::Default(..) | Item::Member(..) => None,
+            };
+        }
+        found
+    }
+
+    fn read_later(&self, walk: &mut dyn FnMut(&mut Walk), open: &mut Vec<Item>) -> Option<String> {
+        let mut found = None;
+        walk(&mut Walk(&mut |id| match id {
+            Id::Environment(name) => found = Some(self.environment_told(*name)),
+            Id::Extern(id) => {
+                let one = &self.world.externs[id.0 as usize];
+                let library = one.library.map(|library| format!("{library}.")).unwrap_or_default();
+                found = Some(format!("{library}{}()", one.name.text));
+            }
+            Id::AppText(_) => found = Some("l10n()".to_owned()),
+            Id::Function(id) => open.push(Item::Function(id.0 as usize)),
+            Id::Constant(id) => open.push(Item::Constant(id.0 as usize)),
+            _ => {}
+        }));
+        found
+    }
+
+    fn not_once(&mut self, state: &tree::State, name: &str, function: Option<usize>, never_first: bool, place: Place) {
         let shown = quoted(&state.name.text);
         let source = self.written(place).trim();
         let is_short = source.len() <= 40 && !source.contains('\n');
         let source = if is_short { source } else { "…" };
-        let help = match environment {
-            Some(_) if state.source.is_some() => "Start it with a value that stands on its own".to_owned(),
-            None if state.source.is_some() => format!("Write `once({source})`"),
-            Some(name) => format!("Write `let` if it should follow, or read `env.{name}` where you use it"),
-            None => format!("Write `let` if it should follow, or `once({source})` if it shouldn't"),
+        let help = match (never_first, state.source.is_some()) {
+            (true, true) => "Start it with a value that stands on its own".to_owned(),
+            (false, true) => format!("Write `once({source})`"),
+            (true, false) => "Write `let` if it should follow, or read `env.reducedMotion` where you use it".to_owned(),
+            (false, false) => format!("Write `let` if it should follow, or `once({source})` if it shouldn't"),
         };
         let message = match function {
             Some(function) => {
@@ -191,7 +244,7 @@ impl<'a> Checker<'a> {
         walk(&mut Walk(&mut |id| match id {
             Id::Local(id) => reads.push((Read::Local(*id), function)),
             Id::Constant(id) => reads.push((Read::Constant(id.0 as usize), function)),
-            Id::Environment(name) => reads.push((Read::Environment(name), function)),
+            Id::Environment(name) => reads.push((Read::Environment(*name), function)),
             Id::Function(id) => called.push(id.0 as usize),
             _ => {}
         }));

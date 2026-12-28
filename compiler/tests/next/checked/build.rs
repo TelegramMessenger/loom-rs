@@ -8,6 +8,7 @@ pub fn page() -> Page {
         opened: ComponentId(0),
         types: Vec::new(),
         constants: Vec::new(),
+        environments: Vec::new(),
         functions: Vec::new(),
         components: Vec::new(),
         externs: Vec::new(),

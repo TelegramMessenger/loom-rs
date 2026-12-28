@@ -151,3 +151,30 @@ A key that is written out and that no `extern string` declares is a mistake, onc
 | `env.reducedMotion` | `true` when the user wants [less motion](motion.md#less-motion) |
 | `env.powerSaving` | `true` while the system saves power |
 | `env.active` | `true` while the window is in front |
+
+A `state` can start from one of them with `once`, and keeps it: `state wasDark = once(env.dark)`. Only `env.reducedMotion` can't be a first value.
+
+## Values that the app sets
+
+`environment` declares a value of your own, at the top of a file, with its type and its default. Read it as `env.` and its name, in this file and in each file that imports it:
+
+<!--
+shows Hello
+-->
+```loom
+environment bubbleRadius: number = 12
+
+component Bubble(words: string) {
+    Text(words).padding(8).background(.card).cornerRadius(env.bubbleRadius)
+}
+
+component Page {
+    Bubble("Hello")
+}
+```
+
+The app gives the values by name, and may change them while the page is open. The page then follows, and what stands outside of an `if` that reads one keeps its states, its focus and its scroll. Nothing plays its entrance. A page that the app gives no such value has the default.
+
+- **The default stands on its own.** It is worked out before the page opens, so it can't read `env` or ask the app.
+- **A name is declared once.** Put a value that several files read into one file, and import that file.
+- **The app has to give the same kind of value:** a number for a `number`, a text for a `string`. With another kind the page doesn't open.

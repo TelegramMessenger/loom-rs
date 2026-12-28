@@ -9,7 +9,7 @@ pub enum Id<'m> {
     Component(&'m mut ComponentId),
     Extern(&'m mut ExternId),
     Event(&'m mut EventId),
-    Environment(&'static str),
+    Environment(&'m mut EnvironmentName),
     AppText(&'m Expr),
     Inside(&'m Expr),
     OfView(&'m Expr),
@@ -314,6 +314,11 @@ impl Walk<'_> {
             }
             Shape::Enum(cases) => cases.iter_mut().filter_map(|case| case.holds.as_mut()).for_each(|ty| self.ty(ty)),
         }
+    }
+
+    pub fn environment(&mut self, environment: &mut Environment) {
+        self.ty(&mut environment.ty);
+        self.expr(&mut environment.default);
     }
 
     pub fn external(&mut self, external: &mut Extern) {

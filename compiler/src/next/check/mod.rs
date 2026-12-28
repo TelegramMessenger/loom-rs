@@ -181,6 +181,7 @@ struct Checker<'a> {
     functions: Vec<Option<Box<Function>>>,
     defaults: Vec<Vec<Option<Expr>>>,
     members: Vec<Members>,
+    environments: Vec<Expr>,
     extern_defaults: Vec<Vec<Option<Expr>>>,
     finished: Vec<Option<Finished>>,
     names: Names<'a>,
@@ -240,6 +241,7 @@ impl<'a> Checker<'a> {
             functions: world.functions.iter().map(|_| None).collect(),
             defaults: world.types.iter().map(|item| (0..fields(&item.shape)).map(|_| None).collect()).collect(),
             members: Vec::new(),
+            environments: Vec::new(),
             extern_defaults: Vec::new(),
             finished: world.components.iter().map(|_| None).collect(),
             names: Names::default(),
@@ -438,6 +440,13 @@ impl<'a> Checker<'a> {
         }
         for id in 0..self.world.components.len() {
             (0..self.members[id].of.len()).for_each(|member| self.solve(Item::Member(id, member)));
+        }
+        for item in &self.world.environments {
+            let name = &item.tree.name;
+            self.stand(name.place.file, None);
+            let default = self.goes(&item.tree.value, &item.ty, &format!("`env.{}` takes", name.text));
+            self.stands_alone(name, &default);
+            self.environments.push(default);
         }
         for entry in &self.world.externs {
             self.stand(entry.name.place.file, None);

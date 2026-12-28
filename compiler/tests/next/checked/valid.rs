@@ -157,6 +157,11 @@ impl<'a> Valid<'a> {
             self.settled(&constant.name, &constant.value.ty);
             self.expr(&constant.value);
         }
+        self.once("the environment", page.environments.iter().map(|one| one.name.as_str()));
+        for one in &page.environments {
+            self.settled(&one.name, &one.ty);
+            self.goes(&one.name, &one.default, &one.ty);
+        }
         for i in 0..page.components.len() {
             self.component(ComponentId(i as u32));
         }
@@ -1168,9 +1173,12 @@ impl<'a> Valid<'a> {
             }
             ExprKind::App { kind, .. } => self.is("a name of the app's", e, Type::named(kind.word())),
             ExprKind::Constant(id) => self.is("a constant", e, Some(page.constant(*id).value.ty.clone())),
-            ExprKind::Environment(name) => {
+            ExprKind::Environment(EnvironmentName::Own(name)) => {
                 let value = table::environment(name);
                 self.is(&format!("env.{name}"), e, value.and_then(|value| Type::read(value.ty)));
+            }
+            ExprKind::Environment(EnvironmentName::Declared(id)) => {
+                self.is("an environment value", e, Some(page.environment(*id).ty.clone()));
             }
             ExprKind::Local(id) => {
                 self.visible(*id);

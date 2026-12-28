@@ -223,7 +223,7 @@ fn a_first_value_from_the_environment_is_refused() {
         let page =
             format!("component Main {{ func moves() = !env.reducedMotion state on = {first} Text(\"\\(on)\") }}");
         let why = why_not_whole(&page);
-        assert!(why.contains("env in a first value"), "{first}: {why}");
+        assert!(why.contains("`env.reducedMotion` in a first value"), "{first}: {why}");
     }
 }
 

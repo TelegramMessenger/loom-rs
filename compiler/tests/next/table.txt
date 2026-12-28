@@ -328,6 +328,7 @@ word exclusive
 word latest
 word switch
 word test
+word environment
 word extern func
 word extern async func
 word extern source

@@ -2334,6 +2334,123 @@ fn a_page_reads_the_engine_s_values_of_the_nearest_level() {
     window.close();
 }
 
+const ROOMS: &str = "environment gap: number = 4
+    environment menuBelow: bool = false
+    component Main {
+        state words = \"\"
+        state count = 0
+        public func more() { count += 1 }
+        VStack {
+            if !env.menuBelow { Text(\"menu above\").transition(.fade).id(\"menu\") }
+            Text(\"\\(env.gap) \\(count)\").transition(.fade)
+            TextField($words).id(\"words\")
+            ScrollView {
+                VStack { for i in range(40) key i { Text(\"row \\(i)\").frame(height: 20) } }
+            }.frame(height: 60).id(\"rows\")
+            if env.menuBelow { Text(\"menu below\").transition(.fade).id(\"menu\") }
+        }
+    }";
+
+struct Skin<'a>(&'a Window<'a>);
+
+impl Skin<'_> {
+    fn on(&self, port: Option<LoomPort>, fields: &[(&str, LoomValue)]) {
+        let (context, root) = (self.0.context, self.0.root);
+        let fields: Vec<_> = fields.iter().map(|&(name, value)| LoomField { name: text(name), value }).collect();
+        let set = LoomEnvironment { values: fields.as_ptr(), value_count: fields.len(), ..environment(&[], 0) };
+        let status = match port {
+            Some(port) => unsafe { loom_port_environment(context, port, &set) },
+            None => unsafe { loom_root_environment(context, root, &set) },
+        };
+        assert_eq!(status, LOOM_OK, "{}", error());
+    }
+}
+
+fn truth(boolean: bool) -> LoomValue {
+    LoomValue { kind: LOOM_VALUE_BOOL, as_: LoomValueAs { boolean } }
+}
+
+#[test]
+fn a_declared_value_comes_from_the_nearest_level_that_gives_it() {
+    let app = App::default();
+    let window = Window::open(&app);
+    let page = converted(ROOMS);
+    let (a, b) = (window.port_in(window.root, page, 1), window.port_in(window.root, page, 2));
+    let skin = Skin(&window);
+    let read = |now: f64| {
+        let seen = window.update(now);
+        let read = [a, b].map(|port| seen.words(port)[..2].join(", "));
+        seen.free();
+        read
+    };
+    let default = "menu above, 4 0";
+    assert_eq!(read(1.0), [default, default]);
+    let colors = [color("text", 0xff00_0000)];
+    let outer = [LoomField { name: text("gap"), value: int(5) }];
+    let set = LoomEnvironment { values: outer.as_ptr(), value_count: 1, ..environment(&colors, 0) };
+    assert_eq!(unsafe { loom_context_environment(window.context, &set) }, LOOM_OK, "{}", error());
+    assert_eq!(read(2.0), ["menu above, 5 0"; 2]);
+    skin.on(Some(b), &[("menuBelow", truth(true))]);
+    assert_eq!(read(3.0), ["menu above, 5 0", "5 0, row 0"]);
+    skin.on(None, &[("gap", int(6)), ("unknown", int(1))]);
+    assert_eq!(read(4.0), ["menu above, 6 0", "6 0, row 0"]);
+    skin.on(Some(b), &[("gap", int(7))]);
+    assert_eq!(read(5.0), ["menu above, 6 0", "menu above, 7 0"]);
+    assert_eq!(unsafe { loom_port_environment(window.context, b, ptr::null()) }, LOOM_OK);
+    skin.on(None, &[]);
+    assert_eq!(read(6.0), ["menu above, 5 0"; 2]);
+    unsafe { loom_page_free(page) };
+    window.close();
+}
+
+#[test]
+fn what_stands_outside_of_an_if_keeps_all_when_the_environment_changes() {
+    for level in 0..2 {
+        let app = App::default();
+        let window = Window::open(&app);
+        let context = window.context;
+        let page = converted(ROOMS);
+        let port = window.port_in(window.root, page, 1);
+        let skin = Skin(&window);
+        let set = |below: bool| skin.on((level == 1).then_some(port), &[("menuBelow", truth(below))]);
+        let find = |name: &str| unsafe { loom_port_find(context, port, text(name)) };
+        window.update(1.0).free();
+        let (field, rows) = (find("words"), find("rows"));
+        let mut focused = 0;
+        unsafe {
+            let status = loom_port_focus(context, port, 1.1, LOOM_FOCUS_ITEM, field, LOOM_NO_INDEX, &mut focused);
+            assert_eq!((status, focused), (LOOM_OK, field), "{}", error());
+            assert_eq!(loom_port_scrolled(context, port, 1.2, rows, 400.0, 400.0), LOOM_OK);
+        }
+        window.send(port, 1.3, "more");
+        let before = window.update(1.3);
+        assert!(before.words(port).contains(&"row 20".to_owned()), "{:?}", before.words(port));
+        while let Some(event) = window.event() {
+            unsafe { loom_event_free(context, event) };
+        }
+        for (now, below) in [(2.0, true), (3.0, false), (4.0, true)] {
+            set(below);
+            let seen = window.update(now);
+            let menu = seen.named(port, "menu");
+            assert_eq!(menu.len(), 1, "the other menu is gone at once");
+            let words = if below { "menu below" } else { "menu above" };
+            assert!(seen.words(port).contains(&words.to_owned()), "{:?}", seen.words(port));
+            assert!(seen.words(port).contains(&"4 1".to_owned()), "the state stays");
+            assert!(seen.items(port).iter().all(|item| item.animation_count == 0), "nothing plays");
+            assert_eq!((seen.port(port).focused, find("words"), find("rows")), (field, field, rows));
+            let shown = |seen: &Seen| -> Vec<_> {
+                seen.words(port).into_iter().filter(|words| words.starts_with("row")).collect()
+            };
+            assert_eq!(shown(&seen), shown(&before), "the same rows");
+            assert!(window.event().is_none(), "nothing scrolls");
+            seen.free();
+        }
+        before.free();
+        unsafe { loom_page_free(page) };
+        window.close();
+    }
+}
+
 #[test]
 fn a_page_that_reads_a_value_as_another_kind_does_not_open() {
     let app = App::default();
