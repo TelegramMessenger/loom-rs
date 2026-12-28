@@ -376,6 +376,12 @@ fn the_app_s_value_is_compared_with_the_declared_type() {
         ("Tea? = nil", record(&[("name", Value::string("green")), ("milk", tea(whole.clone()))])),
         ("date? = nil", Value::Double(1.5)),
         ("Edge = .top", Value::string("bottom")),
+        ("paint = .black", record(&[("type", Value::string("linear"))])),
+        ("paint = .linear([.white, .black])", Value::string("accent")),
+        ("curve = .ease(0.3)", record(&[("curve", Value::string("linear")), ("duration", Value::Double(0.2))])),
+        ("curve = .linear(0.3)", Value::Double(0.3)),
+        ("Digits = .natural", Value::string("digits")),
+        ("Digits = .equal", Value::Bool(false)),
     ] {
         assert_eq!(why_not(declared, value.clone()), None, "{declared} {value:?}");
     }
@@ -397,6 +403,11 @@ fn the_app_s_value_is_compared_with_the_declared_type() {
         ("Tea? = nil", tea(half.clone()), "2.5", "it.cups", "a whole number"),
         ("Tea? = nil", record(&[("cups", whole.clone())]), "none", "it.name", "a string"),
         ("Edge = .top", whole.clone(), "a number", "it", "a string"),
+        ("Edge? = nil", whole.clone(), "a number", "it", "a string"),
+        ("[Edge] = []", Value::list(vec![whole.clone()]), "a number", "it[0]", "a string"),
+        ("paint = .black", whole.clone(), "a number", "it", "a color or a gradient"),
+        ("curve = .ease(0.3)", words.clone(), "a string", "it", "a curve"),
+        ("Digits = .equal", whole.clone(), "a number", "it", "a kind of digits"),
     ] {
         let said = format!("the environment gives {given} for `{name}`, which is {wanted} in the page");
         assert_eq!(why_not(declared, value), Some(said), "{declared}");

@@ -22,10 +22,8 @@ fn tagged(tag: &str, member: Value) -> Value {
 
 impl Types {
     pub fn add(&mut self, page: &Page, name: &str, ty: &Type) {
-        if plain(ty) != Some(ANY) {
-            let at = self.number(page, ty);
-            self.names.push((name.into(), at));
-        }
+        let at = self.number(page, ty);
+        self.names.push((name.into(), at));
     }
 
     pub fn told(self) -> Option<(Rc<str>, Value)> {
@@ -83,9 +81,14 @@ fn plain(ty: &Type) -> Option<&'static str> {
         Type::Bool => "bool",
         Type::Int => "int",
         Type::Number | Type::Px | Type::Length | Type::Date => "number",
+        Type::Paint => "paint",
+        Type::Curve => "curve",
+        Type::BuiltIn("Digits") => "digits",
+        Type::BuiltIn("TextTransition") => "string",
         Type::BuiltIn("image" | "font" | "material") => "string",
         Type::BuiltIn(name) => match table::shape(name).map(|shape| &shape.kind) {
             Some(ShapeKind::Record(_)) => "record",
+            Some(ShapeKind::Choice(choices)) if choices.iter().all(|choice| choice.arguments.is_empty()) => "string",
             _ => ANY,
         },
         _ => ANY,

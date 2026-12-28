@@ -1,5 +1,6 @@
 use std::rc::Rc;
 
+use crate::limits::VALUE_DEPTH;
 use crate::{Record, Value, double_text};
 
 pub const TYPES: &str = "environmentTypes";
@@ -9,7 +10,7 @@ pub const DICTIONARY: &str = "dictionary";
 pub const RECORD: &str = "record";
 pub const ENUM: &str = "enum";
 
-const DEEPEST: usize = 256;
+const DEEPEST: usize = 2 * VALUE_DEPTH + 2;
 
 pub(crate) struct Declared<'a> {
     types: &'a [Value],
@@ -126,7 +127,10 @@ fn is_not_plain(plain: &str, value: &Value) -> Option<Misfit> {
         | ("int", Value::Int(_))
         | ("number", Value::Int(_) | Value::Double(_))
         | ("string", Value::String(_))
-        | ("record", Value::Record(_)) => return None,
+        | ("record", Value::Record(_))
+        | ("paint", Value::String(_) | Value::Record(_))
+        | ("curve", Value::Int(_) | Value::Double(_) | Value::Record(_))
+        | ("digits", Value::String(_) | Value::Bool(_)) => return None,
         ("int", Value::Double(n)) if n.fract() == 0.0 => return None,
         ("int", Value::Double(n)) => return wrong(double_text(*n), "a whole number"),
         ("bool", _) => "a bool",
@@ -134,6 +138,9 @@ fn is_not_plain(plain: &str, value: &Value) -> Option<Misfit> {
         ("number", _) => "a number",
         ("string", _) => "a string",
         ("record", _) => "a record",
+        ("paint", _) => "a color or a gradient",
+        ("curve", _) => "a curve",
+        ("digits", _) => "a kind of digits",
         _ => return None,
     };
     wrong(kind(value), wanted)
