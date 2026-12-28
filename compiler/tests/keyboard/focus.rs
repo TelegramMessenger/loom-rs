@@ -365,9 +365,7 @@ fn only_the_page_of_a_pager_that_shows_has_stops() {
     VStack(spacing: 8, alignment: .center) {
         Pager($at) {
             Button("None").onTap { }.hidden(gone).id("none")
-            Two(0)
-            Two(1)
-            Two(2)
+            Group { for i in range(3) { Two(i) } }
         }.frame(width: 200, height: 100)
         Button("After").onTap { }.id("after")
     }.justify(.center)

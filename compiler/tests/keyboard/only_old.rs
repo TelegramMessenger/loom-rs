@@ -3,7 +3,7 @@ use loom_compiler::{Options, compile};
 use loom_page::drawing::Content;
 use loom_page::keys::{Key, Taken};
 use loom_page::pointer::{DOWN, FOCUSES, MOVE, Pointer, UP};
-use loom_page::view::{Act, SELECTED, To, WHOLE};
+use loom_page::view::{Act, SELECTED};
 
 use crate::act::{act, log, said};
 use crate::focus::around;
@@ -30,24 +30,6 @@ VStack(spacing: 0) {
     assert_ne!(click(&mut page, "on") & FOCUSES, 0, "a control on the panel");
     assert_ne!(click(&mut page, "rest") & FOCUSES, 0);
     assert_eq!(around(&mut page), ["on", "off"], "Tab still reaches it");
-}
-
-#[test]
-fn a_button_can_leave_the_keyboard_with_a_field() {
-    let source = r#"
-state name = ""
-VStack {
-    TextField("Name", text: $name).id("name")
-    Button("Bold") {}.takesFocus(false).id("bold")
-}
-"#;
-    let mut page = Page::open(source, SIZE);
-    let name = page.id("name");
-    page.view.focus(To::Item(name, WHOLE));
-    page.keyboard = name;
-    page.update();
-    assert_eq!(click(&mut page, "bold") & FOCUSES, 0);
-    assert_eq!((page.focus().as_str(), page.keyboard), ("name", name));
 }
 
 #[test]
@@ -344,4 +326,20 @@ fn rows_say_where_they_can_go_after_one_was_held() {
             assert_eq!(says(&page), before, "{rule}");
         }
     }
+}
+
+#[test]
+fn a_page_hears_of_a_link_opened_by_a_key_or_a_click() {
+    let source = r#"state log = []
+VStack {
+    Text { Span("one").link("https://a.b") }.id("one")
+    Text { Span("two").link("https://c.d") }.id("two")
+}
+on link(url) { log.append(url) }"#;
+    let mut page = Page::open(source, SIZE).find_links();
+    page.key("tab");
+    page.key("return");
+    assert_eq!(log(&page), ["https://a.b"]);
+    click(&mut page, "two");
+    assert_eq!(log(&page), ["https://a.b", "https://c.d"]);
 }

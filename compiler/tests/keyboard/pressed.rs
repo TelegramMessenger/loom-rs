@@ -223,6 +223,25 @@ fn a_click_takes_the_keyboard_from_a_field() {
 }
 
 #[test]
+fn a_button_can_leave_the_keyboard_with_a_field() {
+    let source = r#"component Page {
+    state name = ""
+
+    VStack(spacing: 8, alignment: .center) {
+        TextField($name, placeholder: "Name").id("name")
+        Button("Bold").onTap { }.focusable(false).id("bold")
+    }.justify(.center)
+}"#;
+    let mut page = Page::open(source, SIZE);
+    let name = page.id("name");
+    page.view.focus(To::Item(name, WHOLE));
+    page.keyboard = name;
+    page.update();
+    assert_eq!(click(&mut page, "bold") & FOCUSES, 0);
+    assert_eq!((page.focus().as_str(), page.keyboard), ("name", name));
+}
+
+#[test]
 fn a_clicked_combo_box_opens_and_then_takes_the_arrows() {
     let mut page = Page::open(PAGE, SIZE).find_links();
     click(&mut page, "combo");
