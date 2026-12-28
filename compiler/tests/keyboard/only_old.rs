@@ -2,13 +2,14 @@ use loom_compiler::libraries::Libraries;
 use loom_compiler::{Options, compile};
 use loom_page::drawing::Content;
 use loom_page::keys::{Key, Taken};
-use loom_page::pointer::{DOWN, FOCUSES, UP};
+use loom_page::pointer::{DOWN, FOCUSES, MOVE, Pointer, UP};
 use loom_page::view::{Act, SELECTED, To, WHOLE};
 
 use crate::act::{act, log, said};
 use crate::focus::around;
 use crate::page::Page;
 use crate::pressed::{click, middle, touch};
+use crate::reorder::{actions, set};
 use crate::spoken::says;
 
 const SIZE: (f64, f64) = (400.0, 600.0);
@@ -312,4 +313,35 @@ on key(name) {
     assert!(!page.press("up"), "a handler it emits to can pass");
     page.view.send("late", &[]);
     assert!(page.press("left"));
+}
+
+#[test]
+fn rows_say_where_they_can_go_after_one_was_held() {
+    for rule in ["moveDisabled(lifted)", "sticky(lifted)", "section(lifted)", "disabled(lifted)"] {
+        let row = format!("Text(\"row \\(r)\").frame(width: 300, height: 40).id(\"r\\(r)\").{rule}");
+        let mut page = Page::open(
+            &format!(
+                "state rows = [1, 2, 3, 4, 5]\nstate log = []\nScrollView {{ List(spacing: 0) {{ for r in rows key r {{ {row} }}.onMove {{ rows.move(from: from, to: to) }} }} }}"
+            ),
+            SIZE,
+        );
+        let says = |page: &Page| ["r1", "r2", "r3"].map(|row| actions(page, row));
+        let before = says(&page);
+        for drops in [true, false] {
+            let press = Pointer { action: DOWN, clicks: 1, x: 20.0, y: 60.0, time: page.now, ..Pointer::default() };
+            page.view.pointer(&press);
+            page.view.pointer(&Pointer { action: MOVE, y: 70.0, ..press });
+            page.update();
+            assert!(page.view.items().dragged().is_some());
+            set(&mut page, "log", "[1]");
+            assert_ne!(says(&page), before, "{rule}");
+            if drops {
+                page.view.pointer(&Pointer { action: UP, y: 61.0, ..press });
+                page.update();
+            } else {
+                page.key("escape");
+            }
+            assert_eq!(says(&page), before, "{rule}");
+        }
+    }
 }
