@@ -28,7 +28,7 @@ fn click(page: &mut Page, id: &str) -> u32 {
     flags
 }
 
-fn around(page: &mut Page) -> Vec<String> {
+pub fn around(page: &mut Page) -> Vec<String> {
     let mut out = Vec::new();
     page.view.focus(To::Nothing);
     while page.key("tab") == Taken::Used {
@@ -37,29 +37,39 @@ fn around(page: &mut Page) -> Vec<String> {
     out
 }
 
-const FORM: &str = r#"
-import ui
-state log = []
-state name = ""
-state on = false
-state shown = true
-state off = false
-VStack(spacing: 8) {
-    Button("First") { log.append("first") }.id("first")
-    TextField("Name", text: $name).frame(width: 200, height: 22).onFocus { log.append([focused, responder, animated]) }.id("name")
-    Text { Span("Read the "); Span("terms").link("https://a.b"); Span(" and "); Span("the").link("https://c.d"); Span(" policy").link("https://c.d") }.id("text")
-    Toggle(isOn: $on).id("switch")
-    if shown { Button("Third") { log.append("third") }.disabled(off).id("third") }
-    HStack { Button("Last") { ui.focus("row") }.id("last"); Button("Back") { ui.returnFocus() }.id("back") }.id("row")
+const FORM: &str = r#"component Page(shown: bool = true, off: bool = false) {
+    state log: [string] = []
+    state name = ""
+    state on = false
+
+    VStack(spacing: 8, alignment: .center) {
+        Button("First").onTap { log.append("first") }.id("first")
+        TextField($name, placeholder: "Name")
+            .frame(width: 200, height: 22)
+            .onFocus { e => log.append("\(e.focused)") }
+            .id("name")
+        Text {
+            Span("Read the ")
+            Span("terms").link("https://a.b")
+            Span(" and ")
+            Span("the").link("https://c.d")
+            Span(" policy").link("https://c.d")
+        }.id("text")
+        Toggle($on).id("switch")
+        if shown { Button("Third").onTap { log.append("third") }.disabled(off).id("third") }
+        HStack(spacing: 8) {
+            Button("Last").onTap { ui.focus("row") }.id("last")
+            Button("Back").onTap { ui.unfocus() }.id("back")
+        }.id("row")
+    }.justify(.center).onLink { url => log.append(url) }
 }
-on link(url) { log.append(url) }
 "#;
 
 #[test]
 fn a_page_works_from_end_to_end_with_the_keyboard() {
     let mut page = Page::open(FORM, SIZE);
     assert_eq!(around(&mut page), ["first", "name", "text:1", "text:3", "switch", "third", "last", "back"]);
-    assert_eq!(page.get("log"), "[[true true true] [false false true]]");
+    assert_eq!(page.get("log"), r#"["true" "false"]"#);
     set(&mut page, "log", "[]");
     page.moved.clear();
 
@@ -80,7 +90,7 @@ fn a_page_works_from_end_to_end_with_the_keyboard() {
     assert_eq!(page.get("on"), "true");
     page.key("tab");
     page.key("return");
-    assert_eq!(page.get("log"), r#"["first" [true true true] [false false true] "https://a.b" "https://c.d" "third"]"#);
+    assert_eq!(page.get("log"), r#"["first" "true" "false" "https://a.b" "https://c.d" "third"]"#);
     assert!(page.moved.is_empty());
 
     page.key("tab");
@@ -97,8 +107,14 @@ fn a_page_works_from_end_to_end_with_the_keyboard() {
 
 #[test]
 fn keys_typed_before_the_app_moves_the_keyboard_leave_it_where_they_end() {
-    let source = r#"state name = ""
-VStack { TextField("Name", text: $name).id("name"); Button("Next") {}.id("next") }"#;
+    let source = r#"component Page {
+    state name = ""
+
+    VStack(spacing: 8, alignment: .center) {
+        TextField($name, placeholder: "Name").id("name")
+        Button("Next").onTap { }.id("next")
+    }.justify(.center)
+}"#;
     for (then, focus) in [("tab", "next"), ("escape", "")] {
         let mut page = Page::open(source, SIZE);
         for key in ["tab", then] {
@@ -111,25 +127,36 @@ VStack { TextField("Name", text: $name).id("name"); Button("Next") {}.id("next")
 
 #[test]
 fn a_page_can_focus_something_before_it_is_drawn() {
-    let source = r#"
-import ui
-state query = ""
-VStack { Button("Close") {}.id("close"); SearchField("Search", text: $query).id("search") }
-on shown() { ui.focus("search", ["caret": 2]) }
-"#;
+    let source = r#"component Page {
+    state query = ""
+    public func shown() { ui.focus("search") }
+
+    VStack(spacing: 8, alignment: .center) {
+        Button("Close").onTap { }.id("close")
+        TextField($query, placeholder: "Search").id("search")
+    }.justify(.center)
+}"#;
     let mut page = Page::open_with(source, SIZE, |view| {
         assert!(view.send("shown", &[]));
         view.update(1.0);
     });
     assert_eq!(page.focus(), "search");
     let (name, args) = page.moved.pop().unwrap();
-    assert_eq!((name.as_str(), args.len()), ("search", 1));
+    assert_eq!((name.as_str(), args.len()), ("search", 0));
     assert!(page.moved.is_empty() && page.took().is_empty(), "ui.focus isn't the app's");
 }
 
 #[test]
 fn the_page_says_when_it_has_nothing_to_focus() {
-    let mut page = Page::open(r#"VStack { Text("Nothing"); Button("Off") {}.disabled(true).id("off") }"#, SIZE);
+    let mut page = Page::open(
+        r#"component Page {
+    VStack(spacing: 8, alignment: .center) {
+        Text("Nothing")
+        Button("Off").onTap { }.disabled().id("off")
+    }.justify(.center)
+}"#,
+        SIZE,
+    );
     assert_eq!(page.view.focus(To::First), 0);
     assert_eq!(page.view.focus(To::Last), 0);
     let off = page.id("off");
@@ -152,13 +179,18 @@ fn focus_moves_on_when_its_item_goes() {
     assert_eq!(page.focus(), "last");
     assert!(page.moved.is_empty());
 
-    let source = r#"
-state rows = [1, 2, 3]
-state name = ""
-VStack {
-    for r in rows key r { HStack { Text("\(r)"); TextField("", text: $name).frame(width: 50, height: 20).id("f\(r)") } }
-}
-"#;
+    let source = r#"component Page(rows: [int] = [1, 2, 3]) {
+    state name = ""
+
+    VStack(spacing: 8, alignment: .center) {
+        for r in rows {
+            HStack(spacing: 8) {
+                Text("\(r)")
+                TextField($name, placeholder: "").frame(width: 50, height: 20).id("f\(r)")
+            }
+        }
+    }.justify(.center)
+}"#;
     let mut page = Page::open(source, SIZE);
     let last = page.id("f3");
     assert_eq!(page.view.focus(To::Item(last, WHOLE)), last);
@@ -193,59 +225,41 @@ fn tab_goes_on_from_a_click() {
 }
 
 #[test]
-fn a_click_can_leave_the_keyboard_where_it_is() {
-    let source = r#"
-state name = ""
-VStack(spacing: 0) {
-    ZStack { Rect().frame(width: 200, height: 100); Button("On") {}.id("on"); Text("plain").frame(width: 10, height: 10).offset(x: -90, y: 0).id("plain") }.takesFocus(false).id("panel")
-    Button("Off") {}.takesFocus(false).id("off")
-    Rect().frame(width: 50, height: 50).id("rest")
-}
-"#;
-    let mut page = Page::open(source, SIZE);
-    assert_eq!(click(&mut page, "plain") & FOCUSES, 0);
-    assert_eq!(click(&mut page, "off") & FOCUSES, 0);
-    assert_ne!(click(&mut page, "on") & FOCUSES, 0, "a control on the panel");
-    assert_ne!(click(&mut page, "rest") & FOCUSES, 0);
-    assert_eq!(around(&mut page), ["on", "off"], "Tab still reaches it");
-}
-
-#[test]
 fn a_page_gets_tab_only_when_it_asks() {
-    let body = r#"
-import ui
-state log = []
-VStack { Button("One") {}.id("one"); Button("Two") {}.id("two") }
-on key(name, mods) { log.append([name, mods]); if contains(mods, "shift") { ui.pass() } }
-on keyUp(name) { log.append("up " + name) }
-"#;
-    let mut page = Page::open(body, SIZE);
+    let open = |keys: &str| {
+        let source = format!(
+            r#"component Page {{
+    state log: [string] = []
+
+    VStack(spacing: 8, alignment: .center) {{
+        Button("One").onTap {{ }}.id("one")
+        Button("Two").onTap {{ }}.id("two")
+    }}.justify(.center){keys}
+}}"#
+        );
+        Page::open(&source, SIZE)
+    };
+    let mut page = open(r#".onKey("Escape") { log.append("escape") }"#);
     assert_eq!((page.key("tab"), page.focus().as_str(), page.get("log").as_str()), (Taken::Used, "one", "[]"));
     assert_eq!(page.key("ctrl+tab"), Taken::Unused, "the system's, or the app's");
-    page.release("tab");
-    assert_eq!(page.get("log"), "[]");
+    assert_eq!((page.key("escape"), page.get("log").as_str()), (Taken::Used, r#"["escape"]"#));
 
-    let mut page = Page::open(&format!("meta takesTab = true{body}"), SIZE);
+    let mut page = open(r#".onKey("Tab") { log.append("tab") }.onKey("Ctrl+Tab") { log.append("ctrl+tab") }"#);
     assert_eq!((page.key("tab"), page.focus().as_str()), (Taken::Used, ""));
-    page.release("tab");
-    assert_eq!(page.get("log"), r#"[["tab" []] "up tab"]"#);
-    assert_eq!((page.key("shift+tab"), page.focus().as_str()), (Taken::Used, "two"), "the page passed it");
+    assert_eq!(page.get("log"), r#"["tab"]"#);
+    assert_eq!((page.key("shift+tab"), page.focus().as_str()), (Taken::Used, "two"), "the page didn't ask for it");
     assert_eq!((page.key("ctrl+tab"), page.focus().as_str()), (Taken::Used, "two"));
     assert_eq!(page.key("space"), Taken::Used);
-    assert!(page.get("log").ends_with(r#"["tab" ["ctrl"]]]"#), "the button had Space");
-
-    let mut page = Page::open(&format!("meta takesTab = false{body}"), SIZE);
-    assert_eq!((page.key("tab"), page.focus().as_str()), (Taken::Used, "one"));
+    assert_eq!(page.get("log"), r#"["tab" "ctrl+tab"]"#, "the button had Space");
 }
 
 #[test]
 fn escape_clears_focus_when_the_page_passes_it() {
-    let source = r#"
-import ui
-state open = true
-Button("One") {}.id("one")
-on key(name) { if name == "escape" && open { open = false } else { ui.pass() } }
-"#;
+    let source = r#"component Page {
+    state open = true
+
+    Button("One").onTap { }.id("one").onKey("Escape", when: open) { open = false }
+}"#;
     let mut page = Page::open(source, SIZE);
     page.key("tab");
     assert_eq!((page.key("escape"), page.focus().as_str()), (Taken::Used, "one"));
@@ -255,17 +269,27 @@ on key(name) { if name == "escape" && open { open = false } else { ui.pass() } }
 
 #[test]
 fn the_menu_key_opens_the_nearest_menu() {
-    let source = r#"
-state log = []
-VStack(spacing: 0) {
-    HStack(spacing: 0) {
-        Rect().frame(width: 100, height: 40)
-        Button { Rect().frame(width: 60, height: 20) }.id("in")
-    }.frame(width: 200, height: 40).onMenu { log.append([x, y]) }.onTap {}.id("row")
-    Text("Named").onTap {}.accessibilityAction("Archive") { log.append("archive") }.id("named")
-    Text("Plain").onTap {}.id("plain")
-    Button("Off") {}.onMenu { log.append("off") }.id("off")
-}.onMenu { log.append("page") }
+    let source = r#"component Page {
+    state log: [string] = []
+
+    VStack(alignment: .center) {
+        HStack {
+            Rectangle().frame(width: 100, height: 40)
+            Button { Rectangle().frame(width: 60, height: 20) }.id("in")
+        }
+        .justify(.center)
+        .frame(width: 200, height: 40)
+        .onMenu { e => log.append("\(e.x) \(e.y)") }
+        .onTap { }
+        .id("row")
+        Text("Named")
+            .onTap { }
+            .onAccessibilityAction(["Archive"]) { log.append("archive") }
+            .id("named")
+        Text("Plain").onTap { }.id("plain")
+        Button("Off").onTap { }.onMenu { log.append("off") }.id("off")
+    }.justify(.center).onMenu { log.append("page") }
+}
 "#;
     let mut page = Page::open(source, SIZE);
     assert_eq!(page.key("menu"), Taken::Unused, "nothing has focus");
@@ -280,43 +304,50 @@ VStack(spacing: 0) {
         assert_eq!((page.focus().as_str(), page.key("menu")), (id, taken), "{id}");
     }
     let log = page.get("log");
-    let number = |n: f64| format!("d{:x}", n.to_bits());
-    let (row, inner) = ([100.0, 20.0].map(number), [150.0, 20.0].map(number));
-    assert_eq!(log, format!(r#"[[{} {}] [{} {}] "page" "off"]"#, row[0], row[1], inner[0], inner[1]));
+    assert_eq!(log, r#"["100 20" "150 20" "page" "off"]"#);
     assert!(page.press_with("menu", 0, true, true));
     assert_eq!(page.get("log"), log, "held");
 }
 
 #[test]
 fn what_is_inside_a_row_is_a_stop_but_its_switch_is_the_row_s() {
-    let source = r#"
-state on = false
-state level = 0.5
-VStack {
-    HStack { Text("Sound"); Toggle(isOn: $on).id("switch"); Button("i") {}.id("info"); Slider(value: $level).id("level") }.onTap { on = !on }.id("row")
-    HStack { Toggle(isOn: $on).id("own") }.id("plain")
-    Progress(value: 0.5).id("progress")
-    VStack { Button("Hidden") {}.id("hidden"); Text { Span("a").link("b") }.id("links") }.accessibility("", role: "none")
-    Text("Held").onLongPress {}.id("held")
-}
-"#;
+    let source = r#"component Page {
+    state on = false
+    state level = 0.5
+
+    VStack(spacing: 8, alignment: .center) {
+        HStack(spacing: 8) {
+            Text("Sound")
+            Toggle($on).id("switch")
+            Button("i").onTap { }.id("info")
+            Slider($level).id("level")
+        }.onTap { on = !on }.id("row")
+        HStack(spacing: 8) { Toggle($on).id("own") }.id("plain")
+        Progress(0.5).id("progress")
+        VStack(spacing: 8, alignment: .center) {
+            Button("Hidden").onTap { }.id("hidden")
+            Text { Span("a").link("b") }.id("links")
+        }.accessibility("", hidden: true)
+        Text("Held").onLongPress { }.id("held")
+    }.justify(.center)
+}"#;
     assert_eq!(around(&mut Page::open(source, SIZE)), ["row", "info", "level", "own", "held"]);
 }
 
 #[test]
 fn a_span_whose_link_is_empty_is_no_stop() {
-    let source = r#"
-type Part { text: string, link: string }
-state parts: [Part] = [["text": "go to ", "link": ""], ["text": "site", "link": "https://a.b"]]
-state none: [Part] = [["text": "nothing", "link": ""]]
-state log = []
-VStack {
-    Text(spans: parts).id("parts")
-    Text(spans: none).id("none")
-    Text { Span("plain").link("") }.id("spans")
-    Button("End") {}.id("end")
+    let source = r#"component Page {
+    state log: [string] = []
+    let parts = [Span(text: "go to ", link: ""), Span(text: "site", link: "https://a.b")]
+    let none = [Span(text: "nothing", link: "")]
+
+    VStack(spacing: 8, alignment: .center) {
+        Text(spans: parts).id("parts")
+        Text(spans: none).id("none")
+        Text { Span("plain").link("") }.id("spans")
+        Button("End").onTap { }.id("end")
+    }.justify(.center).onLink { url => log.append(url) }
 }
-on link(url) { log.append(url) }
 "#;
     let mut page = Page::open(source, SIZE);
     assert_eq!(around(&mut page), ["parts:1", "end"]);
@@ -328,17 +359,26 @@ on link(url) { log.append(url) }
 
 #[test]
 fn only_the_page_of_a_pager_that_shows_has_stops() {
-    let source = r#"
-state at = 0
-state gone = true
-VStack {
-    Pager(selection: $at) {
-        Button("None") {}.hidden(gone).id("none")
-        for i in range(3) key i { VStack { Button("A") {}.id("a\(i)"); Button("B") {}.id("b\(i)") } }
-    }.frame(width: 200, height: 100)
-    Button("After") {}.id("after")
+    let source = r#"component Page(gone: bool = true) {
+    state at = 0
+
+    VStack(spacing: 8, alignment: .center) {
+        Pager($at) {
+            Button("None").onTap { }.hidden(gone).id("none")
+            Two(0)
+            Two(1)
+            Two(2)
+        }.frame(width: 200, height: 100)
+        Button("After").onTap { }.id("after")
+    }.justify(.center)
 }
-"#;
+
+component Two(i: int) {
+    VStack(spacing: 8, alignment: .center) {
+        Button("A").onTap { }.id("a\(i)")
+        Button("B").onTap { }.id("b\(i)")
+    }.justify(.center)
+}"#;
     let mut page = Page::open(source, SIZE);
     assert_eq!(around(&mut page), ["a0", "b0", "after"]);
     set(&mut page, "at", "1");
@@ -354,16 +394,23 @@ VStack {
 
 #[test]
 fn focus_leaves_a_list_with_the_page_of_a_pager_it_is_on() {
-    let source = r#"
-state at = 1
-VStack {
-    Pager(selection: $at) {
-        Button("None") {}.id("none")
-        ScrollView { List { for i in range(3) key i { Button("Row") {}.id("row\(i)") } } }
-    }.frame(width: 200, height: 100)
-    Button("After") {}.id("after")
-}
-"#;
+    let source = r#"component Page {
+    state at = 1
+
+    VStack(spacing: 8, alignment: .center) {
+        Pager($at) {
+            Button("None").onTap { }.id("none")
+            ScrollView {
+                List {
+                    for i in range(3) {
+                        Button("Row").onTap { }.id("row\(i)")
+                    }
+                }
+            }
+        }.frame(width: 200, height: 100)
+        Button("After").onTap { }.id("after")
+    }.justify(.center)
+}"#;
     let mut page = Page::open(source, SIZE);
     page.key("tab");
     page.key("down");
@@ -374,14 +421,19 @@ VStack {
 
 #[test]
 fn a_list_that_is_gone_is_not_asked_to_scroll() {
-    let source = r#"
-state shown = true
-VStack {
-    if shown {
-        ScrollView { List { for i in range(50) key i { Button("Row") {}.id("row\(i)") } } }.frame(height: 100)
-    }
-}
-"#;
+    let source = r#"component Page(shown: bool = true) {
+    VStack(spacing: 8, alignment: .center) {
+        if shown {
+            ScrollView {
+                List {
+                    for i in range(50) {
+                        Button("Row").onTap { }.id("row\(i)")
+                    }
+                }
+            }.frame(height: 100)
+        }
+    }.justify(.center)
+}"#;
     let mut page = Page::open_quiet(source, SIZE);
     page.key("tab");
     page.took();
@@ -431,13 +483,17 @@ fn items(random: &mut Random, depth: usize, count: &mut usize, out: &mut String)
         let n = *count;
         let s = random.below(4);
         match random.below(if depth == 0 { 7 } else { 11 }) {
-            0 | 1 => _ = writeln!(out, r#"Button("b") {{ log.append({n}) }}.disabled(s{s} == 2).id("i{n}")"#),
+            0 | 1 => _ = writeln!(out, r#"Button("b").onTap {{ log.append({n}) }}.disabled(s{s} == 2).id("i{n}")"#),
             2 => _ = writeln!(out, r#"Text("t").id("i{n}")"#),
-            3 => _ = writeln!(out, r#"TextField("", text: $name).frame(width: 40, height: 20).id("i{n}")"#),
-            4 => _ = writeln!(out, r#"Text {{ Span("a"); Span("b").link("c{n}"); Span("d").link("e") }}.id("i{n}")"#),
+            3 => _ = writeln!(out, r#"TextField($name, placeholder: "").frame(width: 40, height: 20).id("i{n}")"#),
+            4 => {
+                let spans = format!(r#"Span("a") Span("b").link("c{n}") Span("d").link("e")"#);
+                _ = writeln!(out, r#"Text {{ {spans} }}.id("i{n}")"#);
+            }
             5 => {
-                let kind = ["Toggle", "CheckBox", "RadioButton"][n % 3];
-                _ = writeln!(out, r#"{kind}(isOn: $on).id("i{n}")"#);
+                let radio = format!("RadioButton($picked, {n})");
+                let control = ["Toggle($on)", "CheckBox($on)", &radio][n % 3];
+                _ = writeln!(out, r#"{control}.id("i{n}")"#);
             }
             6 => _ = writeln!(out, r#"Text("t").onTap {{ s{s} = (s{s} + 1) % 3 }}.id("i{n}")"#),
             7 => {
@@ -446,19 +502,19 @@ fn items(random: &mut Random, depth: usize, count: &mut usize, out: &mut String)
                 out.push_str("}\n");
             }
             8 => {
-                out.push_str("HStack {\n");
+                out.push_str("HStack(spacing: 8) {\n");
                 items(random, depth - 1, count, out);
                 _ = writeln!(out, r#"}}.onTap {{ log.append({n}) }}.id("i{n}")"#);
             }
             9 => {
-                _ = writeln!(out, "for r in range(s{s} + 1) key r {{");
+                _ = writeln!(out, "for r in range(s{s} + 1) {{");
                 items(random, depth - 1, count, out);
                 out.push_str("}\n");
             }
             _ => {
-                out.push_str("VStack {\n");
+                out.push_str("VStack(spacing: 8, alignment: .center) {\n");
                 items(random, depth - 1, count, out);
-                _ = writeln!(out, r#"}}.accessibility("", role: s{s} == 0 ? "none" : "group").disabled(s{s} == 1)"#);
+                _ = writeln!(out, r#"}}.accessibility("", role: .group, hidden: s{s} == 0).disabled(s{s} == 1)"#);
             }
         }
     }
@@ -472,7 +528,19 @@ fn random_pages_keep_focus_where_it_can_be() {
         let mut body = String::new();
         items(&mut random, 3, &mut 0, &mut body);
         let source = format!(
-            "state log = []\nstate name = \"\"\nstate on = false\nstate s0 = 0\nstate s1 = 0\nstate s2 = 0\nstate s3 = 0\nVStack {{\n{body}}}\n"
+            r#"component Page {{
+    state log: [int] = []
+    state name = ""
+    state on = false
+    state picked = 0
+    state s0 = 0
+    state s1 = 0
+    state s2 = 0
+    state s3 = 0
+
+    VStack(spacing: 8, alignment: .center) {{
+{body}    }}.justify(.center)
+}}"#
         );
         let mut page = Page::open(&source, SIZE);
         for step in 0..30 {
@@ -516,8 +584,8 @@ fn random_pages_keep_focus_where_it_can_be() {
             page.view.stops().iter().map(|s| (name(s.item), s.part)).collect()
         };
         let mut now = source.clone();
-        for i in 0..4 {
-            now = now.replace(&format!("state s{i} = 0"), &format!("state s{i} = {}", page.get(&format!("s{i}"))));
+        for name in ["picked", "s0", "s1", "s2", "s3"] {
+            now = now.replace(&format!("state {name} = 0"), &format!("state {name} = {}", page.get(name)));
         }
         assert_eq!(named(&page), named(&Page::open(&now, SIZE)), "round {round}, as a new page\n{now}");
         page.keyboard = 0;
@@ -546,13 +614,15 @@ fn random_pages_keep_focus_where_it_can_be() {
 
 #[test]
 fn a_disabled_item_keeps_focus_only_while_it_could_have_it() {
-    let source = r#"state off = false
-state none = false
-state one = false
-VStack {
-    Button("a") {}.disabled(off).accessibility("a", role: none ? "none" : "button").id("a")
-    Text { Span("b").link("c"); Span(" d").link(one ? "c" : "e") }.disabled(off).id("links")
-    Button("z") {}.id("z")
+    let source = r#"component Page(off: bool = false, none: bool = false, one: bool = false) {
+    VStack(spacing: 8, alignment: .center) {
+        Button("a").onTap { }.disabled(off).accessibility("a", role: .button, hidden: none).id("a")
+        Text {
+            Span("b").link("c")
+            Span(" d").link(one ? "c" : "e")
+        }.disabled(off).id("links")
+        Button("z").onTap { }.id("z")
+    }.justify(.center)
 }"#;
     let set = |page: &mut Page, name: &str| {
         let slot = page.view.slot(name).unwrap();

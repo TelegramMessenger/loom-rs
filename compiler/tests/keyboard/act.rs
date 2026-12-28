@@ -17,11 +17,11 @@ fn entries(page: &Page) -> &[Spoken] {
     page.view.spoken().unwrap().entries()
 }
 
-fn said(page: &Page, label: &str) -> Spoken {
+pub fn said(page: &Page, label: &str) -> Spoken {
     entries(page).iter().find(|s| &*s.label == label).unwrap_or_else(|| panic!("no {label}")).clone()
 }
 
-fn act(page: &mut Page, said: &Spoken, act: Act) {
+pub fn act(page: &mut Page, said: &Spoken, act: Act) {
     page.view.act(said.id, said.part, act);
     page.update();
 }
@@ -101,7 +101,7 @@ fn hold(page: &mut Page, id: u64) {
     page.update();
 }
 
-fn log(page: &Page) -> Vec<String> {
+pub fn log(page: &Page) -> Vec<String> {
     let slot = page.view.slot("log").unwrap();
     page.view.slots()[slot].as_list().unwrap().iter().map(Value::text).collect()
 }
@@ -349,10 +349,17 @@ fn on_random_pages_too() {
 
 #[test]
 fn a_reader_reaches_the_end_of_a_long_list() {
-    let source = r#"state rows = []
-VStack {
-    Text("Chats")
-    ScrollView { List { for r in rows { Text("Row \(r)").frame(height: 20 + r % 7 * 10).onTap {} } } }
+    let source = r#"component Page(rows: [int] = []) {
+    VStack(spacing: 8, alignment: .center) {
+        Text("Chats")
+        ScrollView {
+            List {
+                for r in rows {
+                    Text("Row \(r)").frame(height: 20 + r % 7 * 10).onTap { }
+                }
+            }
+        }
+    }.justify(.center)
 }"#;
     let mut page = Page::open(source, SIZE);
     page.give_rows("rows", (0..1000).collect());
@@ -378,9 +385,17 @@ VStack {
 
 #[test]
 fn named_actions_keep_their_index_and_swipes_come_after() {
-    let source = r#"state log = []
-Text("Chat").accessibilityAction(["Up", "", "Down"]) { log.append("named \(action)") }
-    .reveal(leading: [["id": "read", "title": "Read"]], trailing: [["id": "mute", "title": "Mute"]]) { log.append(action) }"#;
+    let source = r#"component Page {
+    state log: [string] = []
+
+    Text("Chat")
+        .onAccessibilityAction(["Up", "", "Down"]) { i => log.append("named \(i)") }
+        .onReveal { action => log.append(action) }
+        .reveal(
+            leading: [RevealAction(id: "read", title: "Read")],
+            trailing: [RevealAction(id: "mute", title: "Mute")]
+        )
+}"#;
     let mut page = Page::open(source, SIZE);
     let chat = said(&page, "Chat");
     let names: Vec<&str> = chat.actions.iter().map(|a| &**a).collect();
@@ -393,8 +408,11 @@ Text("Chat").accessibilityAction(["Up", "", "Down"]) { log.append("named \(actio
 
 #[test]
 fn on_accessibility_action_takes_the_names_of_its_actions() {
-    let source = r#"state log = []
-Text("Chat").onAccessibilityAction(["Up", "Down"]) { log.append("named \(action)") }"#;
+    let source = r#"component Page {
+    state log: [string] = []
+
+    Text("Chat").onAccessibilityAction(["Up", "Down"]) { i => log.append("named \(i)") }
+}"#;
     let mut page = Page::open(source, SIZE);
     let chat = said(&page, "Chat");
     let names: Vec<&str> = chat.actions.iter().map(|a| &**a).collect();
@@ -405,13 +423,18 @@ Text("Chat").onAccessibilityAction(["Up", "Down"]) { log.append("named \(action)
 
 #[test]
 fn a_press_of_a_reader_s_own_takes_the_tap_s_place() {
-    let source = r#"state log = []
-state on = false
-VStack {
-    Button("One") { log.append("tap") }.onAccessibilityPress { log.append("press") }
-    Toggle(isOn: $on).accessibilityLabel("Two").onTap { log.append("tap") }.onChange { log.append(newValue) }
-        .onAccessibilityPress { log.append("press two") }
-    HStack { Text("Three") }.onAccessibilityPress { log.append("press three") }
+    let source = r#"component Page {
+    state log: [string] = []
+    state on = false
+
+    VStack(spacing: 8, alignment: .center) {
+        Button("One").onTap { log.append("tap") }.onAccessibilityPress { log.append("press") }
+        Toggle($on)
+            .accessibility("Two")
+            .onChange { now => log.append("\(now)") }
+            .onAccessibilityPress { log.append("press two") }
+        HStack(spacing: 8) { Text("Three") }.onAccessibilityPress { log.append("press three") }
+    }.justify(.center)
 }"#;
     let mut page = Page::open(source, SIZE);
     for name in ["One", "Two", "Three"] {
@@ -429,13 +452,18 @@ VStack {
 
 #[test]
 fn what_is_not_offered_or_is_gone_is_ignored() {
-    let source = r#"state log = []
-state shown = true
-VStack {
-    Text("Plain")
-    Text { Span("See "); Span("this").link("a.b") }
-    Button("Off") { log.append("off") }.onMenu { log.append("menu") }.disabled(!shown)
-    if shown { Button("Pin") { log.append("pin") } }
+    let source = r#"component Page(shown: bool = true) {
+    state log: [string] = []
+
+    VStack(spacing: 8, alignment: .center) {
+        Text("Plain")
+        Text {
+            Span("See ")
+            Span("this").link("a.b")
+        }
+        Button("Off").onTap { log.append("off") }.onMenu { log.append("menu") }.disabled(!shown)
+        if shown { Button("Pin").onTap { log.append("pin") } }
+    }.justify(.center)
 }"#;
     let mut page = Page::open(source, SIZE);
     let all = [Act::Press, Act::Menu, Act::Show, Act::Other(0)];

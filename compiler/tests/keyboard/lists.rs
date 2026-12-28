@@ -7,15 +7,23 @@ use loom_page::{Value, json};
 use crate::page::Page;
 
 const SIZE: (f64, f64) = (300.0, 400.0);
-const CHATS: &str = r#"
-state rows = []
-state log = []
-VStack(spacing: 0) {
-    Button("Top") {}.frame(height: 40).id("top")
-    ScrollView {
-        List(spacing: 0) { for r in rows key r { Text("row \(r)").frame(width: 300, height: 40).onTap { log.append(r) }.id("r\(r)") } }
-    }.frame(height: 320).id("list")
-    Button("Bottom") {}.frame(height: 40).id("bottom")
+const CHATS: &str = r#"component Page(rows: [int] = []) {
+    state log: [int] = []
+
+    VStack(alignment: .center) {
+        Button("Top").onTap { }.frame(height: 40).id("top")
+        ScrollView {
+            List {
+                for r in rows key r {
+                    Text("row \(r)")
+                        .frame(width: 300, height: 40)
+                        .onTap { log.append(r) }
+                        .id("r\(r)")
+                }
+            }
+        }.frame(height: 320).id("list")
+        Button("Bottom").onTap { }.frame(height: 40).id("bottom")
+    }.justify(.center)
 }
 "#;
 
@@ -218,13 +226,22 @@ fn rows_that_change_take_focus_with_them() {
 
 #[test]
 fn tab_enters_at_the_selected_row_or_the_first_that_shows() {
-    let source = r#"
-state picked = -1
-VStack(spacing: 0) {
-    Button("Top") {}.id("top")
-    ScrollView { List { for r in range(300) key r { Text("row \(r)").frame(width: 200, height: 40).onTap {}.accessibility("", selected: r == picked).id("r\(r)") } } }.frame(height: 200).id("list")
-}
-"#;
+    let source = r#"component Page(picked: int = -1) {
+    VStack(alignment: .center) {
+        Button("Top").onTap { }.id("top")
+        ScrollView {
+            List {
+                for r in range(300) {
+                    Text("row \(r)")
+                        .frame(width: 200, height: 40)
+                        .onTap { }
+                        .accessibility("", selected: r == picked)
+                        .id("r\(r)")
+                }
+            }
+        }.frame(height: 200).id("list")
+    }.justify(.center)
+}"#;
     let mut page = Page::open(source, SIZE);
     set(&mut page, "picked", "2");
     page.key("tab");
@@ -240,21 +257,29 @@ VStack(spacing: 0) {
 
 #[test]
 fn tab_goes_into_the_row_and_then_out_of_the_list() {
-    let source = r#"
-state log = []
-VStack(spacing: 0) {
-    ScrollView {
-        List {
-            Text("Head").frame(height: 30)
-            for r in range(100) key r {
-                if r % 3 == 1 { Text("plain \(r)").frame(height: 40).id("p\(r)") }
-                else { HStack { Text("row"); Button("i") { log.append(r) }.id("i\(r)"); Button("x") {}.id("x\(r)") }.frame(width: 200, height: 40).onTap {}.id("r\(r)") }
+    let source = r#"component Page {
+    state log: [int] = []
+
+    VStack(alignment: .center) {
+        ScrollView {
+            List {
+                Text("Head").frame(height: 30)
+                for r in range(100) {
+                    if r % 3 == 1 {
+                        Text("plain \(r)").frame(height: 40).id("p\(r)")
+                    } else {
+                        HStack(spacing: 8) {
+                            Text("row")
+                            Button("i").onTap { log.append(r) }.id("i\(r)")
+                            Button("x").onTap { }.id("x\(r)")
+                        }.justify(.center).frame(width: 200, height: 40).onTap { }.id("r\(r)")
+                    }
+                }
             }
-        }
-    }.frame(height: 200).id("list")
-    Button("After") {}.id("after")
-}
-"#;
+        }.frame(height: 200).id("list")
+        Button("After").onTap { }.id("after")
+    }.justify(.center)
+}"#;
     let mut page = Page::open(source, SIZE);
     let mut went = Vec::new();
     for key in ["tab", "tab", "down", "down", "up", "tab", "tab", "tab", "shift+tab", "down", "shift+tab", "tab"] {
@@ -286,25 +311,36 @@ fn walk(page: &mut Page, key: &str, most: usize) -> Vec<String> {
 
 #[test]
 fn tab_goes_on_to_the_next_row_from_one_that_keeps_the_arrows() {
-    let source = r#"
-state name = ""
-state level = 0.5
-VStack {
-    ScrollView { List {
-        Button("A") {}.id("a")
-        TextField("Search", text: $name).id("field")
-        Button("B") {}.id("b")
-        Button("C") {}.id("c")
-    } }.frame(height: 100)
-    ScrollView(.horizontal) { List(.horizontal) {
-        Slider(value: $level).id("slider")
-        Button("D") {}.id("d")
-    } }.frame(height: 50)
-    ScrollView { List {
-        for i in range(2) key i { VStack { List { Button("Row") {}.id("row\(i)") } } }
-    } }.frame(height: 100)
-}
-"#;
+    let source = r#"component Page {
+    state name = ""
+    state level = 0.5
+
+    VStack(spacing: 8, alignment: .center) {
+        ScrollView {
+            List {
+                Button("A").onTap { }.id("a")
+                TextField($name, placeholder: "Search").id("field")
+                Button("B").onTap { }.id("b")
+                Button("C").onTap { }.id("c")
+            }
+        }.frame(height: 100)
+        ScrollView(.horizontal) {
+            List(.horizontal) {
+                Slider($level).id("slider")
+                Button("D").onTap { }.id("d")
+            }
+        }.frame(height: 50)
+        ScrollView {
+            List {
+                for i in range(2) {
+                    VStack(spacing: 8, alignment: .center) {
+                        List { Button("Row").onTap { }.id("row\(i)") }
+                    }
+                }
+            }
+        }.frame(height: 100)
+    }.justify(.center)
+}"#;
     let mut page = Page::open(source, SIZE);
     assert_eq!(walk(&mut page, "tab", 9), ["a", "slider", "d", "row0", "row1"]);
     focus_on(&mut page, "a");
@@ -319,14 +355,20 @@ VStack {
 
 #[test]
 fn tab_from_field_to_field_goes_through_rows_that_are_not_built() {
-    let source = r#"
-state rows = []
-state name = ""
-VStack {
-    ScrollView { List { for r in rows key r { TextField("Name", text: $name).id("field\(r)") } } }.frame(height: 100)
-    Button("After") {}.id("after")
-}
-"#;
+    let source = r#"component Page(rows: [int] = []) {
+    state name = ""
+
+    VStack(spacing: 8, alignment: .center) {
+        ScrollView {
+            List {
+                for r in rows key r {
+                    TextField($name, placeholder: "Name").id("field\(r)")
+                }
+            }
+        }.frame(height: 100)
+        Button("After").onTap { }.id("after")
+    }.justify(.center)
+}"#;
     let mut page = Page::open(source, SIZE);
     page.give_rows("rows", (0..100).collect());
     let mut all: Vec<String> = (0..100).map(|i| format!("field{i}")).collect();
@@ -343,14 +385,19 @@ VStack {
 
 #[test]
 fn all_four_arrows_move_in_a_grid() {
-    let source = r#"
-state taps = []
-VStack {
-    ScrollView {
-        LazyGrid(columns: 4, spacing: 0) { for r in range(403) key r { Rect().frame(height: 50).onTap { taps.append(r) }.id("g\(r)") } }
-    }.frame(width: 200, height: 200).id("list")
-}
-"#;
+    let source = r#"component Page {
+    state taps: [int] = []
+
+    VStack(spacing: 8, alignment: .center) {
+        ScrollView {
+            List(columns: 4) {
+                for r in range(403) {
+                    Rectangle().frame(height: 50).onTap { taps.append(r) }.id("g\(r)")
+                }
+            }
+        }.frame(width: 200, height: 200).id("list")
+    }.justify(.center)
+}"#;
     let mut page = Page::open(source, SIZE);
     let mut went = Vec::new();
     for key in ["tab", "right", "down", "down", "left", "left", "up", "right", "right", "end", "up", "down", "home"] {
@@ -374,18 +421,31 @@ VStack {
 
 #[test]
 fn a_list_across_uses_left_and_right() {
-    let source = r#"
-state keys = []
-ScrollView {
-    List {
-        for s in range(3) key s {
-            ScrollView(.horizontal) {
-                List(.horizontal) { for r in range(100) key r { Rect().frame(width: 50, height: 50).onTap {}.id("s\(s)-\(r)") } }
-            }.frame(width: 200, height: 50).id("strip\(s)")
+    let source = r#"component Page {
+    state keys: [string] = []
+
+    ScrollView {
+        List {
+            for s in range(3) {
+                ScrollView(.horizontal) {
+                    List(.horizontal) {
+                        for r in range(100) {
+                            Rectangle().frame(width: 50, height: 50).onTap { }.id("s\(s)-\(r)")
+                        }
+                    }
+                }.frame(width: 200, height: 50).id("strip\(s)")
+            }
         }
     }
-}.frame(height: 400).id("list")
-on key(name) { keys.append(name) }
+    .frame(height: 400)
+    .id("list")
+    .onKey("Left") { keys.append("left") }
+    .onKey("Right") { keys.append("right") }
+    .onKey("Up") { keys.append("up") }
+    .onKey("Down") { keys.append("down") }
+    .onKey("Home") { keys.append("home") }
+    .onKey("End") { keys.append("end") }
+}
 "#;
     let mut page = Page::open(source, SIZE);
     page.key("tab");
@@ -406,13 +466,19 @@ on key(name) { keys.append(name) }
 
 #[test]
 fn a_header_that_sticks_doesn_t_cover_the_row() {
-    let source = r#"
-ScrollView {
-    List { for r in range(200) key r {
-        if r % 10 == 0 { Text("head").frame(width: 200, height: 30).sticky() } else { Text("row").frame(width: 200, height: 40).onTap {}.id("r\(r)") }
-    } }
-}.contentInsets(top: 20, bottom: 10).frame(height: 300).id("list")
-"#;
+    let source = r#"component Page {
+    ScrollView {
+        List {
+            for r in range(200) {
+                if r % 10 == 0 {
+                    Text("head").frame(width: 200, height: 30).sticky()
+                } else {
+                    Text("row").frame(width: 200, height: 40).onTap { }.id("r\(r)")
+                }
+            }
+        }
+    }.contentInsets(top: 20, bottom: 10).frame(height: 300).id("list")
+}"#;
     let mut page = Page::open(source, SIZE);
     page.key("tab");
     for _ in 0..60 {
@@ -428,17 +494,29 @@ ScrollView {
 
 #[test]
 fn arrows_change_sliders_and_segments() {
-    let source = r#"
-state level = 0.9
-state tab = 1
-state log = []
-state off = false
-VStack {
-    Slider(value: $level).id("slider")
-    Slider(value: $level, step: 0.25).disabled(off).id("steps")
-    Segments(titles: ["A", "B", "C"], binding: $tab).id("tabs")
+    let source = r#"component Page(off: bool = false) {
+    state level = 0.9
+    state tab = 1
+    state log: [string] = []
+
+    VStack(spacing: 8, alignment: .center) {
+        Slider($level).id("slider")
+        Slider($level, step: 0.25).disabled(off).id("steps")
+        Segments($tab) {
+            Option(0) { Text("A") }
+            Option(1) { Text("B") }
+            Option(2) { Text("C") }
+        }.id("tabs")
+    }
+    .justify(.center)
+    .onKey("Left") { log.append("left") }
+    .onKey("Shift+Left") { log.append("left") }
+    .onKey("Right") { log.append("right") }
+    .onKey("Home") { log.append("home") }
+    .onKey("End") { log.append("end") }
+    .onKey("PageUp") { log.append("pageUp") }
+    .onKey("PageDown") { log.append("pageDown") }
 }
-on key(name) { log.append(name) }
 "#;
     let mut page = Page::open(source, SIZE);
     page.key("tab");
@@ -471,13 +549,23 @@ on key(name) { log.append(name) }
 
 #[test]
 fn a_combo_box_opens_on_its_keys_and_arrows_choose_without_opening() {
-    let source = r#"
-state ttl = 1
-state log = []
-VStack {
-    ComboBox(titles: ["A", "B", "C"], selected: ttl).onChange { ttl = newValue; log.append(newValue) }.id("box")
-}
-"#;
+    let source = r#"component Page {
+    state ttl = 1
+    state log: [int] = []
+
+    VStack(spacing: 8, alignment: .center) {
+        ComboBox(ttl) {
+            Option(0) { Text("A") }
+            Option(1) { Text("B") }
+            Option(2) { Text("C") }
+        }
+        .onChange { now =>
+            ttl = now
+            log.append(now)
+        }
+        .id("box")
+    }.justify(.center)
+}"#;
     let mut page = Page::open(source, SIZE);
     page.key("tab");
     assert_eq!(page.focus(), "box");
@@ -502,16 +590,23 @@ VStack {
 
 #[test]
 fn what_takes_focus_scrolls_into_view_in_every_list_around_it() {
-    let source = r#"
-VStack { ScrollView {
-    VStack(spacing: 0) {
-        Rect().frame(width: 100, height: 1000)
-        ScrollView(.horizontal) { HStack(spacing: 0) { Rect().frame(width: 900, height: 50); Button("In") {}.frame(width: 50, height: 50).id("in") } }.frame(width: 200, height: 50).id("across")
-        Rect().frame(width: 100, height: 1000)
-        Text("tall").frame(width: 100, height: 900).onTap {}.id("tall")
-    }
-}.frame(width: 200, height: 300).id("down") }
-"#;
+    let source = r#"component Page {
+    VStack(spacing: 8, alignment: .center) {
+        ScrollView {
+            VStack(alignment: .center) {
+                Rectangle().frame(width: 100, height: 1000)
+                ScrollView(.horizontal) {
+                    HStack {
+                        Rectangle().frame(width: 900, height: 50)
+                        Button("In").onTap { }.frame(width: 50, height: 50).id("in")
+                    }
+                }.frame(width: 200, height: 50).id("across")
+                Rectangle().frame(width: 100, height: 1000)
+                Text("tall").frame(width: 100, height: 900).onTap { }.id("tall")
+            }
+        }.frame(width: 200, height: 300).id("down")
+    }.justify(.center)
+}"#;
     let mut page = Page::open(source, SIZE);
     page.key("tab");
     assert_eq!(page.took(), ["scroll #across 750", "scroll #down 758"]);
@@ -543,19 +638,26 @@ impl Random {
 
 #[test]
 fn random_keys_scrolls_and_edits_agree_with_the_rows() {
-    let source = r#"
-state rows = []
-state shown = true
-VStack(spacing: 0) {
-    Button("Top") {}.frame(height: 20).id("top")
-    ScrollView {
-        List(spacing: 2) { for r in rows key r {
-            if r % 5 == 0 { Text("head").frame(width: 200, height: 24).sticky(r % 2 == 0) }
-            else if r % 5 == 1 && shown { Text("plain").frame(width: 200, height: 10 + r % 7 * 9) }
-            else { Text("row").frame(width: 200, height: 20 + r % 11 * 5).onTap {}.id("r\(r)") }
-        } }
-    }.frame(height: 360).id("list")
-    Button("Bottom") {}.frame(height: 20).id("bottom")
+    let source = r#"component Page(rows: [int] = [], shown: bool = true) {
+    VStack(alignment: .center) {
+        Button("Top").onTap { }.frame(height: 20).id("top")
+        ScrollView {
+            List(spacing: 2) {
+                for r in rows key r {
+                    if r % 10 == 0 {
+                        Text("head").frame(width: 200, height: 24).sticky()
+                    } else if r % 5 == 0 {
+                        Text("head").frame(width: 200, height: 24)
+                    } else if r % 5 == 1 && shown {
+                        Text("plain").frame(width: 200, height: 10 + r % 7 * 9)
+                    } else {
+                        Text("row").frame(width: 200, height: 20 + r % 11 * 5).onTap { }.id("r\(r)")
+                    }
+                }
+            }
+        }.frame(height: 360).id("list")
+        Button("Bottom").onTap { }.frame(height: 20).id("bottom")
+    }.justify(.center)
 }
 "#;
     let mut random = Random(0x9E37_79B9_7F4A_7C15);
@@ -637,14 +739,23 @@ VStack(spacing: 0) {
 
 #[test]
 fn a_list_where_nothing_takes_focus_is_passed() {
-    let source = r#"
-state rows = []
-VStack {
-    Button("Top") {}.id("top")
-    ScrollView { List { for r in rows key r { if r == 0 { Button("Only") {}.id("only") } else { Text("row").frame(height: 40) } } } }.frame(height: 200).id("list")
-    Button("Bottom") {}.id("bottom")
-}
-"#;
+    let source = r#"component Page(rows: [int] = []) {
+    VStack(spacing: 8, alignment: .center) {
+        Button("Top").onTap { }.id("top")
+        ScrollView {
+            List {
+                for r in rows {
+                    if r == 0 {
+                        Button("Only").onTap { }.id("only")
+                    } else {
+                        Text("row").frame(height: 40)
+                    }
+                }
+            }
+        }.frame(height: 200).id("list")
+        Button("Bottom").onTap { }.id("bottom")
+    }.justify(.center)
+}"#;
     let mut page = Page::open(source, SIZE);
     page.give_rows("rows", (1..5000).collect());
     page.key("tab");
@@ -662,12 +773,17 @@ VStack {
 
 #[test]
 fn the_ends_are_reached_while_rows_are_measured() {
-    let source = r#"
-state rows = []
-VStack {
-    ScrollView { List { for r in rows key r { Rect().frame(width: 200, height: r < 100 ? 10 : 90).id("r\(r)") } } }.frame(height: 300).id("list")
-}
-"#;
+    let source = r#"component Page(rows: [int] = []) {
+    VStack(spacing: 8, alignment: .center) {
+        ScrollView {
+            List {
+                for r in rows key r {
+                    Rectangle().frame(width: 200, height: r < 100 ? 10 : 90).id("r\(r)")
+                }
+            }
+        }.frame(height: 300).id("list")
+    }.justify(.center)
+}"#;
     let mut page = Page::open(source, SIZE);
     page.give_rows("rows", (0..1000).collect());
     page.key("end");
@@ -678,14 +794,21 @@ VStack {
 
 #[test]
 fn a_header_right_above_the_rows_lets_the_page_rest() {
-    let source = r#"
-state rows = []
-VStack {
-    ScrollView { List { for r in rows key r {
-        if r == 37 { Text("head").frame(width: 200, height: 20).sticky() } else { Rect().frame(width: 200, height: 20).id("r\(r)") }
-    } } }.frame(height: 200).id("list")
-}
-"#;
+    let source = r#"component Page(rows: [int] = []) {
+    VStack(spacing: 8, alignment: .center) {
+        ScrollView {
+            List {
+                for r in rows {
+                    if r == 37 {
+                        Text("head").frame(width: 200, height: 20).sticky()
+                    } else {
+                        Rectangle().frame(width: 200, height: 20).id("r\(r)")
+                    }
+                }
+            }
+        }.frame(height: 200).id("list")
+    }.justify(.center)
+}"#;
     let mut page = Page::open(source, SIZE);
     page.give_rows("rows", (0..500).collect());
     for to in 0..120 {
@@ -695,7 +818,17 @@ VStack {
 
 #[test]
 fn a_list_outlives_the_lists_in_its_rows() {
-    let source = "state rows = [1]\nstate n = 1\nScrollView { List { for r in rows key r { for k in range(n) key k { Text(\"\\(r) \\(k)\") } } } }";
+    let source = r#"component Page(rows: [int] = [1], n: int = 1) {
+    ScrollView {
+        List {
+            for r in rows {
+                for k in range(n) {
+                    Text("\(r) \(k)")
+                }
+            }
+        }
+    }
+}"#;
     let mut page = Page::open(source, (400.0, 600.0));
     let set = |page: &mut Page, name: &str, value: Value| {
         let slot = page.view.slot(name).unwrap();
@@ -718,14 +851,18 @@ fn a_list_outlives_the_lists_in_its_rows() {
 
 #[test]
 fn tab_from_a_field_goes_on_from_the_field_and_not_from_a_click() {
-    let source = r#"
-state rows = []
-state name = ""
-ScrollView { List(spacing: 0) { for r in rows key r {
-    TextField("Name", text: $name).id("field\(r)")
-    Button("Go") {}.frame(width: 200, height: 40).id("button\(r)")
-} } }.frame(height: 200).id("list")
-"#;
+    let source = r#"component Page(rows: [int] = []) {
+    state name = ""
+
+    ScrollView {
+        List {
+            for r in rows key r {
+                TextField($name, placeholder: "Name").id("field\(r)")
+                Button("Go").onTap { }.frame(width: 200, height: 40).id("button\(r)")
+            }
+        }
+    }.frame(height: 200).id("list")
+}"#;
     let mut page = Page::open(source, SIZE);
     page.give_rows("rows", (0..100).collect());
     scroll(&mut page, 2000.0);
@@ -740,14 +877,22 @@ ScrollView { List(spacing: 0) { for r in rows key r {
 
 #[test]
 fn a_slider_takes_the_keys_that_xaml_s_does() {
-    let source = r#"
-state level = 20
-state log = []
-ScrollView { VStack {
-    Slider(value: $level, min: 10, max: 50, step: 5).id("slider")
-    Rect().frame(width: 40, height: 2000)
-} }.id("page")
-on key(name) { log.append(name) }
+    let source = r#"component Page {
+    state level = 20.0
+    state log: [string] = []
+
+    ScrollView {
+        VStack(spacing: 8, alignment: .center) {
+            Slider($level, min: 10, max: 50, step: 5).id("slider")
+            Rectangle().frame(width: 40, height: 2000)
+        }
+    }
+    .id("page")
+    .onKey("Up") { log.append("up") }
+    .onKey("Down") { log.append("down") }
+    .onKey("Home") { log.append("home") }
+    .onKey("End") { log.append("end") }
+}
 "#;
     for right_to_left in [false, true] {
         let mut page = Page::open(source, SIZE);
@@ -773,13 +918,20 @@ on key(name) { log.append(name) }
 
 #[test]
 fn tab_goes_on_from_a_slider_in_a_list_to_the_next_row() {
-    let source = r#"
-state level = 0.5
-VStack {
-    ScrollView { List { for r in range(40) key r { Slider(value: $level).frame(width: 100, height: 30).id("s\(r)") } } }.frame(height: 90)
-    Button("After") {}.id("after")
-}
-"#;
+    let source = r#"component Page {
+    state level = 0.5
+
+    VStack(spacing: 8, alignment: .center) {
+        ScrollView {
+            List {
+                for r in range(40) {
+                    Slider($level).frame(width: 100, height: 30).id("s\(r)")
+                }
+            }
+        }.frame(height: 90)
+        Button("After").onTap { }.id("after")
+    }.justify(.center)
+}"#;
     let mut page = Page::open(source, SIZE);
     let mut all: Vec<String> = (0..40).map(|r| format!("s{r}")).collect();
     let there = walk(&mut page, "tab", 60);
@@ -791,18 +943,25 @@ VStack {
     assert_eq!(walk(&mut page, "shift+tab", 60), all);
 }
 
-const PLAIN: &str = r#"
-state rows = []
-state stops = [0]
-state name = ""
-state level = 0.5
-state around = true
-VStack {
-    if around { Button("Before") {}.id("before") }
-    ScrollView { List { for r in rows key r {
-        if stops.contains(r) { CONTROL.id("stop\(r)") } else { Text("Row \(r)").frame(height: 40) }
-    } } }.frame(height: 200).id("list")
-    if around { Button("After") {}.id("after") }
+const PLAIN: &str = r#"component Page(rows: [int] = [], stops: [int] = [0], around: bool = true) {
+    state name = ""
+    state level = 0.5
+
+    VStack(spacing: 8, alignment: .center) {
+        if around { Button("Before").onTap { }.id("before") }
+        ScrollView {
+            List {
+                for r in rows key r {
+                    if stops.contains(r) {
+                        CONTROL.id("stop\(r)")
+                    } else {
+                        Text("Row \(r)").frame(height: 40)
+                    }
+                }
+            }
+        }.frame(height: 200).id("list")
+        if around { Button("After").onTap { }.id("after") }
+    }.justify(.center)
 }
 "#;
 
@@ -823,9 +982,9 @@ fn plain(control: &str, stops: &str, count: i64, at: i64) -> Page {
 }
 
 const KEEPS_THE_ARROWS: [&str; 3] = [
-    "Slider(value: $level).frame(height: 40)",
-    "TextField(\"Name\", text: $name).frame(height: 40)",
-    "ComboBox(titles: [\"A\"], selected: 0).onChange {}.frame(height: 40)",
+    "Slider($level).frame(height: 40)",
+    "TextField($name, placeholder: \"Name\").frame(height: 40)",
+    "ComboBox(0) { Option(0) { Text(\"A\") } }.onChange { }.frame(height: 40)",
 ];
 
 #[test]
@@ -894,20 +1053,31 @@ fn tab_finds_a_stop_that_came_after_it_found_none() {
 
 #[test]
 fn tab_leaves_a_list_rather_than_go_past_rows_it_did_not_search() {
-    let source = r#"
-state level = 0.5
-VStack {
-    ScrollView { List {
-        for r in range(400) key r {
-            if r % 200 == 0 { Slider(value: $level).frame(height: 40).id("\(r)") } else { Text("Row").frame(height: 40) }
-        }
-        for r in range(400) key r {
-            if r == 0 { Slider(value: $level).frame(height: 40).id("second") } else { Text("Row").frame(height: 40) }
-        }
-    } }.frame(height: 200).id("list")
-    Button("After") {}.id("after")
-}
-"#;
+    let source = r#"component Page {
+    state level = 0.5
+
+    VStack(spacing: 8, alignment: .center) {
+        ScrollView {
+            List {
+                for r in range(400) {
+                    if r % 200 == 0 {
+                        Slider($level).frame(height: 40).id("\(r)")
+                    } else {
+                        Text("Row").frame(height: 40)
+                    }
+                }
+                for r in range(400) {
+                    if r == 0 {
+                        Slider($level).frame(height: 40).id("second")
+                    } else {
+                        Text("Row").frame(height: 40)
+                    }
+                }
+            }
+        }.frame(height: 200).id("list")
+        Button("After").onTap { }.id("after")
+    }.justify(.center)
+}"#;
     let mut page = Page::open(source, SIZE);
     assert!(page.view.drawing().is_some_and(|d| d.entries().len() < 100));
     assert_eq!(walk(&mut page, "tab", 9), ["0", "after"]);
@@ -915,32 +1085,60 @@ VStack {
 
 #[test]
 fn tab_finds_the_stops_in_rows_that_hold_lists() {
-    let source = r#"
-state level = 0.5
-VStack {
-    ScrollView { List { for s in range(5) key s { VStack { List { for r in range(12) key r {
-        if (s * 12 + r) % 11 == 0 { Slider(value: $level).frame(height: 90).id("\(s * 12 + r)") }
-        else { Text("Row").frame(height: 90) }
-    } } } } } }.frame(height: 200).id("list")
-    Button("After") {}.id("after")
-}
-"#;
+    let source = r#"component Page {
+    state level = 0.5
+
+    VStack(spacing: 8, alignment: .center) {
+        ScrollView {
+            List {
+                for s in range(5) {
+                    VStack(spacing: 8, alignment: .center) {
+                        List {
+                            for r in range(12) {
+                                if (s * 12 + r) % 11 == 0 {
+                                    Slider($level).frame(height: 90).id("\(s * 12 + r)")
+                                } else {
+                                    Text("Row").frame(height: 90)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }.frame(height: 200).id("list")
+        Button("After").onTap { }.id("after")
+    }.justify(.center)
+}"#;
     let mut page = Page::open(source, SIZE);
     assert_eq!(walk(&mut page, "tab", 20), ["0", "11", "22", "33", "44", "55", "after"]);
 }
 
 #[test]
 fn tab_searches_again_when_the_section_it_asked_for_was_not_built() {
-    let source = r#"
-state level = 0.5
-VStack {
-    ScrollView { List { for s in range(58) key s { VStack { List { for r in range(12) key r {
-        if s * 12 + r == 663 || s * 12 + r == 676 { Slider(value: $level).frame(height: 40).id("\(s * 12 + r)") }
-        else { Text("Row").frame(height: 40) }
-    } } } } } }.frame(height: 200).id("list")
-    Button("After") {}.id("after")
-}
-"#;
+    let source = r#"component Page {
+    state level = 0.5
+
+    VStack(spacing: 8, alignment: .center) {
+        ScrollView {
+            List {
+                for s in range(58) {
+                    VStack(spacing: 8, alignment: .center) {
+                        List {
+                            for r in range(12) {
+                                if s * 12 + r == 663 || s * 12 + r == 676 {
+                                    Slider($level).frame(height: 40).id("\(s * 12 + r)")
+                                } else {
+                                    Text("Row").frame(height: 40)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }.frame(height: 200).id("list")
+        Button("After").onTap { }.id("after")
+    }.justify(.center)
+}"#;
     for start in [27040.0, 27120.0] {
         let mut page = Page::open(source, SIZE);
         let list = page.id("list");
@@ -955,16 +1153,31 @@ VStack {
 
 #[test]
 fn tab_goes_on_where_the_list_it_searched_was_dropped() {
-    let source = r#"
-state level = 0.5
-VStack {
-    ScrollView { List { for s in range(200) key s { VStack { Text("Head"); List { for r in range(3) key r {
-        if (s * 3 + r) % 9 == 2 { Slider(value: $level).frame(height: 40).id("\(s * 3 + r)") }
-        else { Text("Row").frame(height: 90) }
-    } } } } } }.frame(height: 200).id("list")
-    Button("After") {}.id("after")
-}
-"#;
+    let source = r#"component Page {
+    state level = 0.5
+
+    VStack(spacing: 8, alignment: .center) {
+        ScrollView {
+            List {
+                for s in range(200) {
+                    VStack(spacing: 8, alignment: .center) {
+                        Text("Head")
+                        List {
+                            for r in range(3) {
+                                if (s * 3 + r) % 9 == 2 {
+                                    Slider($level).frame(height: 40).id("\(s * 3 + r)")
+                                } else {
+                                    Text("Row").frame(height: 90)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }.frame(height: 200).id("list")
+        Button("After").onTap { }.id("after")
+    }.justify(.center)
+}"#;
     for (start, first) in [(8743.0, 101), (10582.0, 119), (11195.0, 128)] {
         let mut page = Page::open(source, SIZE);
         scroll(&mut page, start);
@@ -981,18 +1194,29 @@ VStack {
 
 #[test]
 fn tab_leaves_a_list_across_in_a_row_where_it_is() {
-    let source = r#"
-state level = 0.5
-VStack {
-    ScrollView { List { for s in range(3) key s {
-        if s == 1 {
-            ScrollView(.horizontal) { List(.horizontal) {
-                for r in range(500) key r { Text("Picture").frame(width: 60, height: 40) }
-            } }.frame(width: 200, height: 40).id("across")
-        } else { Slider(value: $level).frame(height: 40).id("\(s)") }
-    } } }.frame(height: 200).id("list")
-}
-"#;
+    let source = r#"component Page {
+    state level = 0.5
+
+    VStack(spacing: 8, alignment: .center) {
+        ScrollView {
+            List {
+                for s in range(3) {
+                    if s == 1 {
+                        ScrollView(.horizontal) {
+                            List(.horizontal) {
+                                for r in range(500) {
+                                    Text("Picture").frame(width: 60, height: 40)
+                                }
+                            }
+                        }.frame(width: 200, height: 40).id("across")
+                    } else {
+                        Slider($level).frame(height: 40).id("\(s)")
+                    }
+                }
+            }
+        }.frame(height: 200).id("list")
+    }.justify(.center)
+}"#;
     let mut page = Page::open(source, SIZE);
     page.took();
     assert_eq!(walk(&mut page, "tab", 9), ["0", "2"]);
@@ -1013,19 +1237,26 @@ fn tab_finds_the_next_stop_behind_rows_without_one() {
 
 #[test]
 fn tab_goes_on_from_a_combo_box_in_a_list_to_the_next_row() {
-    let controls = [
-        ("ComboBox(titles: [\"A\", \"B\"], selected: at).onChange { at = newValue }", "box"),
-        ("Segments(titles: [\"A\", \"B\"], binding: $at)", "tabs"),
-    ];
+    let options = "{ Option(0) { Text(\"A\") } Option(1) { Text(\"B\") } }";
+    let controls = [("ComboBox(at)", ".onChange { now => at = now }", "box"), ("Segments($at)", "", "tabs")];
     let lists = [
         ("ScrollView { List {", ".frame(height: 90)", "box"),
         ("ScrollView(.horizontal) { List(.horizontal) {", ".frame(width: 90, height: 60)", "tabs"),
     ];
-    for (right_to_left, (control, name), (list, frame, goes_on)) in
+    for (right_to_left, (control, change, name), (list, frame, goes_on)) in
         [false, true].into_iter().flat_map(|r| controls.into_iter().flat_map(move |c| lists.map(|l| (r, c, l))))
     {
         let source = format!(
-            "state at = 0\nVStack {{\n{list} for r in range(12) key r {{ {control}.id(\"row\\(r)\") }} }} }}{frame}\nButton(\"After\") {{}}.id(\"after\")\n}}"
+            r#"component Page {{
+    state at = 0
+
+    VStack(spacing: 8, alignment: .center) {{
+        {list}
+            for r in range(12) {{ {control} {options}{change}.id("row\(r)") }}
+        }} }}{frame}
+        Button("After").onTap {{ }}.id("after")
+    }}.justify(.center)
+}}"#
         );
         let mut page = Page::open(&source, SIZE);
         page.view.set_theme(loom_page::look::Theme { right_to_left, ..Default::default() });
@@ -1047,19 +1278,38 @@ fn tab_goes_on_from_a_combo_box_in_a_list_to_the_next_row() {
 
 #[test]
 fn tab_walks_through_a_row_with_a_combo_box_and_a_button() {
-    let source = r#"
-state at = 0
-VStack {
-    ScrollView { List { for r in range(3) key r { HStack {
-        Button("Before") {}.id("button\(r)")
-        ComboBox(titles: ["A", "B"], selected: at).onChange { at = newValue }.id("box\(r)")
-    } } } }.frame(height: 90)
-    ScrollView { List { for r in range(3) key r { HStack {
-        ComboBox(titles: ["A", "B"], selected: at).onChange { at = newValue }.id("choice\(r)")
-        Button("After") {}.id("press\(r)")
-    } } } }.frame(height: 90)
-}
-"#;
+    let source = r#"component Page {
+    state at = 0
+
+    VStack(spacing: 8, alignment: .center) {
+        ScrollView {
+            List {
+                for r in range(3) {
+                    HStack(spacing: 8) {
+                        Button("Before").onTap { }.id("button\(r)")
+                        ComboBox(at) {
+                            Option(0) { Text("A") }
+                            Option(1) { Text("B") }
+                        }.onChange { now => at = now }.id("box\(r)")
+                    }.justify(.center)
+                }
+            }
+        }.frame(height: 90)
+        ScrollView {
+            List {
+                for r in range(3) {
+                    HStack(spacing: 8) {
+                        ComboBox(at) {
+                            Option(0) { Text("A") }
+                            Option(1) { Text("B") }
+                        }.onChange { now => at = now }.id("choice\(r)")
+                        Button("After").onTap { }.id("press\(r)")
+                    }.justify(.center)
+                }
+            }
+        }.frame(height: 90)
+    }.justify(.center)
+}"#;
     let mut page = Page::open(source, SIZE);
     let there = walk(&mut page, "tab", 20);
     assert_eq!(there, ["button0", "box0", "button1", "box1", "button2", "box2", "choice0", "press0"]);
@@ -1071,20 +1321,27 @@ VStack {
 
 #[test]
 fn arrows_follow_the_screen_from_right_to_left() {
-    let source = r#"
-state level = 0.5
-state tab = 1
-VStack {
-    Slider(value: $level).id("slider")
-    Segments(titles: ["A", "B", "C"], binding: $tab).id("tabs")
-    ScrollView(.horizontal) { List(.horizontal) {
-        Button("D") {}.id("d")
-        Button("E") {}.id("e")
-        Button("F") {}.id("f")
-    } }.frame(height: 50)
-    Slider(value: $level).layoutDirection(.leftToRight).id("kept")
-}
-"#;
+    let source = r#"component Page {
+    state level = 0.5
+    state tab = 1
+
+    VStack(spacing: 8, alignment: .center) {
+        Slider($level).id("slider")
+        Segments($tab) {
+            Option(0) { Text("A") }
+            Option(1) { Text("B") }
+            Option(2) { Text("C") }
+        }.id("tabs")
+        ScrollView(.horizontal) {
+            List(.horizontal) {
+                Button("D").onTap { }.id("d")
+                Button("E").onTap { }.id("e")
+                Button("F").onTap { }.id("f")
+            }
+        }.frame(height: 50)
+        Slider($level).direction(.leftToRight).id("kept")
+    }.justify(.center)
+}"#;
     let mut page = Page::open(source, SIZE);
     page.view.set_theme(loom_page::look::Theme { right_to_left: true, screen_reader: true, ..Default::default() });
     page.update();
@@ -1117,13 +1374,23 @@ VStack {
 
 #[test]
 fn the_focused_row_of_an_inner_list_stays_after_another_was_left() {
-    let source = r#"
-VStack {
-    ScrollView { List { for s in range(40) key s { VStack { List {
-        for r in range(5) key r { Button("Row") {}.frame(height: 40).id("\(s) \(r)") }
-    } } } } }.frame(height: 200).id("list")
-}
-"#;
+    let source = r#"component Page {
+    VStack(spacing: 8, alignment: .center) {
+        ScrollView {
+            List {
+                for s in range(40) {
+                    VStack(spacing: 8, alignment: .center) {
+                        List {
+                            for r in range(5) {
+                                Button("Row").onTap { }.frame(height: 40).id("\(s) \(r)")
+                            }
+                        }
+                    }
+                }
+            }
+        }.frame(height: 200).id("list")
+    }.justify(.center)
+}"#;
     let mut page = Page::open(source, SIZE);
     focus_on(&mut page, "0 1");
     focus_on(&mut page, "1 1");

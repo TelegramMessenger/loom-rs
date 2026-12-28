@@ -8,24 +8,34 @@ use crate::page::Page;
 const PEN: u32 = 2;
 const SIZE: (f64, f64) = (400.0, 600.0);
 
-const PAGE: &str = r#"
-state log = []
-state level = 0.5
-state on = false
-state color = 1
-state name = ""
-ScrollView { VStack(spacing: 8) {
-    Button("First") { log.append("first") }.id("first")
-    Slider(value: $level, step: 0.1).frame(width: 200, height: 20).id("slider")
-    CheckBox(isOn: $on).id("check")
-    Text { Span("the terms").link("https://a.b") }.id("text")
-    ComboBox(titles: ["Red", "Green", "Blue"], binding: $color).frame(width: 200, height: 30).id("combo")
-    TextField("Name", text: $name).frame(width: 200, height: 22).onFocus { log.append(focused) }.id("name")
-    Rect().frame(width: 200, height: 40).id("empty")
-    Button("Last") { log.append("last") }.id("last")
-    Rect().frame(width: 200, height: 2000)
-} }.id("page")
-on link(url) { log.append(url) }
+const PAGE: &str = r#"component Page {
+    state log: [string] = []
+    state level = 0.5
+    state on = false
+    state color = 1
+    state name = ""
+
+    ScrollView {
+        VStack(spacing: 8, alignment: .center) {
+            Button("First").onTap { log.append("first") }.id("first")
+            Slider($level, step: 0.1).frame(width: 200, height: 20).id("slider")
+            CheckBox($on).id("check")
+            Text { Span("the terms").link("https://a.b") }.id("text")
+            ComboBox($color) {
+                Option(0) { Text("Red") }
+                Option(1) { Text("Green") }
+                Option(2) { Text("Blue") }
+            }.frame(width: 200, height: 30).id("combo")
+            TextField($name, placeholder: "Name")
+                .frame(width: 200, height: 22)
+                .onFocus { e => log.append("\(e.focused)") }
+                .id("name")
+            Rectangle().frame(width: 200, height: 40).id("empty")
+            Button("Last").onTap { log.append("last") }.id("last")
+            Rectangle().frame(width: 200, height: 2000)
+        }
+    }.id("page").onLink { url => log.append(url) }
+}
 "#;
 
 fn set(page: &mut Page, name: &str, value: &str) {
@@ -34,7 +44,7 @@ fn set(page: &mut Page, name: &str, value: &str) {
     page.update();
 }
 
-fn middle(page: &mut Page, id: &str) -> (f64, f64) {
+pub fn middle(page: &mut Page, id: &str) -> (f64, f64) {
     let c = page.view.corners(page.id(id), page.now).unwrap();
     ((c[0].0 + c[2].0) / 2.0, (c[0].1 + c[2].1) / 2.0)
 }
@@ -43,7 +53,7 @@ fn point(page: &mut Page, action: u32, button: u32, at: (f64, f64)) -> u32 {
     point_with(page, MOUSE, action, button, at)
 }
 
-fn touch(page: &mut Page, action: u32, at: (f64, f64)) -> u32 {
+pub fn touch(page: &mut Page, action: u32, at: (f64, f64)) -> u32 {
     point_with(page, TOUCH, action, 0, at)
 }
 
@@ -64,7 +74,7 @@ fn click_with(page: &mut Page, button: u32, id: &str) -> u32 {
     flags
 }
 
-fn click(page: &mut Page, id: &str) -> u32 {
+pub fn click(page: &mut Page, id: &str) -> u32 {
     click_with(page, 0, id)
 }
 
@@ -115,21 +125,6 @@ fn the_app_can_leave_the_keyboard_where_it_is() {
     page.update();
     assert_eq!(page.focus(), "first");
     assert_eq!(page.key("escape"), Taken::Used, "the focus is still the keyboard's");
-
-    let source = r#"
-state name = ""
-VStack {
-    TextField("Name", text: $name).id("name")
-    Button("Bold") {}.takesFocus(false).id("bold")
-}
-"#;
-    let mut page = Page::open(source, SIZE);
-    let name = page.id("name");
-    page.view.focus(To::Item(name, WHOLE));
-    page.keyboard = name;
-    page.update();
-    assert_eq!(click(&mut page, "bold") & FOCUSES, 0);
-    assert_eq!((page.focus().as_str(), page.keyboard), ("name", name));
 }
 
 #[test]
@@ -151,12 +146,11 @@ fn escape_after_a_click_is_the_app_s() {
 
 #[test]
 fn a_page_hears_escape_after_a_click() {
-    let source = r#"
-import ui
-state open = true
-Button("One") {}.id("one")
-on key(name) { if name == "escape" && open { open = false } else { ui.pass() } }
-"#;
+    let source = r#"component Page {
+    state open = true
+
+    Button("One").onTap { }.id("one").onKey("Escape", when: open) { open = false }
+}"#;
     let mut page = Page::open(source, SIZE);
     click(&mut page, "one");
     assert_eq!((page.key("escape"), page.get("open").as_str()), (Taken::Used, "false"));
@@ -221,7 +215,7 @@ fn a_click_takes_the_keyboard_from_a_field() {
         page.update();
         click(&mut page, id);
         assert_eq!((page.focus().as_str(), page.keyboard), (then, 0));
-        assert_eq!(page.get("log"), "[true false]");
+        assert_eq!(page.get("log"), r#"["true" "false"]"#);
         assert!(page.moved.is_empty(), "the app moved the keyboard itself");
         page.key("tab");
         assert_eq!(page.focus(), if id == "check" { "text:0" } else { "last" });
@@ -240,15 +234,28 @@ fn a_clicked_combo_box_opens_and_then_takes_the_arrows() {
     assert_eq!(page.get("color"), "2");
 }
 
-const ROWS: &str = r#"
-state rows = []
-state log = []
-VStack(spacing: 0) {
-    Button("Top") {}.frame(height: 40).id("top")
-    ScrollView { List(spacing: 0) { for r in rows key r {
-        HStack { Text("row \(r)"); Rect().frame(width: 40, height: 20).id("part\(r)") }.frame(width: 300, height: 40).onTap { log.append(r) }.onFocus { log.append([r, focused]) }.id("r\(r)")
-    } } }.frame(height: 320).id("list")
-    Button("Bottom") {}.frame(height: 40).id("bottom")
+const ROWS: &str = r#"component Page(rows: [int] = []) {
+    state log: [string] = []
+
+    VStack(alignment: .center) {
+        Button("Top").onTap { }.frame(height: 40).id("top")
+        ScrollView {
+            List {
+                for r in rows key r {
+                    HStack(spacing: 8) {
+                        Text("row \(r)")
+                        Rectangle().frame(width: 40, height: 20).id("part\(r)")
+                    }
+                    .justify(.center)
+                    .frame(width: 300, height: 40)
+                    .onTap { log.append("\(r)") }
+                    .onFocus { e => log.append("\(r) \(e.focused)") }
+                    .id("r\(r)")
+                }
+            }
+        }.frame(height: 320).id("list")
+        Button("Bottom").onTap { }.frame(height: 40).id("bottom")
+    }.justify(.center)
 }
 "#;
 
@@ -281,7 +288,7 @@ fn a_clicked_row_keeps_the_focus_off_the_screen_and_gives_it_to_its_neighbour() 
     let mut page = Page::open(ROWS, (300.0, 400.0));
     page.give_rows("rows", (0..1000).collect());
     click(&mut page, "r3");
-    assert_eq!(page.get("log"), "[[3 true] 3]");
+    assert_eq!(page.get("log"), r#"["3 true" "3"]"#);
     let list = page.id("list");
     page.view.scrolled(list, 8000.0, 8000.0);
     page.update();
@@ -295,13 +302,21 @@ fn a_clicked_row_keeps_the_focus_off_the_screen_and_gives_it_to_its_neighbour() 
 
 #[test]
 fn a_dragged_row_has_the_focus_and_keeps_it_where_it_lands() {
-    let source = r#"
-state rows = [1, 2, 3, 4]
-VStack(spacing: 0) {
-    for r in rows key r { Text("row \(r)").frame(width: 200, height: 40).onTap {}.id("row\(r)") }
-        .onMove { rows.move(from: from, to: to) }
-}
-"#;
+    let source = r#"component Page {
+    state rows = [1, 2, 3, 4]
+
+    VStack(alignment: .center) {
+        for r in rows {
+            Text("row \(r)").frame(width: 200, height: 40).onTap { }.id("row\(r)")
+        }
+        .onMove { e =>
+            rows.move(
+                from: rows.findIndex(item => item == e.key),
+                before: e.before == nil ? rows.count() : rows.findIndex(item => item == e.before)
+            )
+        }
+    }.justify(.center)
+}"#;
     let mut page = Page::open(source, SIZE);
     let (x, y) = middle(&mut page, "row1");
     point(&mut page, DOWN, 0, (x, y));
@@ -324,12 +339,12 @@ VStack(spacing: 0) {
 
 #[test]
 fn a_page_that_moves_the_focus_on_a_press_has_the_last_word() {
-    let source = r#"
-import ui
-VStack {
-    Button("Go") { ui.focus("there") }.tapOnPress().id("go")
-    Button("Back") { ui.returnFocus() }.tapOnPress().id("back")
-    Button("There") {}.id("there")
+    let source = r#"component Page {
+    VStack(spacing: 8, alignment: .center) {
+        Button("Go").onPress { e => if e.down { ui.focus("there") } }.id("go")
+        Button("Back").onPress { e => if e.down { ui.unfocus() } }.id("back")
+        Button("There").onTap { }.id("there")
+    }.justify(.center)
 }
 "#;
     let mut page = Page::open(source, SIZE);
@@ -341,17 +356,30 @@ VStack {
 
 #[test]
 fn the_focus_goes_to_what_the_press_acts_on_and_not_to_what_lies_over_it() {
-    let source = r#"
-state log = []
-state level = 0.5
-VStack(spacing: 10) {
-    Button("A") { log.append("a") }.id("a")
-    ZStack { Button("B") { log.append("b") }.frame(width: 100, height: 40).id("b"); Rect().frame(width: 20, height: 20).id("over") }
-    ZStack { Slider(value: $level, step: 0.1).frame(width: 100, height: 20).id("slider"); Rect().frame(width: 10, height: 10).id("dot") }
-    ZStack { Text { Span("the terms").link("https://a.b") }.id("text"); Rect().frame(width: 20, height: 10).id("mark") }
-    HStack { Rect().frame(width: 20, height: 20).id("inside"); Button("C") {}.id("c") }.onTap { log.append("row") }.id("row")
-}
-"#;
+    let source = r#"component Page {
+    state log: [string] = []
+    state level = 0.5
+
+    VStack(spacing: 10, alignment: .center) {
+        Button("A").onTap { log.append("a") }.id("a")
+        ZStack {
+            Button("B").onTap { log.append("b") }.frame(width: 100, height: 40).id("b")
+            Rectangle().frame(width: 20, height: 20).id("over")
+        }
+        ZStack {
+            Slider($level, step: 0.1).frame(width: 100, height: 20).id("slider")
+            Rectangle().frame(width: 10, height: 10).id("dot")
+        }
+        ZStack {
+            Text { Span("the terms").link("https://a.b") }.id("text")
+            Rectangle().frame(width: 20, height: 10).id("mark")
+        }
+        HStack(spacing: 8) {
+            Rectangle().frame(width: 20, height: 20).id("inside")
+            Button("C").onTap { }.id("c")
+        }.onTap { log.append("row") }.id("row")
+    }.justify(.center)
+}"#;
     for kind in [MOUSE, TOUCH, PEN] {
         for (on, then) in [("over", "b"), ("dot", "slider"), ("mark", "text:0"), ("inside", "row"), ("c", "c")] {
             let mut page = Page::open(source, SIZE).find_links();
@@ -375,18 +403,23 @@ VStack(spacing: 10) {
 
 #[test]
 fn a_press_on_what_lies_over_a_field_edits_the_field() {
-    let source = r#"
-state name = ""
-state log = []
-VStack(spacing: 10) {
-    ZStack(alignment: .bottom) {
-        TextField("Name", text: $name).padding(bottom: 7).frame(width: 200, height: 32).onFocus { log.append(focused) }.id("name")
-        Rect().frame(width: 200, height: 2).id("line")
-    }
-    TextField("Other", text: $name).id("other")
-    Button("A") {}.id("a")
-}
-"#;
+    let source = r#"component Page {
+    state log: [bool] = []
+    state name = ""
+
+    VStack(spacing: 10, alignment: .center) {
+        ZStack(alignment: .bottom) {
+            TextField($name, placeholder: "Name")
+                .padding(bottom: 7)
+                .frame(width: 200, height: 32)
+                .onFocus { e => log.append(e.focused) }
+                .id("name")
+            Rectangle().frame(width: 200, height: 2).id("line")
+        }
+        TextField($name, placeholder: "Other").id("other")
+        Button("A").onTap { }.id("a")
+    }.justify(.center)
+}"#;
     for kind in [MOUSE, TOUCH, PEN] {
         for before in ["name", "other", "a", ""] {
             let mut page = Page::open(source, SIZE);
@@ -407,13 +440,17 @@ VStack(spacing: 10) {
 
 #[test]
 fn a_press_that_uncovers_a_text_leaves_the_button_below_it_alone() {
-    let source = r#"
-state log = []
-VStack(spacing: 10) {
-    Button("A") {}.id("a")
-    ZStack { Button("Under") { log.append("under") }.frame(width: 200, height: 30).id("under"); Text { Span("some words that hide").spoiler() }.id("hidden") }
-}
-"#;
+    let source = r#"component Page {
+    state log: [string] = []
+
+    VStack(spacing: 10, alignment: .center) {
+        Button("A").onTap { }.id("a")
+        ZStack {
+            Button("Under").onTap { log.append("under") }.frame(width: 200, height: 30).id("under")
+            Text { Span("some words that hide").spoiler() }.id("hidden")
+        }
+    }.justify(.center)
+}"#;
     for kind in [MOUSE, TOUCH, PEN] {
         let mut page = Page::open(source, SIZE).find_links();
         click(&mut page, "a");
@@ -426,13 +463,16 @@ VStack(spacing: 10) {
 
 #[test]
 fn tab_goes_on_as_before_in_an_app_that_never_tells_of_the_press() {
-    let source = r#"
-VStack(spacing: 10) {
-    Button("A") {}.id("a")
-    ZStack { Button("B") {}.frame(width: 100, height: 40).id("b"); Rect().frame(width: 20, height: 20).id("over") }
-    Button("C") {}.id("c")
-}
-"#;
+    let source = r#"component Page {
+    VStack(spacing: 10, alignment: .center) {
+        Button("A").onTap { }.id("a")
+        ZStack {
+            Button("B").onTap { }.frame(width: 100, height: 40).id("b")
+            Rectangle().frame(width: 20, height: 20).id("over")
+        }
+        Button("C").onTap { }.id("c")
+    }.justify(.center)
+}"#;
     for (tells, key, then) in
         [(false, "shift+tab", "b"), (false, "tab", "c"), (true, "shift+tab", "a"), (true, "tab", "c")]
     {
@@ -469,13 +509,17 @@ fn escape_stays_the_app_s_when_the_page_is_replaced() {
 
 #[test]
 fn what_was_turned_away_since_the_press_takes_no_focus() {
-    let source = r#"
-state at = 0
-VStack {
-    Button("First") {}.id("first")
-    Pager(selection: $at) { Button("One") {}.id("one"); Button("Two") {}.id("two") }.frame(width: 300, height: 150)
-}
-"#;
+    let source = r#"component Page {
+    state at = 0
+
+    VStack(spacing: 8, alignment: .center) {
+        Button("First").onTap { }.id("first")
+        Pager($at) {
+            Button("One").onTap { }.id("one")
+            Button("Two").onTap { }.id("two")
+        }.frame(width: 300, height: 150)
+    }.justify(.center)
+}"#;
     let mut page = Page::open(source, SIZE);
     page.key("tab");
     let (x, y) = middle(&mut page, "one");
@@ -521,14 +565,19 @@ fn a_pen_moves_the_focus_on_its_press_as_the_mouse_does() {
 
 #[test]
 fn a_finger_that_held_something_leaves_the_focus_when_it_is_up() {
-    let source = r#"
-state log = []
-VStack {
-    Button("First") {}.id("first")
-    Rect().frame(width: 100, height: 40).onTap { log.append("tap") }.onLongPress { log.append("held") }.id("holds")
-    Rect().frame(width: 100, height: 40).onTap { log.append("late") }.id("taps")
-}
-"#;
+    let source = r#"component Page {
+    state log: [string] = []
+
+    VStack(spacing: 8, alignment: .center) {
+        Button("First").onTap { }.id("first")
+        Rectangle()
+            .frame(width: 100, height: 40)
+            .onTap { log.append("tap") }
+            .onLongPress { log.append("held") }
+            .id("holds")
+        Rectangle().frame(width: 100, height: 40).onTap { log.append("late") }.id("taps")
+    }.justify(.center)
+}"#;
     for (kind, then) in [(TOUCH, "first"), (PEN, "holds")] {
         let mut page = Page::open(source, SIZE);
         page.key("tab");
@@ -558,7 +607,7 @@ fn a_scroll_tells_a_page_nothing_of_the_focus() {
     assert_eq!((page.get("log").as_str(), page.focus().as_str()), ("[]", ""));
     touch(&mut page, DOWN, at);
     touch(&mut page, UP, at);
-    assert_eq!((page.get("log").as_str(), page.focus().as_str()), ("[3 [3 true]]", "r3"));
+    assert_eq!((page.get("log").as_str(), page.focus().as_str()), (r#"["3" "3 true"]"#, "r3"));
     page.key("down");
     assert_eq!(page.focus(), "r4");
 }
@@ -584,27 +633,44 @@ fn a_finger_that_drags_a_control_brings_it_the_focus() {
     assert_ne!(touch(&mut page, UP, (x, y)) & FOCUSES, 0);
     assert_eq!(page.focus(), "slider", "a tap that moved the slider");
 
-    let source = r#"
-state log = []
-Rect().frame(width: 100, height: 40).onTap {}.onDrag { log.append("drag") }.onFocus { log.append(focused) }.id("knob")
+    let source = r#"component Page {
+    state log: [string] = []
+
+    Rectangle()
+        .frame(width: 100, height: 40)
+        .onTap { }
+        .onDrag { log.append("drag") }
+        .onFocus { e => log.append("\(e.focused)") }
+        .id("knob")
+}
 "#;
     let mut page = Page::open(source, SIZE);
     let (x, y) = middle(&mut page, "knob");
     touch(&mut page, DOWN, (x, y));
     assert_eq!(page.focus(), "");
     touch(&mut page, MOVE, (x + 20.0, y));
-    assert_eq!((page.focus().as_str(), page.get("log").as_str()), ("knob", r#"["drag" true]"#));
+    assert_eq!((page.focus().as_str(), page.get("log").as_str()), ("knob", r#"["drag" "true"]"#));
 }
 
 #[test]
 fn a_field_keeps_the_keyboard_until_a_finger_taps() {
-    let source = r#"
-state log = []
-VStack {
-    TextField("Name").frame(width: 200, height: 22).onFocus { log.append(focused) }.id("name")
-    TextField("Other").frame(width: 200, height: 22).id("other")
-    Rect().frame(width: 100, height: 40).onTap { log.append("tap") }.onLongPress { log.append("held") }.id("row")
-    Rect().frame(width: 100, height: 40).id("empty")
+    let source = r#"component Page {
+    state log: [string] = []
+    state name = ""
+
+    VStack(spacing: 8, alignment: .center) {
+        TextField($name, placeholder: "Name")
+            .frame(width: 200, height: 22)
+            .onFocus { e => log.append("\(e.focused)") }
+            .id("name")
+        TextField($name, placeholder: "Other").frame(width: 200, height: 22).id("other")
+        Rectangle()
+            .frame(width: 100, height: 40)
+            .onTap { log.append("tap") }
+            .onLongPress { log.append("held") }
+            .id("row")
+        Rectangle().frame(width: 100, height: 40).id("empty")
+    }.justify(.center)
 }
 "#;
     let mut page = Page::open(source, SIZE);
@@ -620,7 +686,7 @@ VStack {
         let at = middle(&mut page, id);
         for (action, to) in [(DOWN, at), (MOVE, (at.0, at.1 - 3.0)), (CANCEL, (at.0, at.1 - 6.0))] {
             assert_eq!(touch(&mut page, action, to) & FOCUSES, 0, "it goes on to scroll");
-            edits(&page, "[true]");
+            edits(&page, r#"["true"]"#);
         }
     }
     let row = middle(&mut page, "row");
@@ -628,36 +694,43 @@ VStack {
     page.now += 1.0;
     page.update();
     assert_eq!(touch(&mut page, UP, row) & FOCUSES, 0);
-    edits(&page, r#"[true "held"]"#);
+    edits(&page, r#"["true" "held"]"#);
 
     for id in ["name", "other"] {
         let at = middle(&mut page, id);
         assert_eq!((touch(&mut page, DOWN, at) | touch(&mut page, UP, at)) & FOCUSES, 0, "the app's field takes it");
-        edits(&page, r#"[true "held"]"#);
+        edits(&page, r#"["true" "held"]"#);
     }
     let other = page.id("other");
     page.view.focus(To::Item(other, WHOLE));
     page.keyboard = other;
     page.update();
-    assert_eq!((page.focus().as_str(), page.get("log").as_str()), ("other", r#"[true "held" false]"#));
+    assert_eq!((page.focus().as_str(), page.get("log").as_str()), ("other", r#"["true" "held" "false"]"#));
 
     touch(&mut page, DOWN, row);
     assert_eq!((page.focus().as_str(), page.keyboard), ("other", other));
     assert_ne!(touch(&mut page, UP, row) & FOCUSES, 0);
     assert_eq!((page.focus().as_str(), page.keyboard), ("row", 0));
-    assert_eq!(page.get("log"), r#"[true "held" false "tap"]"#);
+    assert_eq!(page.get("log"), r#"["true" "held" "false" "tap"]"#);
 }
 
 #[test]
 fn a_finger_on_what_lies_over_a_control_focuses_the_control() {
-    let source = r#"
-state level = 0.5
-state log = []
-VStack(spacing: 20) {
-    ZStack { Slider(value: $level).frame(width: 200, height: 20).id("slider"); Rect().frame(width: 20, height: 20).id("dot") }
-    ZStack { Button("B") { log.append("b") }.frame(width: 200, height: 40).id("b"); Rect().frame(width: 20, height: 20).id("over") }
-}
-"#;
+    let source = r#"component Page {
+    state log: [string] = []
+    state level = 0.5
+
+    VStack(spacing: 20, alignment: .center) {
+        ZStack {
+            Slider($level).frame(width: 200, height: 20).id("slider")
+            Rectangle().frame(width: 20, height: 20).id("dot")
+        }
+        ZStack {
+            Button("B").onTap { log.append("b") }.frame(width: 200, height: 40).id("b")
+            Rectangle().frame(width: 20, height: 20).id("over")
+        }
+    }.justify(.center)
+}"#;
     let mut page = Page::open(source, SIZE);
     let ((x, y), slider) = (middle(&mut page, "dot"), page.id("slider"));
     touch(&mut page, DOWN, (x, y));
@@ -675,16 +748,23 @@ VStack(spacing: 20) {
 
 #[test]
 fn a_finger_asks_for_the_keyboard_once_and_only_for_its_own_view() {
-    let source = r#"
-import ui
-state level = 0.5
-state on = false
-VStack {
-    TextField("Name").frame(width: 200, height: 22).id("name")
-    Slider(value: $level).frame(width: 200, height: 20).id("slider")
-    CheckBox(isOn: $on).id("check")
-    Rect().frame(width: 100, height: 40).onTap {}.onDrag {}.id("knob")
-    Rect().frame(width: 100, height: 40).onTap {}.onPress { if pressed { ui.focus("name") } }.onDrag {}.id("edits")
+    let source = r#"component Page {
+    state name = ""
+    state level = 0.5
+    state on = false
+
+    VStack(spacing: 8, alignment: .center) {
+        TextField($name, placeholder: "Name").frame(width: 200, height: 22).id("name")
+        Slider($level).frame(width: 200, height: 20).id("slider")
+        CheckBox($on).id("check")
+        Rectangle().frame(width: 100, height: 40).onTap { }.onDrag { }.id("knob")
+        Rectangle()
+            .frame(width: 100, height: 40)
+            .onTap { }
+            .onPress { e => if e.down { ui.focus("name") } }
+            .onDrag { }
+            .id("edits")
+    }.justify(.center)
 }
 "#;
     let mut page = Page::open(source, SIZE);
@@ -740,13 +820,15 @@ fn an_app_that_keeps_the_keyboard_after_a_tap_keeps_the_focus() {
 
 #[test]
 fn a_tap_that_moves_the_focus_itself_has_the_last_word() {
-    for modifier in ["", ".tapOnPress()"] {
+    for does in [r#".onTap { ui.focus("name") }"#, r#".onPress { e => if e.down { ui.focus("name") } }"#] {
         let source = format!(
-            r#"
-import ui
-VStack {{
-    TextField("Name").frame(width: 200, height: 22).id("name")
-    Button("Edit") {{ ui.focus("name") }}{modifier}.id("edit")
+            r#"component Page {{
+    state name = ""
+
+    VStack(spacing: 8, alignment: .center) {{
+        TextField($name, placeholder: "Name").frame(width: 200, height: 22).id("name")
+        Button("Edit"){does}.id("edit")
+    }}.justify(.center)
 }}
 "#
         );
@@ -754,7 +836,7 @@ VStack {{
         let at = middle(&mut page, "edit");
         touch(&mut page, DOWN, at);
         touch(&mut page, UP, at);
-        assert_eq!((page.focus().as_str(), page.keyboard), ("name", page.id("name")), "{modifier}");
+        assert_eq!((page.focus().as_str(), page.keyboard), ("name", page.id("name")), "{does}");
     }
 }
 
@@ -783,19 +865,32 @@ fn nothing_is_focused_where_nothing_was_pressed() {
     assert_eq!((page.focus().as_str(), page.key("escape")), ("first", Taken::Used));
 }
 
-const MOVED: &str = r#"
-state rows = [1, 2, 3, 4]
-state locked = 0
-state level = 0.5
-state log = []
-VStack(spacing: 0) {
-    Button("Top") {}.frame(width: 200, height: 40).id("top")
-    for r in rows key r {
-        HStack { Text("row \(r)"); if r == 4 { Slider(value: $level, step: 0.1).frame(width: 100, height: 20).id("slider") } }
-            .frame(width: 200, height: 40).onTap { log.append("tap") }.id("row\(r)").moveDisabled(r == locked)
-    }.onMove { rows.move(from: from, to: to) }
-}.onMenu { log.append("menu") }
-"#;
+const MOVED: &str = r#"component Page(locked: int = 0) {
+    state log: [string] = []
+    state rows = [1, 2, 3, 4]
+    state level = 0.5
+
+    VStack(alignment: .center) {
+        Button("Top").onTap { }.frame(width: 200, height: 40).id("top")
+        for r in rows {
+            HStack(spacing: 8) {
+                Text("row \(r)")
+                if r == 4 { Slider($level, step: 0.1).frame(width: 100, height: 20).id("slider") }
+            }
+            .justify(.center)
+            .frame(width: 200, height: 40)
+            .onTap { log.append("tap") }
+            .id("row\(r)")
+            .movable(r != locked)
+        }
+        .onMove { e =>
+            rows.move(
+                from: rows.findIndex(item => item == e.key),
+                before: e.before == nil ? rows.count() : rows.findIndex(item => item == e.before)
+            )
+        }
+    }.justify(.center).onMenu { log.append("menu") }
+}"#;
 
 #[test]
 fn a_finger_that_lifts_a_row_or_opens_a_menu_leaves_the_focus_alone() {
@@ -835,16 +930,25 @@ fn a_finger_that_lifts_a_row_or_opens_a_menu_leaves_the_focus_alone() {
 
 #[test]
 fn a_finger_that_lifts_a_row_by_its_handle_leaves_the_focus_alone() {
-    let source = r#"
-state rows = [1, 2, 3, 4]
-VStack(spacing: 0) {
-    Button("Top") {}.frame(width: 200, height: 40).id("top")
-    for r in rows key r {
-        HStack { Rect().frame(width: 40, height: 40).moveHandle().id("handle\(r)"); Text("row \(r)") }
-            .frame(width: 200, height: 40).onTap {}.id("row\(r)")
-    }.onMove { rows.move(from: from, to: to) }
-}
-"#;
+    let source = r#"component Page {
+    state rows = [1, 2, 3, 4]
+
+    VStack(alignment: .center) {
+        Button("Top").onTap { }.frame(width: 200, height: 40).id("top")
+        for r in rows {
+            HStack(spacing: 8) {
+                Rectangle().frame(width: 40, height: 40).moveHandle().id("handle\(r)")
+                Text("row \(r)")
+            }.justify(.center).frame(width: 200, height: 40).onTap { }.id("row\(r)")
+        }
+        .onMove { e =>
+            rows.move(
+                from: rows.findIndex(item => item == e.key),
+                before: e.before == nil ? rows.count() : rows.findIndex(item => item == e.before)
+            )
+        }
+    }.justify(.center)
+}"#;
     for last in ["up", "cancel", "escape"] {
         let mut page = Page::open(source, SIZE);
         page.key("tab");
