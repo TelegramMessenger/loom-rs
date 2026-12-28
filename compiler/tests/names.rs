@@ -3,7 +3,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use loom_compiler::libraries::{Libraries, Library};
-use loom_compiler::{Options, compile};
+use loom_compiler::{Options, compile, next};
 use loom_page::host::NoHost;
 use loom_page::keys::{Key, Taken};
 use loom_page::look::Theme;
@@ -14,12 +14,47 @@ const START: f64 = 1_750_000_000.0;
 
 const NAMES: [&str; 6] = ["change", "link", "loadMore", "key", "keyUp", "fieldKey"];
 
-const PAGE: &str = "state feed = 0 from api.feed(1)\nstate code = \"\"\n\
+const OLD_PAGE: &str = "state feed = 0 from api.feed(1)\nstate code = \"\"\n\
     VStack { Text { Span(\"terms\").link(\"a.b\") }.id(\"terms\"); TextField(\"Code\", text: $code).id(\"code\")\n\
     ScrollView { VStack(spacing: 0) { for i in range(20) key i { Text(\"x\").frame(height: 20) } }\
     .loadMore(id: \"feed\", loading: false) }.frame(height: 200) }";
 
-fn document(own: bool, dotted: bool) -> Document {
+fn document(heard: bool) -> Document {
+    let functions: String =
+        NAMES.iter().map(|n| format!("    public func {n}(a: int) {{ log = \"\\(log)[{n} \\(a)]\" }}\n")).collect();
+    let when = |modifier: &str, says: &str| {
+        if heard { format!("{modifier} log = \"\\(log)[engine_{says}]\" }}") } else { String::new() }
+    };
+    let source = format!(
+        r#"extern source follow(user: int) -> int
+
+component Page {{
+    state log = ""
+    state feed: int = 0 from follow(1)
+    state code = ""
+    {change}
+{functions}
+    VStack(spacing: 8, alignment: .center) {{
+        Text {{ Span("terms").link("a.b") }}.id("terms"){link}
+        TextField($code, placeholder: "Code").id("code"){field_key}
+        ScrollView {{
+            VStack(alignment: .center) {{ for i in range(20) {{ Text("x").frame(height: 20) }} }}
+        }}{load_more}.frame(height: 200)
+    }}{key}
+}}
+"#,
+        change = when("on change(of: feed) {", "change feed"),
+        link = when(".onLink { url =>", "link \\(url)"),
+        field_key = when(".onKey(\"Up\") {", "fieldKey up"),
+        load_more = when(".onLoadMore(when: code == \"\") {", "loadMore feed"),
+        key = when(".onKey(\"F1\") {", "key f1"),
+    );
+    let options = next::Options { component: Some("Page"), ..next::Options::default() };
+    let document = next::compile(&source, &options).unwrap_or_else(|e| panic!("{e}\n{source}")).document;
+    file::read(&file::write(&document)).unwrap()
+}
+
+fn old_document(own: bool, dotted: bool) -> Document {
     let mut libraries = Libraries::standard();
     let manifest = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/runtime/libraries/api.json");
     libraries.declare(Library::from_json(&fs::read_to_string(manifest).unwrap()).unwrap());
@@ -27,7 +62,7 @@ fn document(own: bool, dotted: bool) -> Document {
         NAMES.iter().map(|n| format!("on {of}{n}(a) {{ log = \"\\(log)[{of}{n} \\(a)]\" }}\n")).collect()
     };
     let engines = if dotted { handlers("engine_") } else { String::new() };
-    let source = format!("title \"Names\"\nimport api\nstate log = \"\"\n{}{engines}{PAGE}\n", handlers(""));
+    let source = format!("title \"Names\"\nimport api\nstate log = \"\"\n{}{engines}{OLD_PAGE}\n", handlers(""));
     let options =
         Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false, pixels: false };
     let mut document = compile(&source, &options).unwrap_or_else(|e| panic!("{e}\n{source}")).document;
@@ -105,10 +140,12 @@ impl Page {
 }
 
 const HEARD: &str = "[loadMore feed][change feed][key f1][keyUp f1][fieldKey up][link a.b]";
+const NEW_HEARD: &str =
+    "[engine_loadMore feed][engine_change feed][engine_key f1][engine_fieldKey up][engine_link a.b]";
 
 #[test]
 fn the_engine_calls_the_page_by_its_plain_names() {
-    let mut page = Page::driven(document(false, false));
+    let mut page = Page::driven(old_document(false, false));
     assert_eq!(page.log(), HEARD);
     assert_eq!(page.used, [Taken::Used; 4]);
     assert_eq!(page.links(), []);
@@ -116,28 +153,35 @@ fn the_engine_calls_the_page_by_its_plain_names() {
 
 #[test]
 fn a_page_with_names_of_its_own_is_called_by_the_dotted_ones() {
-    let mut page = Page::driven(document(true, true));
+    let mut page = Page::driven(old_document(true, true));
     assert_eq!(page.log(), HEARD.replace('[', "[engine_"));
     assert_eq!(page.used, [Taken::Used; 4]);
+    assert_eq!(page.links(), []);
+
+    let mut page = Page::driven(document(true));
+    assert_eq!(page.log(), NEW_HEARD);
+    assert_eq!(page.used, [Taken::Used, Taken::Unused, Taken::Used, Taken::Used], "it can't hear a key let go");
     assert_eq!(page.links(), []);
 }
 
 #[test]
 fn a_page_with_names_of_its_own_can_leave_the_engine_s_out() {
-    let mut page = Page::driven(document(true, false));
-    assert_eq!(page.log(), "");
-    assert_eq!(page.used, [Taken::Unused, Taken::Unused, Taken::Unused, Taken::Used]);
-    assert_eq!(page.links(), [Event::Named { name: "link".into(), args: vec![Value::string("a.b")] }]);
-    for name in NAMES {
-        assert!(page.view.send(name, &[Value::Int(1)]), "the app still reaches {name}");
+    for document in [document(false), old_document(true, false)] {
+        let mut page = Page::driven(document);
+        assert_eq!(page.log(), "");
+        assert_eq!(page.used, [Taken::Unused, Taken::Unused, Taken::Unused, Taken::Used]);
+        assert_eq!(page.links(), [Event::Named { name: "link".into(), args: vec![Value::string("a.b")] }]);
+        for name in NAMES {
+            assert!(page.view.send(name, &[Value::Int(1)]), "the app still reaches {name}");
+        }
+        assert_eq!(page.log(), "[change 1][link 1][loadMore 1][key 1][keyUp 1][fieldKey 1]");
     }
-    assert_eq!(page.log(), "[change 1][link 1][loadMore 1][key 1][keyUp 1][fieldKey 1]");
 }
 
 #[test]
 fn the_app_reaches_no_dotted_name() {
-    for own in [true, false] {
-        let mut page = Page::driven(document(own, own));
+    for document in [document(true), old_document(true, true), old_document(false, false)] {
+        let mut page = Page::driven(document);
         let log = page.log();
         for name in NAMES {
             assert!(!page.view.send(&format!(".{name}"), &[Value::Int(1)]), "{name}");
@@ -148,15 +192,21 @@ fn the_app_reaches_no_dotted_name() {
 
 #[test]
 fn a_reload_changes_the_names_with_the_page() {
-    let mut page = Page::driven(document(true, true));
-    for (n, own) in [(6, false), (7, true), (8, false)] {
-        page.reload(document(own, own));
+    let mut page = Page::driven(document(true));
+    let old_heard = HEARD.replace('[', "[engine_");
+    for (n, next, heard) in [
+        (6, old_document(false, false), HEARD),
+        (7, document(true), NEW_HEARD),
+        (8, old_document(false, false), HEARD),
+        (3, old_document(true, true), &*old_heard),
+        (4, document(true), NEW_HEARD),
+    ] {
+        page.reload(next);
         page.drive(n);
-        let heard = if own { HEARD.replace('[', "[engine_") } else { HEARD.into() };
-        assert_eq!(page.log(), heard, "{own}");
+        assert_eq!(page.log(), heard, "{n}");
         assert_eq!(page.links(), []);
     }
-    page.reload(document(true, false));
+    page.reload(document(false));
     page.drive(9);
     assert_eq!(page.log(), "");
     assert_eq!(page.links().len(), 1);

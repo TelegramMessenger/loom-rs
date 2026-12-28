@@ -49,7 +49,7 @@ struct Alone(Document);
 
 unsafe impl Send for Alone {}
 
-fn deep_page(components: usize, nesting: usize, (open, close): (&str, &str)) -> String {
+fn old_deep_page(components: usize, nesting: usize, (open, close): (&str, &str)) -> String {
     let mut page = String::from("title \"Deep\"\nstate taps = 0\nstate label = \"leaf\"\n");
     for c in 0..components {
         let inner = if c + 1 == components {
@@ -62,23 +62,46 @@ fn deep_page(components: usize, nesting: usize, (open, close): (&str, &str)) -> 
     page + "Level0()\n"
 }
 
+fn deep_page(nesting: usize, (open, close): (&str, &str)) -> String {
+    const LEAF: &str = "Text(label).frame(width: 40, height: 20).onTap { taps += 1 }";
+    let mut page = String::from(
+        "component Page {\n    state taps = 0\n    state label = \"leaf\"\n    Level0(label: label, $taps)\n}\n",
+    );
+    for level in 0..8 {
+        let inner = if level == 7 { LEAF.to_string() } else { format!("Level{}(label: label, $taps)", level + 1) };
+        let (open, close) = (open.repeat(nesting), close.repeat(nesting));
+        page += &format!("component Level{level}(label: string, $taps: int) {{\n{open}{inner}{close}\n}}\n");
+    }
+    page
+}
+
 #[test]
 fn the_deepest_views_lay_out_draw_and_take_the_pointer_without_recursing() {
-    play_deep(deep_page(32, 100, ("VStack { ", " }")), 3_000, 1);
+    play_deep(deep_page(15, ("VStack { ", " }")), 119, 1);
+    play_deep_old(old_deep_page(32, 100, ("VStack { ", " }")), 3_000, 1);
 }
 
 #[test]
 fn the_deepest_lists_take_the_keyboard_without_recursing() {
-    play_deep(deep_page(16, 40, ("List { if taps >= 0 { ", " } }")), 600, 600);
+    play_deep(deep_page(5, ("List { if taps >= 0 { ", " } }")), 40, 40);
+    play_deep_old(old_deep_page(16, 40, ("List { if taps >= 0 { ", " } }")), 600, 600);
 }
 
 #[test]
 fn the_deepest_groups_are_said_without_recursing() {
-    play_deep(deep_page(16, 100, ("VStack { ", " }.accessibility(role: \"groupWithChildren\")")), 1_500, 1_500);
-    play_deep(deep_page(16, 100, ("VStack { ", " }.accessibility(role: \"button\")")), 1_500, 2);
+    play_deep(deep_page(15, ("VStack { ", " }.accessibility(role: .tabs)")), 119, 120);
+    play_deep(deep_page(15, ("VStack { ", " }.accessibility(role: .button)")), 119, 2);
+    play_deep_old(old_deep_page(16, 100, ("VStack { ", " }.accessibility(role: \"groupWithChildren\")")), 1_500, 1_500);
+    play_deep_old(old_deep_page(16, 100, ("VStack { ", " }.accessibility(role: \"button\")")), 1_500, 2);
 }
 
 fn play_deep(source: String, least: usize, least_said: usize) {
+    let options = next::Options { component: Some("Page"), ..next::Options::default() };
+    let compiled = next::compile(&source, &options).unwrap_or_else(|e| panic!("{e}\n{source}"));
+    play(Alone(compiled.document), least, least_said);
+}
+
+fn play_deep_old(source: String, least: usize, least_said: usize) {
     let compiled = thread::Builder::new()
         .stack_size(1 << 28)
         .spawn(move || {
@@ -96,6 +119,10 @@ fn play_deep(source: String, least: usize, least_said: usize) {
         .unwrap()
         .join()
         .unwrap();
+    play(compiled, least, least_said);
+}
+
+fn play(compiled: Alone, least: usize, least_said: usize) {
     let outcome = thread::Builder::new()
         .stack_size(128 * 1024)
         .spawn(move || {

@@ -186,6 +186,15 @@ fn format() -> PathBuf {
 }
 
 fn compiled(source: &str) -> Document {
+    let options = next::Options { component: Some("Page"), ..next::Options::default() };
+    next::compile(source, &options).unwrap_or_else(|e| panic!("{e}\n{source}")).document
+}
+
+fn with_nothing_extra(source: &str) -> Document {
+    Document { extra: None, ..compiled(source) }
+}
+
+fn old_compiled(source: &str) -> Document {
     let libraries = Libraries::standard();
     let options =
         Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false, pixels: false };
@@ -199,11 +208,11 @@ fn a_page_compiled_in_format_3_loads_and_is_written_back_byte_for_byte() {
     let document = file::read(&bytes).unwrap();
     assert_eq!(file::write(&document), bytes);
     let source = fs::read_to_string(format().join("v3.loom")).unwrap().replace("\r\n", "\n");
-    assert_eq!(file::write(&compiled(&source)), bytes);
+    assert_eq!(file::write(&old_compiled(&source)), bytes);
 }
 
 fn with_one_key(key: PropKey) -> (Vec<u8>, usize) {
-    let mut document = compiled("Rect()");
+    let mut document = with_nothing_extra("component Page { Rectangle() }");
     let root = document.root as usize;
     document.nodes[root].props = vec![Prop { key, value: PropValue::Constant(Value::Int(7)) }];
     let bytes = file::write(&document);
@@ -234,7 +243,9 @@ fn a_key_beyond_the_first_byte_needs_format_4() {
 #[test]
 fn a_page_with_a_key_beyond_the_first_byte_round_trips_in_format_4() {
     assert!(PropKey::FlipsForRightToLeft as usize > 255);
-    let document = compiled("Image(\"arrow\").frame(width: 16, height: 16).flipsForRightToLeft()");
+    let document = with_nothing_extra(
+        "extern image arrow\ncomponent Page { Image(.arrow).frame(width: 16, height: 16).mirrored() }",
+    );
     let bytes = file::write(&document);
     assert_eq!(bytes[4..6], 4u16.to_le_bytes());
     let read = file::read(&bytes).unwrap();
@@ -248,7 +259,7 @@ fn a_page_with_a_key_beyond_the_first_byte_round_trips_in_format_4() {
 #[test]
 fn a_page_written_in_format_5_loads_and_is_written_back_byte_for_byte() {
     let source = fs::read_to_string(format().join("v5.loom")).unwrap().replace("\r\n", "\n");
-    let mut document = compiled(&source);
+    let mut document = old_compiled(&source);
     document.extra = Some(Box::new(Extra { needed: [0].into(), ..Extra::default() }));
     let bytes = fs::read(format().join("v5.page")).unwrap();
     assert_eq!(bytes[4..6], 5u16.to_le_bytes());
@@ -259,7 +270,7 @@ fn a_page_written_in_format_5_loads_and_is_written_back_byte_for_byte() {
 #[test]
 fn a_page_written_in_format_6_loads_and_is_written_back_byte_for_byte() {
     let source = fs::read_to_string(format().join("v6.loom")).unwrap().replace("\r\n", "\n");
-    let mut document = compiled(&source);
+    let mut document = old_compiled(&source);
     let is_index = |i: &Instr| matches!(i, Instr::Index | Instr::LocalIndex(..));
     let ats = document.exprs.iter().map(|e| e.code.iter().position(is_index));
     let codes = ats.enumerate().filter_map(|(expr, at)| Some(FaultCode::Index { expr: expr as i32, at: at? as u32 }));
@@ -278,11 +289,15 @@ fn a_page_written_in_format_6_loads_and_is_written_back_byte_for_byte() {
 
 #[test]
 fn an_action_that_ends_its_earlier_run_needs_format_5() {
-    let mut document = compiled("exclusive on load() { }\nText(\"x\")");
-    let action = document.handlers[0].action as usize;
+    let page = |overlap: &str| {
+        with_nothing_extra(&format!("component Page {{ Text(\"x\").onTap({overlap}: true) {{ await sleep(1) }} }}"))
+    };
+    let mut document = page("exclusive");
+    let action = document.actions.iter().position(|action| action.overlap == Overlap::Exclusive).unwrap();
     let exclusive = file::write(&document);
     assert_eq!(exclusive[4..6], 3u16.to_le_bytes());
     document.actions[action].overlap = Overlap::Latest;
+    assert_eq!(document.actions, page("latest").actions);
     let latest = file::write(&document);
     assert_eq!(latest[4..6], 5u16.to_le_bytes());
     let read = file::read(&latest).unwrap();
@@ -295,11 +310,21 @@ fn an_action_that_ends_its_earlier_run_needs_format_5() {
 }
 
 fn plain() -> Document {
-    compiled(
-        "import time\nstate user = \"\"\nstate title = \"\"\nstate n = 0\nstate ticks = 0 from time.tick(100)\n\
-         on add(by) { withAnimation(0.3) { n += by } }\n\
-         VStack { Text(user); Text(title).onTap { n = 0 } }",
-    )
+    let mut document = with_nothing_extra(
+        r#"extern source tick(every: number) -> number
+
+component Page {
+    state user = ""
+    state title = ""
+    state n = 0
+    state ticks: number = 0 from tick(100)
+    public func add(by: int) { withAnimation(.easeOut(0.3)) { n += by } }
+
+    VStack { Text(user); Text(title).onTap { n = 0 } }
+}"#,
+    );
+    assert!(sets_curve(&mut document, None));
+    document
 }
 
 fn change(source: i32, action: i32) -> Change {
@@ -308,10 +333,13 @@ fn change(source: i32, action: i32) -> Change {
 
 #[test]
 fn a_curve_for_changes_needs_format_5() {
-    let mut document = compiled("state n = 0\nText(\"x\").onTap { withAnimation(0.4) { n = 1 } }");
+    let mut document = with_nothing_extra(
+        "component Page { state n = 0; Text(\"x\").onTap { withAnimation(.easeOut(0.4)) { n = 1 } } }",
+    );
+    assert!(sets_curve(&mut document, None));
     let timed = file::write(&document);
     assert_eq!(timed[4..6], 3u16.to_le_bytes());
-    assert!(has_curve(&mut document, 0));
+    assert!(sets_curve(&mut document, Some(0)));
     let bytes = file::write(&document);
     assert_eq!(bytes[4..6], 5u16.to_le_bytes());
     let read = file::read(&bytes).unwrap();
@@ -320,16 +348,16 @@ fn a_curve_for_changes_needs_format_5() {
     let mut old = bytes.clone();
     old[4..6].copy_from_slice(&4u16.to_le_bytes());
     assert_eq!(file::read(&old).unwrap_err().message, "bad action op", "format 4 can't hold it");
-    has_curve(&mut document, 1000);
+    sets_curve(&mut document, Some(1000));
     let refused = file::read(&file::write(&document)).unwrap_err().message;
     assert!(refused.contains("index 1000 is out of range"), "{refused}");
 }
 
-fn has_curve(document: &mut Document, expr: i32) -> bool {
+fn sets_curve(document: &mut Document, expr: Option<i32>) -> bool {
     let mut found = false;
     for op in document.actions.iter_mut().flat_map(|a| &mut a.ops) {
         if let ActionOp::Animate { curve, .. } = op {
-            *curve = Some(expr);
+            *curve = expr;
             found = true;
         }
     }
@@ -338,7 +366,7 @@ fn has_curve(document: &mut Document, expr: i32) -> bool {
 
 fn extended() -> Document {
     let mut document = plain();
-    assert!(has_curve(&mut document, 0));
+    assert!(sets_curve(&mut document, Some(0)));
     for action in &mut document.actions {
         action.overlap = Overlap::Latest;
     }
