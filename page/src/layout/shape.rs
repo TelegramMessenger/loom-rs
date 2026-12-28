@@ -525,6 +525,8 @@ pub(super) fn shape_of(document: &Document, items: &Items, item: u32) -> Shape {
     }
     if !shape.pager {
         shape.selection = 0;
+    } else if let Some(page) = items.page_of(item) {
+        shape.selection = page as i64;
     }
     shape
 }

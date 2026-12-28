@@ -1,3 +1,4 @@
+use std::iter::successors;
 use std::mem;
 
 use super::shape::{Shape, shape_of, template_of};
@@ -131,6 +132,7 @@ impl Layout {
             }
             self.dirty.clear();
         }
+        self.decide_whole_pagers_again(everything);
         self.settle(env);
         let view = Size { w: self.width, h: self.height };
         let a = self.size_now(env, root, view);
@@ -284,6 +286,7 @@ impl Layout {
                             start: 0.0,
                             placed: 0,
                             columns: 1,
+                            is_whole: false,
                             free: true,
                         });
                         self.regions.len() - 1
@@ -315,6 +318,7 @@ impl Layout {
                     start: 0.0,
                     placed: 0,
                     columns,
+                    is_whole: false,
                     free: false,
                 };
                 self.mark(host);
@@ -446,6 +450,28 @@ impl Layout {
         n.set(tick, SEEN);
         if parent != NONE && n.transparent() {
             n.parent = parent;
+        }
+    }
+
+    fn decide_whole_pagers_again(&mut self, everything: bool) {
+        for r in 0..self.regions.len() {
+            let Region { host, is_whole, free, .. } = self.regions[r];
+            if free || !is_whole {
+                continue;
+            }
+            let parent = |layout: &Layout, e: u32| Some(layout.nodes[e as usize].parent).filter(|&p| p != NONE);
+            let mut around = successors(Some(host), |&e| parent(self, e));
+            if !everything && !self.resized && !around.any(|e| self.nodes[e as usize].has(self.tick, MARKED)) {
+                continue;
+            }
+            self.regions[r].is_whole = false;
+            let mut at = Some(host);
+            while let Some(e) = at {
+                let n = &mut self.nodes[e as usize];
+                (n.cached, n.overflow, n.next) = (0, false, 0);
+                at = parent(self, e);
+            }
+            self.flag_up(host);
         }
     }
 

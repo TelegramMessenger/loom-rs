@@ -2,10 +2,14 @@ use std::mem;
 
 use super::containers::in_order;
 use super::shape::rows_around;
-use super::{ANCHORS, Anchors, Env, Extent, Layout, Motion, Move, NONE, Scrolling, Size, Stood, Window};
+use super::{
+    ANCHORS, Anchors, Env, Extent, Layout, Motion, Move, NONE, ON_A_PAGE, PAGES_PASSED, Region, Scrolling, Size, Stood,
+    Window,
+};
 use crate::NodeKind;
 use crate::heights::Hint;
-use crate::items::NO_ITEM;
+use crate::items::{Items, NO_ITEM};
+use crate::limits::COLLECTION_ITEMS;
 
 impl Layout {
     pub(super) fn record(&mut self, e: u32, width: f64, height: f64, page: f64) {
@@ -222,7 +226,6 @@ impl Layout {
             let turned = across && n.right_to_left();
             let shape = self.shapes[n.shape as usize];
             let frame = n.frame;
-            let count = self.count(e) as i64;
             let still = !across && !shape.pager;
             let mut moved = false;
             let anchors = self.scrolls[k].anchors;
@@ -278,6 +281,8 @@ impl Layout {
             }
             let opened = mem::replace(&mut s.opened, true);
             if shape.pager {
+                let count = self.page_count(e);
+                let s = &mut self.scrolls[k];
                 let selected = shape.selection.clamp(0, (count - 1).max(0));
                 let target = (selected as f64 * s.page).clamp(0.0, max);
                 let shown = mem::replace(&mut s.selected, selected);
@@ -357,6 +362,10 @@ impl Layout {
             }
             rows.clear();
             rows.extend(env.items.children(item).iter().map(|&x| env.items.row_index(x)));
+            if self.shape(host).pager {
+                self.follow_pages(env.items, r, &rows);
+                continue;
+            }
             let spacing = self.row_gap(host);
             let columns = self.regions[r].columns.max(1);
             let len = self.regions[r].list.len;
@@ -495,6 +504,55 @@ impl Layout {
         self.region_rows = rows;
     }
 
+    fn follow_pages(&mut self, items: &Items, r: usize, built: &[u64]) {
+        let Region { item, host, list, is_whole, .. } = self.regions[r];
+        let k = self.nodes[host as usize].scroll as usize;
+        self.windows.retain(|w| w.item != item);
+        if list.len == 0 || k >= self.scrolls.len() {
+            return;
+        }
+        let s = &self.scrolls[k];
+        let width = s.page;
+        let last = list.len - 1;
+        let shown_at = |x: f64| {
+            let page = if width > 0.0 { x / width } else { s.selected as f64 };
+            let page = if (page - page.round()).abs() < ON_A_PAGE { page.round() } else { page };
+            ((page.floor() as u64).min(last), (page.ceil() as u64).min(last) + 1)
+        };
+        let beside = |(from, to): (u64, u64), pages: u64| (from.saturating_sub(pages), (to + pages).min(list.len));
+        let mut aim = shown_at(s.near(width));
+        let mut pin = items.pinned_row(item).map_or((0, 0), |row| (row, row + 1));
+        let now = shown_at(s.at);
+        let both = (aim.0.min(now.0), aim.1.max(now.1));
+        if both.1 - both.0 <= PAGES_PASSED {
+            aim = both;
+        } else if pin.0 == pin.1 {
+            pin = now;
+        }
+        let (mut build, mut keep, mut leave) = (beside(aim, 1), beside(aim, 2), beside(aim, 3));
+        if is_whole {
+            build = (0, list.len.min(COLLECTION_ITEMS as u64));
+            (keep, leave) = (build, build);
+        }
+        let has = |(from, to): (u64, u64)| {
+            let within = built.partition_point(|&x| x < to) - built.partition_point(|&x| x < from);
+            within as u64 == to - from
+        };
+        let is_near = |x: &u64| (leave.0..leave.1).contains(x) || (pin.0..pin.1).contains(x);
+        if !has(build) || !has(pin) || !built.iter().all(is_near) {
+            let scrolls = !built.is_empty();
+            let window = Window { item, from: build.0, to: build.1, keep, pin, top: now.0, sticks: false, scrolls };
+            self.windows.push(window);
+        }
+        let from = built.partition_point(|&x| x < build.0);
+        let ready = built[from..].iter().zip(build.0..).take_while(|(a, b)| **a == *b).count() as u64;
+        let extent = &mut self.scrolls[k].extent;
+        extent.ready_from = build.0 as f64 * width;
+        if build.0 + ready < list.len {
+            extent.ready_to = (build.0 + ready) as f64 * width;
+        }
+    }
+
     pub(super) fn row_gap(&self, host: u32) -> f64 {
         let shape = self.shape(host);
         if shape.grid {
@@ -514,8 +572,14 @@ impl Layout {
     pub(super) fn row_place(&self, scroll: u32, r: usize, row: u64) -> Option<(f64, f64, bool)> {
         let region = self.regions.get(r).filter(|g| !g.free)?;
         let host = region.host;
-        if host == NONE || !self.in_tree(host) || !self.inside(host, scroll) || row >= region.list.len {
+        let is_inside = host != NONE && (host == scroll || self.inside(host, scroll));
+        if !is_inside || !self.in_tree(host) || row >= region.list.len {
             return None;
+        }
+        if self.shape(host).pager {
+            let k = self.nodes[host as usize].scroll as usize;
+            let width = self.scrolls.get(k)?.page;
+            return Some((row as f64 * width, width, true));
         }
         let across = self.nodes[scroll as usize].kind == NodeKind::Hscroll;
         let mut span: Option<(f64, f64)> = None;

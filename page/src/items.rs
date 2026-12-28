@@ -502,6 +502,8 @@ pub fn slot_bit(slot: usize) -> u64 {
     1 << slot.min(63)
 }
 
+pub const BY_KEY: &str = "byKey";
+
 pub const ENVIRONMENT: u64 = 1 << 63;
 
 fn asking(exprs: &[Expr]) -> Vec<bool> {
@@ -578,6 +580,43 @@ struct Plan {
     heads_with_outer: bool,
     numbers_headings: bool,
     lifted: bool,
+    fills_pager: bool,
+    pages_by_key: bool,
+}
+
+struct Pager {
+    item: u32,
+    id: u64,
+    chosen: Value,
+    list: Option<LongList>,
+    page: u64,
+}
+
+fn makes_one_view(document: &Document, node: i32) -> bool {
+    let node = &document.nodes[node as usize];
+    match node.kind {
+        NodeKind::ForEach => false,
+        NodeKind::Conditional => node.children.len() == 2 && node.children.iter().all(|&c| makes_one_view(document, c)),
+        NodeKind::Group | NodeKind::Bind => matches!(node.children[..], [only] if makes_one_view(document, only)),
+        _ => node.prop(PropKey::Hidden).is_none(),
+    }
+}
+
+fn pages_of(document: &Document, pager: &Node) -> Option<usize> {
+    let mut inside = pager;
+    loop {
+        let &[only] = &inside.children[..] else { return None };
+        inside = &document.nodes[only as usize];
+        match inside.kind {
+            NodeKind::Group | NodeKind::Bind => {}
+            NodeKind::ForEach => {
+                let is_paged = inside.prop(PropKey::OnMove).is_none()
+                    && matches!(inside.children[..], [page] if makes_one_view(document, page));
+                return is_paged.then_some(only as usize);
+            }
+            _ => return None,
+        }
+    }
 }
 
 const CLOSURES_IN_A_KEY: usize = 8;
@@ -703,6 +742,13 @@ impl Plans {
                     Some(PropValue::Constant(_)) => plan.key = KEY_FIXED,
                     _ => {}
                 }
+            }
+        }
+        for (n, node) in document.nodes.iter().enumerate().filter(|(_, node)| node.kind == NodeKind::Hscroll) {
+            let Some(PropValue::Constant(pager)) = node.prop(PropKey::Pager) else { continue };
+            nodes[n].pages_by_key = pager.as_str() == Some(BY_KEY);
+            if let Some(pages) = pages_of(document, node).filter(|_| pager.is_truthy()) {
+                nodes[pages].fills_pager = true;
             }
         }
         let mut order = Vec::with_capacity(document.nodes.len());
@@ -1033,6 +1079,7 @@ pub struct Items {
     walk: Vec<(u32, bool)>,
     doomed: Vec<u32>,
     buffer: Vec<Value>,
+    pagers: Vec<Pager>,
     headers: Vec<(u32, Option<u64>, bool)>,
     spare: Vec<u32>,
     matched: Vec<(u32, bool)>,
@@ -1137,6 +1184,7 @@ impl Items {
             walk: Vec::new(),
             doomed: Vec::new(),
             buffer: Vec::new(),
+            pagers: Vec::new(),
             headers: Vec::new(),
             spare: Vec::new(),
             matched: Vec::new(),
@@ -1719,6 +1767,7 @@ impl Items {
         self.root = self.create(cx.document.root as u32, 0, NO_ITEM, false);
         self.fill.push(self.root);
         self.finish(cx);
+        self.find_pages(cx);
     }
 
     pub fn update(&mut self, cx: &mut Cx, changed: u64, edits: Vec<RowEdit>) {
@@ -1753,6 +1802,7 @@ impl Items {
         }
         self.go_through(cx, changed);
         self.settle_instances(cx);
+        self.find_pages(cx);
         if self.is_failing || self.remembers_told {
             self.settle_mistakes(cx);
         }
@@ -2055,6 +2105,10 @@ impl Items {
                     self.items[i].values.push(v);
                 }
             }
+            if plan.pages_by_key {
+                let id = self.items[i].id;
+                self.pagers.push(Pager { item: at, id, chosen: Value::Null, list: None, page: 0 });
+            }
             let start = self.fill.len();
             match kind {
                 NodeKind::Conditional => {
@@ -2313,7 +2367,12 @@ impl Items {
             let it = &self.items[p as usize];
             let node = &cx.document.nodes[it.node as usize];
             if it.role != Role::Row && !node.kind.is_transparent() {
-                return matches!(node.kind, NodeKind::List | NodeKind::Hlist).then_some(node);
+                let is_lazy = match node.kind {
+                    NodeKind::List | NodeKind::Hlist => true,
+                    NodeKind::Hscroll => cx.plans.nodes[self.items[at as usize].node as usize].fills_pager,
+                    _ => false,
+                };
+                return is_lazy.then_some(node);
             }
             p = it.parent;
         }
@@ -3716,6 +3775,67 @@ impl Items {
     pub fn window(&mut self, cx: &mut Cx, window: &Window, edits: &[RowEdit]) {
         cx.machine.see_page(cx.program, cx.slots);
         self.within(cx, window.item, |items, cx| items.window_within(cx, window, edits));
+        self.find_pages(cx);
+    }
+
+    fn find_pages(&mut self, cx: &mut Cx) {
+        if self.pagers.is_empty() {
+            return;
+        }
+        let mut pagers = mem::take(&mut self.pagers);
+        pagers.retain_mut(|pager| {
+            if !self.is_built(pager.item, pager.id) {
+                return false;
+            }
+            let chosen = self.value_of(cx.document, pager.item, PropKey::Value).unwrap_or_default();
+            let loops = self.loop_of(cx.document, pager.item);
+            let list = loops.and_then(|at| self.lazy(at));
+            let has_changed = loops.is_some_and(|at| self.items[at as usize].flags != 0);
+            if chosen == pager.chosen && list == pager.list && !has_changed {
+                return true;
+            }
+            let page = loops.and_then(|at| match list {
+                _ if chosen.is_null() => None,
+                Some(_) => self.row_with_key(cx, at, &chosen, &mut { ROWS_READ_FOR_A_KEY }),
+                None => self.rows_with_key(at, &chosen).next().map(|row| self.row_index(row)),
+            });
+            (pager.chosen, pager.list) = (chosen, list);
+            if mem::replace(&mut pager.page, page.unwrap_or(0)) != pager.page {
+                self.flag(pager.item, PROPS);
+            }
+            true
+        });
+        self.pagers = pagers;
+    }
+
+    fn loop_of(&self, document: &Document, pager: u32) -> Option<u32> {
+        let mut at = pager;
+        loop {
+            at = *self.children(at).first()?;
+            match document.nodes[self.node(at) as usize].kind {
+                NodeKind::ForEach => return Some(at),
+                kind if kind.is_transparent() => {}
+                _ => return None,
+            }
+        }
+    }
+
+    pub fn page_of(&self, pager: u32) -> Option<u64> {
+        self.pagers.iter().find(|one| one.item == pager && one.id == self.id(pager)).map(|one| one.page)
+    }
+
+    pub fn key_of_page(&mut self, cx: &mut Cx, pager: u32, page: u64) -> Option<Value> {
+        let at = self.loop_of(cx.document, pager)?;
+        if let Some(&row) = self.children(at).iter().find(|&&row| self.row_index(row) == page) {
+            return Some(self.key(row).clone());
+        }
+        let list = self.lazy(at)?;
+        cx.machine.see_page(cx.program, cx.slots);
+        self.within(cx, at, |items, cx| {
+            let row = items.read(cx, list.id, page, 1).pop()?;
+            items.prefix(cx, at);
+            Some(items.guess_key(cx, at, row, page as usize))
+        })
     }
 
     fn window_within(&mut self, cx: &mut Cx, window: &Window, edits: &[RowEdit]) {

@@ -41,7 +41,7 @@ impl Layout {
 
     pub fn short_of_rows(&self, item: u32) -> bool {
         let Some(s) = self.scrolls.get(self.nodes[item as usize].scroll as usize) else { return false };
-        if !self.regions.iter().any(|r| !r.free && self.owner(r.host) == item) {
+        if !self.regions.iter().any(|r| !r.free && (self.owner(r.host) == item || r.host == item)) {
             return false;
         }
         let f = self.nodes[item as usize].frame;
@@ -636,7 +636,7 @@ impl Layout {
         }
         let page = (rest / s.page).round();
         let paged = if (rest - page * s.page).abs() <= 0.5 && rest != old_rest {
-            let last = (self.count(item) as i64 - 1).max(0);
+            let last = (self.page_count(item) - 1).max(0);
             Some(Paged::Settling((page as i64).clamp(0, last)))
         } else if at != old_at {
             Some(Paged::Moving(at / s.page))

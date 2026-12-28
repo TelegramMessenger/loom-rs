@@ -1,3 +1,4 @@
+use loom_page::items::BY_KEY;
 use loom_page::{BinaryOp, Builtin, EachOp, Instr, Node, NodeKind, Prop, PropKey, PropValue, Value, vm};
 
 use super::actions::append;
@@ -284,16 +285,17 @@ impl<'a> Writer<'a> {
 
     fn pager(&mut self, view: &'a BuiltIn, scope: &Scope<'a>, props: &mut Vec<Prop>) -> Result<Option<Changes<'a>>> {
         let Some(page) = written(view, "page") else { return Err(later(view.place, "This Pager")) };
-        props.push(Prop::new(PropKey::Pager, PropValue::Constant(Value::Bool(true))));
         let views = view.block.as_ref().map_or(&[][..], |block| &block.views);
-        let keyed = match views {
-            [View::For { each, .. }] => Some(each),
-            _ if views.iter().all(|view| matches!(view, View::BuiltIn(_) | View::Component(_))) => None,
-            _ => return Err(later(view.place, "A Pager with these pages")),
-        };
-        if let Some(each) = keyed {
-            let values = self.keys_of(each, scope)?;
-            return self.by_place(page, values, scope, props, |this, scope| this.keys_of(each, scope)).map(Some);
+        let is_keyed = matches!(views, [View::For { .. }]);
+        if !is_keyed && !views.iter().all(|view| matches!(view, View::BuiltIn(_) | View::Component(_))) {
+            return Err(later(view.place, "A Pager with these pages"));
+        }
+        let pages = if is_keyed { Value::string(BY_KEY) } else { Value::Bool(true) };
+        props.push(Prop::new(PropKey::Pager, PropValue::Constant(pages)));
+        if is_keyed {
+            let (code, changes) = self.chosen(page, scope)?;
+            props.push(Prop::new(PropKey::Value, self.settled(code)));
+            return Ok(Some(changes));
         }
         let ty = match page {
             Written::Expr(page) => &page.ty,
@@ -315,20 +317,6 @@ impl<'a> Writer<'a> {
         let (code, changes) = self.chosen(page, scope)?;
         props.push(Prop::new(PropKey::Value, self.settled(code)));
         Ok(Some(changes))
-    }
-
-    fn keys_of(&mut self, each: &'a checked::For<View>, scope: &Scope<'a>) -> Result<Vec<Instr>> {
-        let mut code = self.code(&each.list, scope)?;
-        let Some(key) = &each.key else { return Ok(code) };
-        let base = scope.count;
-        let mut inside = scope.at(base + EachOp::Map.frame() as i32);
-        inside.bind(each.item, Bound::Local(base));
-        if let Some(index) = each.index {
-            inside.bind(index, Bound::Local(base + 1));
-        }
-        let key = self.expression(key, &inside)?;
-        code.push(self.long(Instr::Each(EachOp::Map, key, base as u8), each.place));
-        Ok(code)
     }
 
     pub(super) fn columns(&mut self, view: &'a BuiltIn, scope: &Scope<'a>, props: &mut Vec<Prop>) -> Result<()> {

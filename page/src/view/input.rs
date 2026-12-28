@@ -3,7 +3,7 @@ use std::mem;
 use std::rc::Rc;
 
 use super::drag::Drag;
-use super::{Event, Place, View};
+use super::{Cx, Event, Place, View};
 use crate::drawing::{Content, ControlKind, IS_DISABLED};
 use crate::items::NO_ITEM;
 use crate::keys::{self, Key as Press, Taken};
@@ -402,8 +402,10 @@ impl View {
                 if page != selected {
                     if let Some(slot) = binding {
                         self.set(slot, Value::Int(page));
-                    } else if let Some(action) = on_change {
-                        self.perform(action, item, &scope, &[Value::Int(page)]);
+                    } else if let Some(action) = on_change
+                        && let Some(chosen) = self.value_of_page(item, page)
+                    {
+                        self.perform(action, item, &scope, &[chosen]);
                     }
                 }
                 if let Some(action) = on_page {
@@ -425,6 +427,15 @@ impl View {
         }
         self.drag_scrolled(id, at, rest);
         true
+    }
+
+    fn value_of_page(&mut self, pager: u32, page: i64) -> Option<Value> {
+        let View { logic, document, slots, machine, work, items, .. } = self;
+        if items.page_of(pager).is_none() {
+            return Some(Value::Int(page));
+        }
+        let mut cx = Cx { document, plans: &logic.plans, program: &logic.program, machine, slots, work };
+        items.key_of_page(&mut cx, pager, page as u64)
     }
 
     fn drag_scrolled(&mut self, id: u64, at: f64, rest: f64) {

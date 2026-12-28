@@ -132,6 +132,8 @@ pub enum Paged {
 }
 
 const ANCHORS: usize = 3;
+const PAGES_PASSED: u64 = 16;
+const ON_A_PAGE: f64 = 1e-6;
 const NO_ROW: u64 = u64::MAX;
 const PAGE_OVERLAP: f64 = 24.0;
 const LINE: f64 = 0.15;
@@ -351,6 +353,7 @@ struct Region {
     start: f64,
     placed: u64,
     columns: u64,
+    is_whole: bool,
     free: bool,
 }
 

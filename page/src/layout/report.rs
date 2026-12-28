@@ -8,12 +8,27 @@ use crate::{NodeKind, Record, Value};
 impl Layout {
     pub fn selected(&self, item: u32) -> i64 {
         let n = &self.nodes[item as usize];
-        let last = (self.count(item) as i64 - 1).max(0);
+        let last = (self.page_count(item) - 1).max(0);
         self.shapes[n.shape as usize].selection.clamp(0, last)
     }
 
+    pub(super) fn pages_in(&self, pager: u32) -> Option<usize> {
+        let is_live = |item: u32, id: u64| self.nodes.get(item as usize).is_some_and(|n| n.live && n.id == id);
+        self.shape(pager).pager.then_some(())?;
+        self.regions.iter().position(|r| !r.free && r.host == pager && r.parent.0 == NONE && is_live(r.item, r.id))
+    }
+
+    pub(super) fn page_count(&self, pager: u32) -> i64 {
+        self.pages_in(pager).map_or(self.count(pager) as i64, |r| self.regions[r].list.len as i64)
+    }
+
     pub fn selected_child(&self, item: u32) -> Option<u32> {
-        (self.count(item) > 0).then(|| self.kid(item, self.selected(item) as usize))
+        let selected = self.selected(item);
+        if self.pages_in(item).is_none() {
+            return (self.count(item) > 0).then(|| self.kid(item, selected as usize));
+        }
+        let mut pages = (0..self.count(item)).map(|i| self.kid(item, i));
+        pages.find(|&page| self.nodes[page as usize].row == selected as u64)
     }
 
     pub fn listed(&self) -> &[u32] {

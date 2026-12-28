@@ -359,6 +359,8 @@ Pager($string | int | T) { … }
 
 Shows one of its views at a time, and a swipe turns to the next. The state holds the key of the page, as its `for` says, or its number, from 0, when the pages stand there one by one. Pages with an `.id`, an `if` among them, or a `for` beside another page [don't work](../../instead.md#placing).
 
+Like a list, it builds only the pages near the one it shows, when it has a height and a width and each page is one view: that page and the next one on each side. Without a height it builds all of them. So it does in an `HStack` without `.grow()` or a width, where it is as wide as its widest page, and when a page is an `if` without `else`.
+
 <!--
 shows Page 1 of 2
 scroll 400

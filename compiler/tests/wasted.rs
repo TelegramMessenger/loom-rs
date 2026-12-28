@@ -1,5 +1,5 @@
 use std::alloc::{GlobalAlloc, Layout, System};
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::ops::Sub;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -13,7 +13,7 @@ use loom_page::layout::TextSize;
 use loom_page::look::Theme;
 use loom_page::numbers::Counter;
 use loom_page::view::{Event, Logic, View};
-use loom_page::{Document, LongList, Record, Value};
+use loom_page::{Document, LongList, PropKey, Record, Value};
 
 struct Counting;
 
@@ -45,6 +45,7 @@ struct Seen {
     calls: Cell<u64>,
     told: Cell<u64>,
     broken: Cell<Option<u64>>,
+    listed: RefCell<Option<Vec<Value>>>,
 }
 
 struct App(Rc<Seen>);
@@ -83,6 +84,9 @@ impl Host for App {
     fn read_rows(&mut self, _: u64, first: u64, count: u64) -> Vec<Value> {
         self.0.asked.set(self.0.asked.get() + 1);
         self.0.read.set(self.0.read.get() + count);
+        if let Some(rows) = &*self.0.listed.borrow() {
+            return rows.iter().skip(first as usize).take(count as usize).cloned().collect();
+        }
         (first..first + count).map(|id| row(id, self.0.broken.get())).collect()
     }
 
@@ -309,7 +313,6 @@ fn a_list_costs_what_is_on_the_screen() {
 }
 
 #[test]
-#[should_panic(expected = "A3: 50000 pages prepared, 50000 read")]
 fn a_pager_builds_only_the_neighbors_of_its_page() {
     let (_, opened) = showing("state at = 0", "Pager($at) { for r in rows key r.id { Text(r.title) } }", long(ROWS));
     let Done { prepared, read, .. } = opened;
@@ -333,7 +336,214 @@ fn a_list_in_a_scroll_view_in_another_builds_only_what_is_near_the_screen() {
     assert!(prepared <= SHOWN, "A4: {prepared} rows prepared");
 }
 
+#[derive(Debug, PartialEq)]
+struct Paged {
+    selected: i64,
+    at: f64,
+    max: f64,
+    frame: [f64; 4],
+    states: Vec<Value>,
+    shown: Vec<(f64, f64, String)>,
+}
+
+impl Page {
+    fn pager(&self) -> Option<u32> {
+        let is_pager = |item: u32| {
+            let node = &self.view.document().nodes[self.view.items().node(item) as usize];
+            node.prop(PropKey::Pager).is_some()
+        };
+        self.view.drawing().unwrap().entries().iter().map(|e| e.item).find(|&item| is_pager(item))
+    }
+
+    fn paged(&self) -> Option<Paged> {
+        let layout = self.view.layout().unwrap();
+        let pager = self.pager()?;
+        let frame = layout.frame(pager);
+        let at = layout.position(pager).unwrap();
+        let items = self.view.items();
+        let entries = self.view.drawing().unwrap().entries();
+        let texts = entries.iter().filter(|e| {
+            let page = entries.get(e.parent as usize);
+            page.is_some_and(|page| page.item == pager)
+        });
+        let mut shown = Vec::new();
+        for text in texts {
+            let place = layout.frame(text.item);
+            if place.x < at + frame.width - 0.01 && place.x + place.width > at + 0.01 {
+                shown.push((place.x, place.width, items.values(text.item)[0].text()));
+            }
+        }
+        Some(Paged {
+            selected: layout.selected(pager),
+            at,
+            max: layout.extent(pager).unwrap().max,
+            frame: [frame.x, frame.y, frame.width, frame.height],
+            states: ["at", "turns"].map(|name| self.view.slots()[self.slot(name)].clone()).to_vec(),
+            shown,
+        })
+    }
+
+    fn turn(&mut self, at: f64, rest: f64) {
+        let Some(pager) = self.pager() else { return };
+        let id = self.view.items().id(pager);
+        self.view.scrolled(id, at, rest);
+        self.settle();
+    }
+}
+
+#[test]
+fn a_pager_does_with_the_pages_near_its_page_what_it_does_with_all_of_them() {
+    let mut random = Random(asked_for("LOOM_PAGED_SEED", 0x9e37_79b9_7f4a_7c15));
+    for round in 0..asked_for("LOOM_PAGED_ROUNDS", 80) {
+        let key = random.one_of(&["r.id", "\"r\\(r.id)\""]);
+        let first = if key == "r.id" { "3" } else { "\"r3\"" };
+        let size = random.one_of(&[
+            ".frame(width: wide, height: 90)",
+            ".frame(height: 90)",
+            ".frame(width: wide)",
+            ".grow()",
+            ".frame(height: 90).grow(wide > 200 ? 1 : 0)",
+            "",
+        ]);
+        let heard = random.one_of(&["", ".onChange { now => turns += 1; at = now }"]);
+        let page = random.one_of(&[
+            "Text(r.title)",
+            "let word = r.title Text(word)",
+            "if r.id % 2 == 0 { Text(r.title) } else { Text(\"odd \\(r.id)\") }",
+            "Text(r.title).frame(width: 60 + r.id % 3 * 20, height: 20 + r.id % 5 * 10)",
+        ]);
+        let around = random.one_of(&[
+            "VStack { PAGER Text(\"below\") }",
+            "PAGER",
+            "VStack { if shows { PAGER } }.fillHeight()",
+            "VStack { PAGER Text(\"below\") }.direction(.rightToLeft)",
+            "HStack { Text(\"before\") PAGER }",
+        ]);
+        let is_inside = random.below(3) == 0;
+        let written = |page: &str| {
+            let pager = format!("Pager($at) {{ for r in rows key {key} {{ {page} }} }}{heard}{size}");
+            let states =
+                format!("state at = {first} state turns = 0 state wide = 200 state shows = true state yes = true");
+            let tree = around.replace("PAGER", &pager);
+            if is_inside {
+                let given = "rows: [Row], $at: K, $turns: int, wide: int, shows: bool, yes: bool";
+                let given = given.replace('K', if key == "r.id" { "int" } else { "string" });
+                return format!(
+                    "component Part({given}) {{ {tree} }}
+component Main {{ state rows: [Row] = [] {states} Part(rows: rows, $at, $turns, wide: wide, shows: shows, yes: yes) }}"
+                );
+            }
+            format!("component Main {{ state rows: [Row] = [] {states} {tree} }}")
+        };
+        let sources = [written(page), written(&format!("if yes {{ {page} }}"))];
+        let is_long = random.below(2) == 0;
+        let mut rows: Vec<Value> = (0..5 + random.below(40)).map(|id| row(id, None)).collect();
+        let mut pages = sources.each_ref().map(|source| {
+            let mut page = Page::open(converted(source), &[]);
+            *page.seen.listed.borrow_mut() = Some(rows.clone());
+            let given = if is_long { long(rows.len() as u64) } else { Value::list(rows.clone()) };
+            page.set("rows", given);
+            page
+        });
+        let mut done = Vec::new();
+        for next in (100..).take(12) {
+            assert_eq!(pages[0].paged(), pages[1].paged(), "round {round}, {is_long}, {done:?}\n{}", sources[0]);
+            let wide = pages[0].paged().map_or(200.0, |paged| paged.frame[2]);
+            let what = random.below(9);
+            let (some, other) = (random.below(1 << 40), random.below(1 << 40));
+            let len = rows.len() as u64;
+            done.push((what, some % 100, other % 100));
+            let mut changes = Vec::new();
+            match what {
+                0 => rows.insert((some % (len + 1)) as usize, row(next, None)),
+                1 if len > 1 => drop(rows.remove((some % len) as usize)),
+                _ => {}
+            }
+            match what {
+                0 => changes.push((some % (len + 1), 0, 1)),
+                1 if len > 1 => changes.push((some % len, 1, 0)),
+                _ => {}
+            }
+            for page in &mut pages {
+                *page.seen.listed.borrow_mut() = Some(rows.clone());
+                match what {
+                    0 | 1 if is_long && !changes.is_empty() => {
+                        page.view.rows_changed(LIST, &changes).unwrap();
+                        page.settle();
+                    }
+                    0 | 1 => drop(page.set("rows", Value::list(rows.clone()))),
+                    2 | 3 => {
+                        let id = (some % (len + 2)) as i64;
+                        let id = if key == "r.id" { Value::Int(id) } else { Value::string(&format!("r{id}")) };
+                        page.set("at", id);
+                    }
+                    4 => drop(page.set("wide", Value::Int(100 + 25 * (some % 5) as i64))),
+                    5 => drop(page.set("shows", Value::Bool(some % 3 != 0))),
+                    6 => {
+                        let to = (some % len) as f64 * wide;
+                        page.turn(to, to);
+                    }
+                    _ => {
+                        let most = (len - 1) as f64 * wide;
+                        let from = page.paged().map_or(0.0, |paged| paged.at);
+                        let at = (from + (some % 21) as f64 / 10.0 * wide - wide).clamp(0.0, most);
+                        page.turn(at, at);
+                        if other % 2 == 0 {
+                            let to = (at / wide).round() * wide;
+                            page.turn(to, to);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_pager_over_a_long_list_finds_its_page_by_its_key() {
+    let mut page = Page::open(
+        main("state at = 40 state turns = 0", "Pager($at) { for r in rows key r.id { Text(r.title) } }"),
+        &[],
+    );
+    page.set("rows", long(ROWS));
+    let shown = |page: &Page| {
+        let paged = page.paged().unwrap();
+        (paged.selected, paged.at, paged.states[0].clone(), paged.shown.into_iter().map(|t| t.2).collect::<Vec<_>>())
+    };
+    assert_eq!(shown(&page), (40, 12_000.0, Value::Int(40), vec!["Row 40".to_owned()]));
+    let turned = page.during(|page| page.turn(12_300.0, 12_300.0));
+    assert_eq!(shown(&page), (41, 12_300.0, Value::Int(41), vec!["Row 41".to_owned()]));
+    assert_eq!((turned.prepared, turned.read), (1, 1));
+    let turned = page.set("at", Value::Int(42));
+    assert_eq!(shown(&page), (42, 12_600.0, Value::Int(42), vec!["Row 42".to_owned()]));
+    assert_eq!((turned.prepared, turned.read), (1, 1));
+    assert_eq!(page.idle(), NOTHING);
+}
+
 const EACH: &str = "for r in rows key r.id { Text(r.title) }";
+
+#[test]
+fn a_pager_that_gets_a_size_later_lets_go_of_the_pages_far_away() {
+    let pager = "Pager($at) { for r in rows key r.id { Text(r.title) } }";
+    let built = |page: &Page| page.view.items().len();
+    let states = "state at = 0 state isWide = false";
+    let tree = format!("HStack {{ Text(\"a\") {pager}.frame(height: 90).grow(isWide ? 1 : 0) }}");
+    let (mut page, opened) = showing(states, &tree, in_state(300));
+    assert_eq!(opened.prepared, 300);
+    page.set("isWide", Value::Bool(true));
+    assert!(built(&page) < 30, "{} items with a width", built(&page));
+    assert_eq!(page.idle(), NOTHING);
+    page.set("isWide", Value::Bool(false));
+    assert!(built(&page) > 300, "{} items without a width", built(&page));
+
+    let (mut page, _) = showing(states, pager, in_state(300));
+    assert!(built(&page) < 30, "{} items", built(&page));
+    for (height, is_whole) in [(f64::INFINITY, true), (300.0, false), (f64::INFINITY, true), (200.0, false)] {
+        page.during(|page| page.view.resize(300.0, height, 1.0));
+        assert_eq!(built(&page) > 300, is_whole, "{} items in a height of {height}", built(&page));
+        assert_eq!(page.idle(), NOTHING);
+    }
+}
 
 fn heights_of_scrolls(page: &Page) -> Vec<f64> {
     let layout = page.view.layout().unwrap();
@@ -771,7 +981,7 @@ const LISTS: [&str; 8] = [
     "List(columns: .fit(90)) { @ }",
     "List(anchor: .end) { @ }",
     "List(.horizontal) { @ }",
-    "Pager($page) { @ }",
+    "Pager($page) { @ }.frame(height: 90)",
     "List { @ }.padding(8)",
 ];
 
@@ -815,10 +1025,15 @@ fn a_random_page_with_a_list_builds_about_what_it_shows() {
         let (near, far) = (random.one_of(&AROUND), random.one_of(&AROUND));
         let tree = put(far, &put(near, &put(list, &put(inside, &rows))));
         let is_long = random.below(2) == 0;
-        if list.starts_with("Pager") || inside.contains("Stack {") {
+        let is_pager = list.starts_with("Pager");
+        let has_pages_of_many = rows.contains("two") || inside.contains("for a in");
+        let has_no_width = tree.contains(".horizontal") || [near, far].contains(&"HStack { Text(\"a\") @ }");
+        if is_pager && (has_pages_of_many || has_no_width) || inside.contains("Stack {") {
             continue;
         }
-        let source = format!("// converted\n{TYPES}component Main {{ state rows: [Row] = [] state n = 0 {tree} }}");
+        let source = format!(
+            "// converted\n{TYPES}component Main {{ state rows: [Row] = [] state n = 0 state page = 0 {tree} }}"
+        );
         let options = next::Options { component: Some("Main"), ..next::Options::default() };
         let Ok(compiled) = next::compile(&source, &options) else { continue };
         let mut page = Page::open(compiled.document, &[]);

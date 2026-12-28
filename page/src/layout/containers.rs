@@ -454,6 +454,12 @@ impl Layout {
         origin: (f64, f64),
     ) -> Option<Answer> {
         let (mut w, mut h) = (inner.w, inner.h);
+        let region = self.pages_in(e);
+        if let Some(r) = region
+            && !place
+        {
+            self.regions[r].is_whole |= !w.is_finite() || !h.is_finite();
+        }
         if !w.is_finite() || !h.is_finite() {
             let sizes = self.batch(env, e, inner)?;
             let most_w = sizes.iter().map(|a| a.w).fold(0.0, f64::max);
@@ -467,11 +473,12 @@ impl Layout {
             }
         }
         if place {
-            let count = self.count(e);
-            for i in 0..count {
+            for i in 0..self.count(e) {
                 let c = self.kid(e, i);
-                self.put(c, origin.0 + i as f64 * w, origin.1, w, h);
+                let page = if region.is_some() { self.nodes[c as usize].row } else { i as u64 };
+                self.put(c, origin.0 + page as f64 * w, origin.1, w, h);
             }
+            let count = self.page_count(e);
             let pad = self.shape(e).padding;
             self.record(e, count as f64 * w + pad.h(), h + pad.v(), w);
         }
