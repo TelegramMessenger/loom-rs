@@ -138,6 +138,30 @@ Text(isHeld ? "Recording" : "Hold to record")
 
 Runs when the pointer comes, with `e.inside` as `true`, and when it leaves, with `false`. To only look different, a view needs [no action](drawing.md#under-the-pointer).
 
+`e.x` and `e.y` are where the pointer is in the view, measured as for `.onTap`. A block that reads one of them also runs each time that place changes, with `e.inside` as `true`. The place also changes when the view moves under a pointer that stands still, as a row does in a list that scrolls. When the pointer leaves, they are the last place inside:
+
+<!--
+pointAt 30 20
+shows At 30
+pointAt 60 20
+shows At 60
+pointAt 300 20
+shows Nothing
+-->
+```loom
+state at: number? = nil
+
+VStack(alignment: .leading) {
+    Rectangle()
+        .fill(.accent)
+        .frame(width: 100, height: 40)
+        .onHover { e => at = e.inside ? e.x : nil }
+    if let x = at { Text("At \(x)") } else { Text("Nothing") }
+}
+```
+
+Both go on while a button is held, beside `.onDrag` and `.onPress`. A finger counts from when it touches the view until it lifts.
+
 ### `.onDrag`
 
 ```text

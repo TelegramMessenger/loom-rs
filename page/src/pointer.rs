@@ -569,6 +569,23 @@ impl Press {
     }
 }
 
+struct Hovered {
+    target: Target,
+    heard: Heard,
+    place: Option<(f64, f64)>,
+}
+
+fn place_in(scene: &Scene, hit: &Hit) -> (f64, f64) {
+    (logical(scene, hit.item, hit.x), hit.y)
+}
+
+fn hovering(inside: bool, place: Option<(f64, f64)>) -> Vec<Value> {
+    match place {
+        Some((x, y)) => vec![Value::Bool(inside), number(x), number(y)],
+        None => vec![Value::Bool(inside)],
+    }
+}
+
 #[derive(Default)]
 pub struct Pointing {
     finder: Finder,
@@ -579,8 +596,8 @@ pub struct Pointing {
     menu_press: Option<u32>,
     acting: Option<[u32; 2]>,
     held_menu: Option<Box<HeldMenu>>,
-    hovered: Vec<(Target, Heard)>,
-    now: Vec<Target>,
+    hovered: Vec<Hovered>,
+    now: Vec<Hit>,
     lit: Option<Target>,
     pressed: Option<Target>,
     wheel: Option<Target>,
@@ -1081,22 +1098,30 @@ impl Pointing {
         now.clear();
         for h in &self.hits {
             if handles(scene, h.item, PropKey::OnHover) {
-                now.push(Target { item: h.item, id: h.id });
+                now.push(*h);
             }
         }
         for k in (0..self.hovered.len()).rev() {
-            if !now.contains(&self.hovered[k].0) {
-                let (t, held) = self.hovered.remove(k);
-                let args = vec![Value::Bool(false)];
-                runs.push(Run { action: held.action, item: t.item, args, held: Some(held) });
+            let t = self.hovered[k].target;
+            if !now.iter().any(|h| h.item == t.item && h.id == t.id) {
+                let Hovered { heard, place, .. } = self.hovered.remove(k);
+                let args = hovering(false, place);
+                runs.push(Run { action: heard.action, item: t.item, args, held: Some(heard) });
             }
         }
-        for &t in now.iter().rev() {
-            if !self.hovered.iter().any(|h| h.0 == t)
-                && let Some(a) = action(scene, t.item, PropKey::OnHover)
-            {
-                self.hovered.push((t, Heard::of(scene.items, a, t.item)));
-                runs.push(Run { action: a, item: t.item, args: vec![Value::Bool(true)], held: None });
+        for h in now.iter().rev() {
+            let target = Target { item: h.item, id: h.id };
+            if let Some(known) = self.hovered.iter_mut().find(|known| known.target == target) {
+                let Some(was) = &mut known.place else { continue };
+                let place = place_in(scene, h);
+                if std::mem::replace(was, place) != place {
+                    let args = hovering(true, Some(place));
+                    runs.push(Run { action: known.heard.action, item: h.item, args, held: None });
+                }
+            } else if let Some(a) = action(scene, h.item, PropKey::OnHover) {
+                let place = flag(scene, h.item, PropKey::HoverPoint).then(|| place_in(scene, h));
+                self.hovered.push(Hovered { target, heard: Heard::of(scene.items, a, h.item), place });
+                runs.push(Run { action: a, item: h.item, args: hovering(true, place), held: None });
             }
         }
         self.now = now;

@@ -85,7 +85,11 @@ pub static SHAPES: &[Shape] = &[
         &[label("down", "bool").needed(), label("x", "number").needed(), label("y", "number").needed()],
         "A press that starts or ends",
     ),
-    record("Hover", &[label("inside", "bool").needed()], "Whether the pointer is over it"),
+    record(
+        "Hover",
+        &[label("inside", "bool").needed(), label("x", "number").needed(), label("y", "number").needed()],
+        "Whether the pointer is over it, and where",
+    ),
     record(
         "Drag",
         &[

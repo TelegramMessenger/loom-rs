@@ -120,7 +120,7 @@ prop_keys! {
     HoverBorder = "hoverBorder", PressBorder = "pressBorder", Italic = "italic",
     RevealsSpoilers = "revealsSpoilers", LayoutDirection = "layoutDirection",
     FlipsForRightToLeft = "flipsForRightToLeft", Ticks = "ticks", MoveHandle = "moveHandle",
-    Alone = "alone", MoveKeys = "moveKeys",
+    Alone = "alone", MoveKeys = "moveKeys", HoverPoint = "hoverPoint",
 }
 
 impl NodeKind {
@@ -261,7 +261,12 @@ impl PropKey {
                 && !k.is_slot_target()
                 && !matches!(
                     k,
-                    PropKey::MenuPoint | PropKey::TapPoint | PropKey::AppModifier | PropKey::Alone | PropKey::MoveKeys
+                    PropKey::MenuPoint
+                        | PropKey::TapPoint
+                        | PropKey::HoverPoint
+                        | PropKey::AppModifier
+                        | PropKey::Alone
+                        | PropKey::MoveKeys
                 )
         })
     }
@@ -272,8 +277,10 @@ impl PropKey {
 
     pub fn is_internal(self) -> bool {
         use PropKey::*;
-        matches!(self, Binding | Condition | Items | Key | MenuPoint | TapPoint | AppModifier | Alone | MoveKeys)
-            || self.is_slot_target()
+        matches!(
+            self,
+            Binding | Condition | Items | Key | MenuPoint | TapPoint | HoverPoint | AppModifier | Alone | MoveKeys
+        ) || self.is_slot_target()
     }
 
     pub fn is_slot_target(self) -> bool {
@@ -296,6 +303,7 @@ impl PropKey {
                 | GeometryBinding
                 | MenuPoint
                 | TapPoint
+                | HoverPoint
                 | AccessibilityUnclippedFrame
                 | RevealsSpoilers
                 | AccessibilitySelected

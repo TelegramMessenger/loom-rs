@@ -300,7 +300,7 @@ pub static MODIFIERS: &[Entry] = &[
     modifier(27, "onDoubleTap", &[form(&[]).runs(&[("e", "Tap")])], "Tapped twice"),
     modifier(27, "onLongPress", &[form(&[]).runs(&[("e", "Tap")])], "Held"),
     modifier(27, "onPress", &[form(&[]).runs(&[("e", "Press")])], "Pressed, and let go"),
-    modifier(27, "onHover", &[form(&[]).runs(&[("e", "Hover")])], "The pointer came or went"),
+    modifier(27, "onHover", &[form(&[]).runs(&[("e", "Hover")])], "The pointer came, moved or went"),
     modifier(
         27,
         "onDrag",

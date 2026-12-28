@@ -254,7 +254,7 @@ sets keyframes (scale) keyframes., (opacity) keyframes., (rotation) keyframes., 
 31 type Tap(x: number needed, y: number needed, inPage: Point needed, keys: Keys needed)
 31 type Keys(shift: bool = false, mod: bool = false, alt: bool = false)
 31 type Press(down: bool needed, x: number needed, y: number needed)
-31 type Hover(inside: bool needed)
+31 type Hover(inside: bool needed, x: number needed, y: number needed)
 31 type Drag(dx: number needed, dy: number needed, x: number needed, y: number needed, ended: bool needed)
 31 type Pinch(scale: number needed, x: number needed, y: number needed, ended: bool needed)
 31 type Rotate(degrees: number needed, x: number needed, y: number needed, ended: bool needed)

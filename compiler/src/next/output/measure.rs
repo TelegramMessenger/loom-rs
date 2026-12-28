@@ -75,6 +75,17 @@ pub(super) fn uses(e: &Expr, local: LocalId) -> usize {
     if matches!(e.kind, ExprKind::Lambda { .. }) { count * 2 } else { count }
 }
 
+pub(super) fn uses_of_field(e: &Expr, local: LocalId, field: &str) -> usize {
+    if let ExprKind::Field { of, name, .. } = &e.kind
+        && of.kind == ExprKind::Local(local)
+    {
+        return usize::from(**name == *field);
+    }
+    let mut count = 0;
+    each_part(e, &mut |part| count += uses_of_field(part, local, field));
+    if matches!(e.kind, ExprKind::Lambda { .. }) { count * 2 } else { count }
+}
+
 pub(super) fn calls(e: &Expr) -> bool {
     let mut found = matches!(e.kind, ExprKind::Call { .. });
     each_part(e, &mut |part| found = found || calls(part));

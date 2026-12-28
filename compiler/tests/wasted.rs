@@ -12,6 +12,7 @@ use loom_page::host::{Format, Host};
 use loom_page::layout::TextSize;
 use loom_page::look::Theme;
 use loom_page::numbers::Counter;
+use loom_page::pointer::{MOUSE, MOVE, Pointer};
 use loom_page::view::{Event, Logic, View};
 use loom_page::{Document, LongList, NodeKind, PropKey, Record, Value};
 
@@ -798,6 +799,49 @@ VStack {{ {tree} }}.fillHeight() }}",
             for (count, (one, shown)) in done.iter().zip(&texts).enumerate() {
                 assert_eq!((one, shown), (&done[0], &texts[0]), "{name} in page {count} of\n{tree}");
             }
+        }
+    }
+}
+
+impl Page {
+    fn hover(&mut self, x: f64, y: f64) -> Done {
+        self.during(|page| {
+            let pointer = Pointer { action: MOVE, kind: MOUSE, x, y, time: page.now, ..Pointer::default() };
+            page.view.pointer(&pointer);
+        })
+    }
+}
+
+#[test]
+fn a_move_over_a_row_that_hears_where_it_is_builds_nothing_and_runs_one_block() {
+    for rows in [in_state(ROWS), long(ROWS)] {
+        let row = "Text(r.title).frame(width: 200, height: 20).onHover { e => runs += 1; x = e.x }";
+        let states = "state runs = 0 state x = 0.0";
+        let tree =
+            format!("VStack {{ Text(\"\\(x)\") List {{ for r in rows key r.id {{ {row} }} }}.grow() }}.fillHeight()");
+        let (mut page, _) = showing(states, &tree, rows);
+        page.hover(10.0, 105.0);
+        for step in 1..20 {
+            let moved = page.hover(10.0 + f64::from(step), 105.0);
+            assert_eq!(page.view.slots()[page.slot("runs")], Value::Int(i64::from(step) + 1));
+            assert_eq!((moved.prepared, moved.read, moved.calls, moved.texts), (0, 0, 0, 1));
+            assert!(moved.measured <= 1 && moved.allocations <= 8, "{moved:?}");
+        }
+        let still = page.hover(29.0, 105.0);
+        assert_eq!((page.view.slots()[page.slot("runs")].clone(), still), (Value::Int(20), NOTHING));
+    }
+}
+
+#[test]
+fn a_move_over_a_row_that_hears_only_who_comes_and_goes_does_nothing() {
+    for block in ["", ".onHover { e => isIn = e.inside }"] {
+        let tree =
+            format!("List {{ for r in rows key r.id {{ Text(r.title).frame(width: 200, height: 20){block} }} }}");
+        let (mut page, _) = showing("state isIn = false", &tree, in_state(ROWS));
+        page.hover(10.0, 105.0);
+        page.hover(11.0, 105.0);
+        for step in 1..20 {
+            assert_eq!(page.hover(11.0 + f64::from(step), 105.0), NOTHING, "{block}");
         }
     }
 }

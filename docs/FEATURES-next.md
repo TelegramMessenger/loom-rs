@@ -194,7 +194,7 @@ An **instance** is a component where it stands on the page: two rows are two ins
 | `.onDoubleTap` | Tapped twice | `e.inPage` and `e.keys` |
 | `.onLongPress` | Held | a name for what it gets |
 | `.onPress` | Pressed, and let go | |
-| `.onHover` | The pointer came or went | |
+| `.onHover` | The pointer came, moved or went | |
 | `.onDrag` | While it is dragged, and at the end | `axis:` |
 | `.onPinch` | For each step of a pinch | |
 | `.onRotate` | For each step of a turn | |

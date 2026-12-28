@@ -153,7 +153,14 @@ impl<'a> Writer<'a> {
                 let parts = vec![("down", local(at)), ("x", local(at + 1)), ("y", local(at + 2))];
                 (PropKey::OnPress, whole(parts), 3)
             }
-            "onHover" => (PropKey::OnHover, whole(vec![("inside", local(at))]), 1),
+            "onHover" => {
+                let has_place = name.is_some_and(|name| !super::actions::reads_only(&action.body, name, "inside"));
+                if has_place {
+                    props.push(Prop::new(PropKey::HoverPoint, PropValue::Constant(Value::Bool(true))));
+                }
+                let parts = vec![("inside", local(at)), ("x", local(at + 1)), ("y", local(at + 2))];
+                (PropKey::OnHover, whole(parts), if has_place { 3 } else { 1 })
+            }
             "onDrag" => {
                 let parts = ["dx", "dy", "ended", "x", "y"].iter().enumerate();
                 let parts = parts.map(|(n, name)| (*name, local(at + n as i32))).collect();

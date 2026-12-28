@@ -126,6 +126,10 @@ pub fn step(page: &mut Shown, name: &str, what: &str) -> Result<(), String> {
             let (x, y) = page.place_of(what);
             presses(page, &[(MOVE, x, y), (DOWN, x, y)][..if name == "press" { 2 } else { 1 }], 1);
         }
+        "pointAt" => {
+            let [x, y] = numbers(what);
+            page.at(MOVE, 0, x, y);
+        }
         "letGo" => presses(page, &[(UP, 0.0, 0.0)], 1),
         "leave" => presses(page, &[(LEAVE, 0.0, 0.0)], 0),
         "drag" => {

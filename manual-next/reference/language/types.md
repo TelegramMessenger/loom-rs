@@ -83,7 +83,7 @@ They are records, so `Point(x: 4, y: 8)` makes one.
 | `Tap` | `x: number`, `y: number`, `inPage: Point`, `keys: Keys` | `.onTap`, `.onDoubleTap`, `.onLongPress`, `.onMenu` |
 | `Keys` | `shift: bool = false`, `mod: bool = false`, `alt: bool = false` | The `keys` of a tap and of the wheel |
 | `Press` | `down: bool`, `x: number`, `y: number` | `.onPress` |
-| `Hover` | `inside: bool` | `.onHover` |
+| `Hover` | `inside: bool`, `x: number`, `y: number` | `.onHover` |
 | `Drag` | `dx: number`, `dy: number`, `x: number`, `y: number`, `ended: bool` | `.onDrag` |
 | `Pinch` | `scale: number`, `x: number`, `y: number`, `ended: bool` | `.onPinch` |
 | `Rotate` | `degrees: number`, `x: number`, `y: number`, `ended: bool` | `.onRotate` |

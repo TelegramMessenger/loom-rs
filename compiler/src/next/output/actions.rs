@@ -10,7 +10,7 @@ use super::checked::{
 use super::faults::{is_mark, is_marked_write};
 use super::follows::{Again, Follows, Origin};
 use super::functions::Found;
-use super::measure::{each_part, has_index_at, held, uses};
+use super::measure::{each_part, has_index_at, held, uses, uses_of_field};
 use super::page::app_name;
 use super::scope::{Bound, Gone, Kept, Scope};
 use super::waits::Flow;
@@ -1855,18 +1855,26 @@ pub(super) fn each_value<'a>(statement: &'a Statement, visit: &mut impl FnMut(&'
 }
 
 pub(super) fn reads(body: &[Statement], local: LocalId) -> usize {
+    counted(body, &|e| uses(e, local))
+}
+
+pub(super) fn reads_only(body: &[Statement], local: LocalId, field: &str) -> bool {
+    reads(body, local) == counted(body, &|e| uses_of_field(e, local, field))
+}
+
+fn counted(body: &[Statement], of: &impl Fn(&Expr) -> usize) -> usize {
     let mut count = 0;
     for statement in body {
-        each_value(statement, &mut |e| count += uses(e, local));
+        each_value(statement, &mut |e| count += of(e));
         count += match statement {
-            Statement::Animate { body, .. } | Statement::Timer { body, .. } => reads(body, local),
-            Statement::If(branch) => reads(&branch.then, local) + reads(&branch.otherwise, local),
+            Statement::Animate { body, .. } | Statement::Timer { body, .. } => counted(body, of),
+            Statement::If(branch) => counted(&branch.then, of) + counted(&branch.otherwise, of),
             Statement::Switch(switch) => {
                 let bodies = switch.cases.iter().map(|case| &case.body).chain(&switch.otherwise);
-                bodies.map(|body| reads(body, local)).sum()
+                bodies.map(|body| counted(body, of)).sum()
             }
-            Statement::For(each) => 2 * reads(&each.body, local),
-            Statement::Try { body, catch, .. } => reads(body, local) + reads(catch, local),
+            Statement::For(each) => 2 * counted(&each.body, of),
+            Statement::Try { body, catch, .. } => counted(body, of) + counted(catch, of),
             _ => 0,
         };
     }

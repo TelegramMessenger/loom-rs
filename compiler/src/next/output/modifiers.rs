@@ -245,7 +245,7 @@ const HOLDS_A_VALUE: [NodeKind; 7] = [
     NodeKind::Media,
 ];
 
-const REPEATED: [PropKey; 2] = [PropKey::AppModifier, PropKey::TapPoint];
+const REPEATED: [PropKey; 3] = [PropKey::AppModifier, PropKey::TapPoint, PropKey::HoverPoint];
 
 const SAME: [(&str, &str); 2] = [("fill", "background"), ("stroke", "border")];
 
