@@ -176,6 +176,7 @@ namespace loom
         bool Arrive();
         bool Stays(LoomId list) const;
         LoomId FirstInView() const;
+        bool PassOn(LoomFocus to);
         bool DrawFirst();
         bool IsHeld() const;
         bool IsUnderPopup() const;
@@ -286,6 +287,9 @@ namespace loom
         uint32_t m_held = 0;
         LoomFocus m_enters = LOOM_FOCUS_NONE;
         bool m_arrives = false;
+        LoomFocus m_passes = LOOM_FOCUS_NONE;
+        uint64_t m_passed = 0;
+        bool m_strays = false;
         bool m_arrived = false;
         bool m_stays = false;
         bool m_taking = false;

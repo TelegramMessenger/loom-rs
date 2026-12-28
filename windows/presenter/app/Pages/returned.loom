@@ -1,11 +1,13 @@
 title "Returned"
 state isHeld = false
+state passed = ""
 on held(is) { isHeld = is == "yes" }
+on pass(row) { passed = row }
 ZStack(alignment: .top) {
     ScrollView {
         List {
             for i in range(60) key i {
-                Text("Row \(i + 1)").frame(width: 200, height: 40, alignment: .leading).background("#cfd8dc").onTap { emit("row", i + 1) }
+                Text("Row \(i + 1)").frame(width: 200, height: 40, alignment: .leading).background("#cfd8dc").onTap { emit("row", i + 1) }.focusable("\(i + 1)" != passed)
             }
         }
     }

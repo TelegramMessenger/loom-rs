@@ -66,6 +66,11 @@ namespace loom
                 down(VK_RWIN, LOOM_COMMAND);
         }
 
+        bool TabStopsAt(LoomItem const& item)
+        {
+            return (item.flags & LOOM_TAKES_FOCUS) && !(item.flags & (LOOM_IS_LEAVING | LOOM_IS_DISABLED | LOOM_TAB_PASSES));
+        }
+
         bool Menus(KeyPress const& press)
         {
             return press.key == VK_APPS || (press.key == VK_F10 && press.modifiers == LOOM_SHIFT);
@@ -1101,7 +1106,7 @@ namespace loom
         for (uint32_t i = 0; i < items.Count(); ++i)
         {
             auto const& item = items[i];
-            takes |= (item.flags & LOOM_TAKES_FOCUS) && !(item.flags & (LOOM_IS_LEAVING | LOOM_IS_DISABLED));
+            takes |= TabStopsAt(item);
             if (item.kind == LOOM_ITEM_FIELD || (item.kind == LOOM_ITEM_CONTENT && m_owner.make))
             {
                 m_guests.push_back(i);
@@ -1450,12 +1455,23 @@ namespace loom
         return Point(pointer, !handled, {});
     }
 
+    namespace
+    {
+        thread_local bool passing = false;
+        thread_local uint64_t round = 0;
+    }
+
     void Presenter::Arriving(GettingFocusEventArgs const& args)
     {
         m_enters = LOOM_FOCUS_NONE;
         m_arrives = false;
-        bool programmatic = args.FocusState() == FocusState::Programmatic;
-        bool keyed = args.FocusState() == FocusState::Keyboard;
+        m_strays = false;
+        if (args.NewFocusedElement() != m_keys)
+        {
+            m_passes = LOOM_FOCUS_NONE;
+        }
+        bool keyed = passing || args.FocusState() == FocusState::Keyboard;
+        bool programmatic = !keyed && args.FocusState() == FocusState::Programmatic;
         bool comes = args.OldFocusedElement() || !IsHeld();
         if (m_keyboard && comes)
         {
@@ -1474,6 +1490,10 @@ namespace loom
         {
             if (from == host)
             {
+                if (passing)
+                {
+                    args.TryCancel();
+                }
                 return;
             }
         }
@@ -1483,9 +1503,20 @@ namespace loom
             return;
         }
         m_enters = back ? LOOM_FOCUS_LAST : LOOM_FOCUS_FIRST;
-        if (args.NewFocusedElement() != m_keys && m_keys.IsTabStop())
+        auto element = args.NewFocusedElement();
+        bool passes = !m_keys.IsTabStop() && ((m_fields && m_fields->Owns(element)) || (m_contents && m_contents->Owns(element)));
+        if (passes)
         {
-            args.TrySetNewFocusedElement(m_keys);
+            m_keys.IsTabStop(true);
+        }
+        if (element != m_keys && m_keys.IsTabStop())
+        {
+            m_strays = !args.TrySetNewFocusedElement(m_keys) && passes;
+        }
+        if (passes)
+        {
+            round += passing ? 0 : 1;
+            m_passes = std::exchange(m_passed, round) == round ? LOOM_FOCUS_NONE : m_enters;
         }
     }
 
@@ -1497,9 +1528,21 @@ namespace loom
         }
     }
 
+    bool Presenter::PassOn(LoomFocus to)
+    {
+        FindNextElementOptions options;
+        options.SearchRoot(m_keys.XamlRoot().Content());
+        Busy busy(passing);
+        return FocusManager::TryMoveFocus(to == LOOM_FOCUS_LAST ? FocusNavigationDirection::Previous : FocusNavigationDirection::Next, options) && !IsHeld();
+    }
+
     void Presenter::Held(bool has)
     {
         auto enters = std::exchange(m_enters, LOOM_FOCUS_NONE);
+        if (auto to = std::exchange(m_passes, LOOM_FOCUS_NONE); to != LOOM_FOCUS_NONE && has && PassOn(to))
+        {
+            return;
+        }
         if (has && !DrawFirst())
         {
             Plan();
@@ -1571,8 +1614,7 @@ namespace loom
         {
             auto const& item = items[i];
             LoomPoint corners[4]{};
-            if (!(item.flags & LOOM_TAKES_FOCUS) || (item.flags & (LOOM_IS_LEAVING | LOOM_IS_DISABLED)) ||
-                !m_engine.Corners(Now(), item.id, corners))
+            if (!TabStopsAt(item) || !m_engine.Corners(Now(), item.id, corners))
             {
                 continue;
             }
@@ -1819,6 +1861,11 @@ namespace loom
 
     void Presenter::Edited(LoomId item, bool has)
     {
+        if (has && std::exchange(m_strays, false))
+        {
+            TakeKeys();
+            return;
+        }
         if (has)
         {
             m_editing = item;

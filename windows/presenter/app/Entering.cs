@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using Loom.Uia;
+using Loom.Views;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
@@ -11,7 +12,7 @@ namespace Loom
 {
     internal sealed partial class Check
     {
-        private const string Asking = "Pages/entering.loom", Still = "Pages/still.loom", Returned = "Pages/returned.loom", Typed = "Pages/typing.loom", Below = "Pages/below.loom";
+        private const string Asking = "Pages/entering.loom", Still = "Pages/still.loom", Returned = "Pages/returned.loom", Typed = "Pages/typing.loom", Below = "Pages/below.loom", Passed = "Pages/passed.loom", OnlyMarked = "Pages/marked.loom";
         private const double FirstTop = 60, SecondTop = 104;
 
         public void Entering()
@@ -119,6 +120,16 @@ namespace Loom
             _input.Key(0x10, 9);
             Right("Shift Tab passes it by", Focused() is ToggleSwitch, Focused()?.ToString());
 
+            PassedBy();
+            foreach (var kind in new[] { "field", "two fields", "own" })
+            {
+                PassedBy(kind);
+            }
+
+            PassedAround();
+            PassedAlone();
+            PassedBefore();
+
             UnderMenu("a menu", null);
             UnderMenu("a menu over a page that changes", "Changed");
 
@@ -164,13 +175,13 @@ namespace Loom
         private void Comes()
         {
             Log("a page that comes back scrolled");
-            foreach (var (at, held, row) in new[] { (0.0, false, 1), (410, false, 12), (400, false, 11), (410, true, 13) })
+            foreach (var (at, held, passed, row) in new[] { (0.0, false, 0, 1), (410, false, 0, 12), (400, false, 0, 11), (410, true, 0, 13), (0, false, 1, 2), (410, false, 12, 13) })
             {
-                Arrive(Returned, true, scrolled: at, held: held);
+                Arrive(Returned, true, scrolled: at, held: held, passed: passed);
                 Thread.Sleep(600);
                 var now = Ui(() => _window.Presenter.ScrollPosition);
                 Right($"it stays at {at}", Math.Abs(now - at) < 0.5, $"{now}");
-                Expect($"Return presses the first row in view{(held ? " that nothing covers" : string.Empty)}", () => _input.Key(13), $"row {row}");
+                Expect($"Return presses the first row in view{(held ? " that nothing covers" : passed > 0 ? " that Tab doesn't pass" : string.Empty)}", () => _input.Key(13), $"row {row}");
             }
 
             Log("a menu over a page with an item in focus");
@@ -190,6 +201,188 @@ namespace Loom
             });
             Thread.Sleep(500);
         }
+
+        private void PassedBy()
+        {
+            Log("a page whose views Tab passes");
+            Arrive(Passed, true);
+            Right("it has the keyboard", InPage(), Focused()?.ToString());
+            _input.Key(9);
+            Right("Tab leaves it", Focused() == _window.After, Focused()?.ToString());
+            _input.Key(0x10, 9);
+            Right("Shift Tab passes it by", Focused() is ToggleSwitch, Focused()?.ToString());
+            _input.Key(9);
+            Right("Tab passes it by", Focused() == _window.After, Focused()?.ToString());
+
+            Expect("a click on one of them", () => Click(60, SecondTop + 18), "second");
+            Right("gives it the keyboard", InPage(), Focused()?.ToString());
+            Expect("Return presses it", () => _input.Key(13), "second");
+            _input.Key(9);
+            Right("Tab leaves it again", Focused() == _window.After, Focused()?.ToString());
+            _input.Key(0x10, 9);
+            Right("and Shift Tab passes it by again", Focused() is ToggleSwitch, Focused()?.ToString());
+
+            Ui(() => _arrived.Tell("tabbed", "yes"));
+            Thread.Sleep(200);
+            _input.Key(9);
+            Expect("Tab goes to the first once it may", () => _input.Key(13), "first");
+            Ui(() => _arrived.Tell("tabbed", "no"));
+            Thread.Sleep(200);
+            Expect("which keeps the keyboard when it may not any more", () => _input.Key(13), "first");
+            _input.Key(0x10, 9);
+            Right("until Tab leaves it", Focused() is ToggleSwitch, Focused()?.ToString());
+            _input.Key(9);
+            Right("and then passes it by", Focused() == _window.After, Focused()?.ToString());
+        }
+
+        private void PassedBy(string kind)
+        {
+            Log($"a page with only {(kind == "own" ? "a button of the app's" : kind == "field" ? "a field" : kind)} that Tab passes");
+            Arrive(OnlyMarked, true);
+            Ui(() => _arrived.Tell("show", kind));
+            Thread.Sleep(200);
+            _input.Key(9);
+            Right("Tab leaves it", Focused() == _window.After, Focused()?.ToString());
+            _input.Key(0x10, 9);
+            Right("Shift Tab passes it by", Focused() is ToggleSwitch, Focused()?.ToString());
+            _input.Key(9);
+            Right("Tab passes it by", Focused() == _window.After, Focused()?.ToString());
+
+            Click(60, FirstTop + 18);
+            Right("a click gives it the keyboard", InGuest(kind), Focused()?.ToString());
+            if (kind != "own")
+            {
+                Expect("which takes what is typed", () => _input.Type("x"), "name x");
+            }
+
+            _input.Key(9);
+            Right("Tab leaves it again", Focused() == _window.After, Focused()?.ToString());
+            _input.Key(0x10, 9);
+            Right("and Shift Tab passes it by again", Focused() is ToggleSwitch, Focused()?.ToString());
+            Ui(() => _arrived.Tell("ask", kind == "own" ? "own" : "name"));
+            Thread.Sleep(300);
+            Right("the page can give it the keyboard", InGuest(kind), Focused()?.ToString());
+        }
+
+        private void PassedAround()
+        {
+            Log("two pages that Tab passes, and nothing else to go to");
+            Arrive(OnlyMarked, true);
+            var second = Second(3);
+
+            foreach (var (name, keys) in new[] { ("Tab", new[] { 9 }), ("Shift Tab", [0x10, 9]) })
+            {
+                Ui(() => Others(false));
+                Click(60, FirstTop + 18);
+                Right("a click gives a field the keyboard", InGuest("field"), Focused()?.ToString());
+                var moves = Moves(() => _input.Key(keys));
+                Right($"{name} comes to an end", moves < 20, $"{moves} moves");
+                Right($"{name} ends on a page, not in its field", Focused() is UserControl, Focused()?.ToString());
+                Ui(() => Others(true));
+                _input.Key(keys);
+                Right($"{name} goes on when there is something again", Focused() is Button or ToggleSwitch, Focused()?.ToString());
+            }
+
+            Without(second);
+        }
+
+        private void PassedBefore()
+        {
+            foreach (var beside in new[] { false, true })
+            {
+                Log($"a page with items, {(beside ? "before one that Tab passes" : "alone")}");
+                Arrive(Asking, true);
+                var second = beside ? Second(2) : null;
+                Ui(() => _window.After.Focus(FocusState.Programmatic));
+                Thread.Sleep(100);
+                Moves(() => _input.Key(0x10, 9));
+                Expect("Shift Tab goes to the last item", () => _input.Type("q"), "query q");
+                Moves(() => _input.Key(9));
+                Right("Tab goes out after it", Focused() == _window.After, Focused()?.ToString());
+                if (beside)
+                {
+                    Without(second);
+                }
+            }
+        }
+
+        private LoomPresenter Second(int at)
+        {
+            var second = Ui(() =>
+            {
+                var presenter = new LoomPresenter(_window.Loom);
+                presenter.Theme(false, Look.Colors(false), Look.Fonts);
+                presenter.Element.Margin = new Thickness(0, 300, 0, 0);
+                Grid.SetColumn(presenter.Element, 1);
+                presenter.Open(new TestView(LoomPage.Compile(OnlyMarked, Prelude), _window.Contents));
+                _window.Root.Children.Insert(at, presenter.Element);
+                return presenter;
+            });
+            Thread.Sleep(400);
+            return second;
+        }
+
+        private void Without(LoomPresenter second) => Ui(() =>
+        {
+            _window.Root.Children.Remove(second.Element);
+            second.Dispose();
+        });
+
+        private void PassedAlone()
+        {
+            Log("a page that Tab passes, and nothing else to go to");
+            Arrive(OnlyMarked, true);
+            foreach (var (name, keys) in new[] { ("Tab", new[] { 9 }), ("Shift Tab", [0x10, 9]) })
+            {
+                Ui(() =>
+                {
+                    _window.After.Focus(FocusState.Programmatic);
+                    _window.After.PreviewKeyDown += Goes;
+                });
+                var moves = Moves(() => _input.Key(keys));
+                Right($"{name} comes to an end", moves < 20, $"{moves} moves");
+                Right($"{name} ends on the page, not in its field", InPage(), Focused()?.ToString());
+                Ui(() =>
+                {
+                    _window.After.PreviewKeyDown -= Goes;
+                    _window.After.IsTabStop = true;
+                    Others(true);
+                });
+            }
+
+            void Goes(object sender, KeyRoutedEventArgs e)
+            {
+                if (e.Key == Windows.System.VirtualKey.Tab)
+                {
+                    _window.Before.IsEnabled = _dark.IsEnabled = false;
+                    _window.After.IsTabStop = false;
+                }
+            }
+        }
+
+        private ToggleSwitch _dark => ((StackPanel)_window.Root.Children[0]).Children.OfType<ToggleSwitch>().Single();
+
+        private void Others(bool enabled) => _window.Before.IsEnabled = _dark.IsEnabled = _window.After.IsEnabled = enabled;
+
+        private int Moves(Action act)
+        {
+            var moves = 0;
+            void Count(object sender, GettingFocusEventArgs e)
+            {
+                if (++moves == 200)
+                {
+                    _window.After.IsEnabled = _window.After.IsTabStop = true;
+                }
+            }
+
+            Ui(() => FocusManager.GettingFocus += Count);
+            act();
+            Thread.Sleep(600);
+            Ui(() => FocusManager.GettingFocus -= Count);
+            return moves;
+        }
+
+        private bool InGuest(string kind) => Ui(() => (kind != "own" ? Focus() is TextBox : Focus() is Button) && IsWithin(Focus(), _window.Presenter.Element));
 
         private void UnderMenu(string what, string said)
         {
@@ -297,7 +490,7 @@ namespace Loom
         private TestView _arrived;
         private Window _other;
 
-        private void Arrive(string page, bool byKey, string asks = null, Action then = null, FocusState state = FocusState.Programmatic, double scrolled = 0, bool held = false, bool hides = false)
+        private void Arrive(string page, bool byKey, string asks = null, Action then = null, FocusState state = FocusState.Programmatic, double scrolled = 0, bool held = false, bool hides = false, int passed = 0)
         {
             var row = Ui(() =>
             {
@@ -331,6 +524,11 @@ namespace Loom
                     if (held)
                     {
                         view.Tell("held", "yes");
+                    }
+
+                    if (passed > 0)
+                    {
+                        view.Tell("pass", $"{passed}");
                     }
 
                     if (scrolled > 0)

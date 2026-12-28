@@ -1,0 +1,18 @@
+title "Marked"
+import ui
+state kind = "field"
+state text = ""
+on show(what) { kind = what }
+on ask(id) { ui.focus(id) }
+VStack(spacing: 8, alignment: .leading) {
+    Text("Privacy").frame(width: 120, height: 36)
+    if kind != "own" {
+        TextField("Name", text: $text).padding(h: 10, v: 8).background("#eceff1").frame(width: 320).onChange { emit("name", newValue) }.focusable(false).id("name")
+        if kind == "two fields" {
+            TextField("Other", text: $text).padding(h: 10, v: 8).background("#eceff1").frame(width: 320).focusable(false).id("other")
+        }
+    } else {
+        Media("button").frame(width: 120, height: 36).takesFocus(true).focusable(false).id("own")
+    }
+    Spacer()
+}.padding(16).frame(width: 372, alignment: .topLeading)
