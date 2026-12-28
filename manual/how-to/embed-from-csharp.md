@@ -382,7 +382,7 @@ An index outside its list, a function that calls itself too deep, an expression 
 | --- | --- |
 | In an action | The rest of the action. What it changed before stays, and so does what the page shows. It runs again the next time. |
 | In a row, or in its key | That row is left out, and the others stay |
-| Anywhere else | The page shows nothing. It is still open, and its states stay. |
+| Anywhere else | The page shows nothing, and has the height 0 where its height is free. It is still open, and its states stay. |
 
 A row or a page comes back by itself when something that it reads changes. `LoomView.PageFault`, a static event for every page, says where the mistake is:
 

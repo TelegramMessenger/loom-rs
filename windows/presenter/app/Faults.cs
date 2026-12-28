@@ -299,7 +299,32 @@ namespace Loom
             Right("and the page is closed at once", !isOpen && Ui(() => page.Presenter == null), "it's open");
             Ui(() => _window.Presenter.Open(page));
             Hears("and opens again afterwards", Outside(10, 3));
-            Ui(_caught.Clear);
+
+            LoomPresenter free = null;
+            StackPanel stack = null;
+            Ui(() =>
+            {
+                _window.Presenter.Close();
+                free = new LoomPresenter(_window.Presenter.Window);
+                free.Theme(false, Look.Colors(false), Look.Fonts);
+                stack = new StackPanel { Children = { free.Element } };
+                Grid.SetColumn(stack, 2);
+                _window.Root.Children.Add(stack);
+                page = new TestView(LoomPage.Load("Pages/v6.page"), null);
+                free.Open(page);
+                page.Give("first", 0);
+            });
+
+            string Height() => $"{Ui(() => free.Element.ActualHeight)} high, {Ui(() => Drawn(free))} drawn, {Shows(free)}";
+            bool IsWhole() => Shows(free) == Whole && Ui(() => free.Element.ActualHeight > 0 && Fits(free));
+
+            Right("a page of free height has the height of its items", Comes(IsWhole), Height());
+            var whole = Ui(() => free.Element.ActualHeight);
+            Ui(() => page.Give("second", 7));
+            Right("none once a mistake stops it", Comes(() => Shows(free) == "" && Ui(() => free.Element.ActualHeight == 0 && Fits(free))), Height());
+            Ui(() => page.Give("second", 0));
+            Right("and the same as before once the value is right", Comes(() => IsWhole() && Ui(() => free.Element.ActualHeight == whole)), Height());
+            Ui(() => { free.Close(); _window.Root.Children.Remove(stack); told.Clear(); _caught.Clear(); });
         }
 
         public void Fault(string how)

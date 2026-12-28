@@ -935,25 +935,20 @@ namespace loom
         Cursor(update->changed.cursor);
         Tip(*update);
         m_speech->Heard(*update);
-        if (Items const items(*update); items.Count())
+        bool fits = m_width == m_fit.width && m_height == m_fit.height;
+        auto known = fits ? m_fit.size : m_natural;
+        m_natural = { update->frame.width, update->frame.height };
+        if (fits)
         {
-            auto const& frame = items[0].frame;
-            bool fits = m_width == m_fit.width && m_height == m_fit.height;
-            auto known = fits ? m_fit.size : m_natural;
-            bool grew = (m_fits_across && frame.width != known.x) || (m_fits_down && frame.height != known.y);
-            m_natural = { frame.width, frame.height };
-            if (fits)
-            {
-                m_fit.size = m_natural;
-            }
-            else
-            {
-                m_fit = { NAN, NAN, m_fit.size };
-            }
-            if (grew)
-            {
-                Host().InvalidateMeasure();
-            }
+            m_fit.size = m_natural;
+        }
+        else
+        {
+            m_fit = { NAN, NAN, m_fit.size };
+        }
+        if ((m_fits_across && m_natural.x != known.x) || (m_fits_down && m_natural.y != known.y))
+        {
+            Host().InvalidateMeasure();
         }
         if (keeps)
         {

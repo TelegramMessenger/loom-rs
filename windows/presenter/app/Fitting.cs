@@ -100,6 +100,13 @@ namespace Loom
             InTime("and turn together", () => stack.Width = 200);
             Rests("then nothing is laid out any more");
 
+            var full = Ui(() => pages[0].Presenter.Element.ActualHeight);
+            Ui(() => pages[0].View.Give("shown", false));
+            Right("a page that becomes empty has no height", Comes(() => Ui(() => pages[0].Presenter.Element.ActualHeight == 0 && Fits(pages[0].Presenter))), $"{Ui(() => pages[0].Presenter.Element.ActualHeight)}");
+            Rests("and rests while it is empty");
+            Ui(() => pages[0].View.Give("shown", true));
+            Right("and has the same as before once it has items again", Comes(() => Ui(() => pages[0].Presenter.Element.ActualHeight == full && Fits(pages[0].Presenter))), $"{Ui(() => pages[0].Presenter.Element.ActualHeight)} of {full}");
+
             Ui(() => pages[0].Presenter.Element.MinWidth = 260);
             Thread.Sleep(300);
             Rests("nor for a page that is arranged wider than it was measured");
