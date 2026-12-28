@@ -3,13 +3,22 @@ use std::path::Path;
 use std::sync::Arc;
 
 use loom_compiler::libraries::{Libraries, Library};
-use loom_compiler::{Options, compile};
+use loom_compiler::{Options, compile, next};
 use loom_page::view::{Event, Logic, View};
 use loom_page::{Change, Document, Extra, Overlap, Value, file};
 
 const START: f64 = 1_750_000_000.0;
 
 fn changing(body: &str) -> Document {
+    let source = format!(
+        "extern source follow(user: string) -> number\nextern async func fetch(n: number) -> number\n\n\
+         component Page {{\n    state log = \"\"\n{body}\n    Text(\"x\")\n}}\n"
+    );
+    let options = next::Options { component: Some("Page"), ..next::Options::default() };
+    next::compile(&source, &options).unwrap_or_else(|e| panic!("{e}\n{source}")).document
+}
+
+fn old_changing(body: &str) -> Document {
     let mut libraries = Libraries::standard();
     let manifest = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/runtime/libraries/api.json");
     libraries.declare(Library::from_json(&fs::read_to_string(manifest).unwrap()).unwrap());
@@ -45,8 +54,14 @@ fn log(view: &mut View) -> String {
     log
 }
 
-const TWO: &str = "state user = \"a\"\nstate feed = 0 from api.feed(user)\nstate other = 0 from api.feed(\"b\")\n";
-const VALUES: &str = "on feedChanged(old, new) { log = \"\\(log)[\\(old) to \\(new), \\(feed)]\" }\n";
+const TWO: &str = r#"    state user = "a"
+    state feed: number = 0 from follow(user)
+    state other: number = 0 from follow("b")
+"#;
+const VALUES: &str = r#"    on change(of: feed) { old, new => log = "\(log)[\(old) to \(new), \(feed)]" }
+"#;
+const OLD_TWO: &str = "state user = \"a\"\nstate feed = 0 from api.feed(user)\nstate other = 0 from api.feed(\"b\")\n";
+const OLD_VALUES: &str = "on feedChanged(old, new) { log = \"\\(log)[\\(old) to \\(new), \\(feed)]\" }\n";
 
 #[test]
 fn a_handler_gets_the_old_value_and_the_new_one() {
@@ -62,15 +77,33 @@ fn a_handler_gets_the_old_value_and_the_new_one() {
 
 #[test]
 fn the_same_number_as_another_kind_is_no_change() {
-    let mut view = open(changing(&format!("{TWO}{VALUES}on change(name) {{ log = \"\\(log)<\\(name)>\" }}")));
-    for (value, wanted) in [
+    let mut view = open(changing(&format!("{TWO}{VALUES}")));
+    let values = [
+        (Value::Double(0.0), ""),
+        (Value::Int(3), "[0 to 3, 3]"),
+        (Value::Double(3.0), ""),
+        (Value::Int(4), "[3 to 4, 4]"),
+    ];
+    assert_same_numbers(&mut view, values);
+}
+
+#[test]
+fn the_same_number_as_another_kind_is_no_change_for_change_either() {
+    let mut view =
+        open(old_changing(&format!("{OLD_TWO}{OLD_VALUES}on change(name) {{ log = \"\\(log)<\\(name)>\" }}")));
+    let values = [
         (Value::Double(0.0), ""),
         (Value::Int(3), "[0 to 3, 3]<feed>"),
         (Value::Double(3.0), ""),
         (Value::Int(4), "[3 to 4, 4]<feed>"),
-    ] {
+    ];
+    assert_same_numbers(&mut view, values);
+}
+
+fn assert_same_numbers(view: &mut View, values: [(Value, &str); 4]) {
+    for (value, wanted) in values {
         assert!(view.deliver(1, value.clone()));
-        assert_eq!(log(&mut view), wanted, "{value:?}");
+        assert_eq!(log(view), wanted, "{value:?}");
         let held = &view.slots()[view.slot("feed").unwrap()];
         assert_eq!(format!("{held:?}"), format!("{value:?}"), "the page has the value as it came");
     }
@@ -90,8 +123,8 @@ fn each_value_between_two_updates_gets_the_one_before_it() {
 
 #[test]
 fn a_page_can_have_several_handlers_for_a_source() {
-    let mut view = open(changing(&format!(
-        "{TWO}on change(name) {{ log = \"\\(log)[\\(name)]\" }}\n\
+    let mut view = open(old_changing(&format!(
+        "{OLD_TWO}on change(name) {{ log = \"\\(log)[\\(name)]\" }}\n\
          on feedChanged() {{ log = \"\\(log)[first]\" }}\n\
          on feedChanged2(old, new) {{ log = \"\\(log)[\\(old) to \\(new)]\" }}\n\
          on otherChanged() {{ log = \"\\(log)[other]\" }}"
@@ -104,7 +137,7 @@ fn a_page_can_have_several_handlers_for_a_source() {
 
 #[test]
 fn a_new_subscription_goes_on_from_the_last_value() {
-    let mut view = open(changing(&format!("{TWO}{VALUES}on turn() {{ user = \"b\" }}")));
+    let mut view = open(changing(&format!("{TWO}{VALUES}    public func turn() {{ user = \"b\" }}")));
     view.deliver(1, Value::Int(5));
     log(&mut view);
     view.send("turn", &[]);
@@ -117,16 +150,16 @@ fn a_new_subscription_goes_on_from_the_last_value() {
 #[test]
 fn a_source_with_a_value_at_once_changes_the_first_one() {
     let mut view = open(changing(
-        "state seconds = 0 from time.now(1)\n\
-         on secondsChanged(old, new) { log = \"\\(log)[\\(old), \\(new == seconds)]\" }",
+        r#"    state now: date? = nil from time.now(every: 1)
+    on change(of: now) { old, new => log = "\(log)[\(old == nil), \(new == now)]" }"#,
     ));
-    assert_eq!(log(&mut view), "[0, true]");
+    assert_eq!(log(&mut view), "[true, true]");
 }
 
 #[test]
 fn a_handler_that_waits_keeps_its_values() {
     let mut document = changing(&format!(
-        "{TWO}on feedChanged(old, new) {{ let v = await api.fetch(new); log = \"\\(log)[\\(old) to \\(new)]\" }}"
+        "{TWO}    on change(of: feed) {{ old, new => let v = await fetch(new); log = \"\\(log)[\\(old) to \\(new)]\" }}"
     ));
     let calls = |view: &mut View| -> Vec<u64> {
         let events = std::iter::from_fn(|| view.next_event());

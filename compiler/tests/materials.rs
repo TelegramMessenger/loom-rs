@@ -1,12 +1,12 @@
 use std::sync::Arc;
 
 use loom_compiler::libraries::Libraries;
-use loom_compiler::{Options, compile};
+use loom_compiler::{Options, compile, next};
 use loom_page::look::Theme;
 use loom_page::view::{Logic, View};
 use loom_page::{Document, Value};
 
-fn compiled(source: &str) -> Result<Document, String> {
+fn old_compiled(source: &str) -> Result<Document, String> {
     let libraries = Libraries::standard();
     let options =
         Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false, pixels: false };
@@ -26,7 +26,15 @@ fn theme(dark: bool, materials: &[(&str, &str)]) -> Theme {
 }
 
 fn opened(source: &str, theme: Theme) -> View {
-    let document = compiled(source).unwrap();
+    let options = next::Options { component: Some("Page"), ..next::Options::default() };
+    shown(next::compile(source, &options).unwrap_or_else(|e| panic!("{e}\n{source}")).document, theme)
+}
+
+fn old_opened(source: &str, theme: Theme) -> View {
+    shown(old_compiled(source).unwrap(), theme)
+}
+
+fn shown(document: Document, theme: Theme) -> View {
     let mut view = View::new(Arc::new(Logic::prepare(&document)), document);
     view.set_theme(theme);
     view.resize(400.0, 800.0, 1.0);
@@ -47,19 +55,22 @@ fn materials(view: &View) -> Vec<String> {
     styles.map(|s| s.material.to_string()).filter(|m| !m.is_empty()).collect()
 }
 
-const NAMES: &str = r##"state query = ""
-VStack {
-    Rect().frame(width: 20, height: 20).background(.header).id("background")
-    Rect().frame(width: 20, height: 20).fill(.header).id("fill")
-    Circle().frame(width: 20, height: 20).foreground(.header).id("shape")
-    Text("a").background(.header).id("text")
-    Rect().frame(width: 20, height: 20).background("header.darker").id("darker")
-    Rect().frame(width: 20, height: 20).background("header.lighter").id("lighter")
-    Rect().frame(width: 20, height: 20).background("header@0.5").id("faded")
-    Rect().frame(width: 20, height: 20).background("header|menu").id("sides")
-    Rect().frame(width: 20, height: 20).background("#ff0000").id("plain")
-    Divider().foreground(.header).id("divider")
-    TextField("", text: $query).id("field")
+const NAMES: &str = r##"extern color header, menu
+
+component Page {
+    state query = ""
+
+    VStack {
+        Rectangle().frame(width: 20, height: 20).background(.header).id("background")
+        Rectangle().frame(width: 20, height: 20).fill(.header).id("fill")
+        Circle().frame(width: 20, height: 20).fill(.header).id("shape")
+        Text("a").background(.header).id("text")
+        Rectangle().frame(width: 20, height: 20).fill(.header.opacity(0.5)).id("faded")
+        Rectangle().frame(width: 20, height: 20).fill(color(light: .header, dark: .menu)).id("sides")
+        Rectangle().frame(width: 20, height: 20).fill(#ff0000).id("plain")
+        Divider().foreground(.header).id("divider")
+        TextField($query).id("field")
+    }
 }"##;
 
 #[test]
@@ -69,13 +80,24 @@ fn a_name_with_a_material_draws_it_in_place_of_its_color() {
     assert_eq!(drawn(&view, "fill"), (0xff20_2020, "acrylic".into()));
     assert_eq!(drawn(&view, "shape"), (0xff20_2020, "acrylic".into()));
     assert_eq!(drawn(&view, "text"), (0xff20_2020, "acrylic".into()));
-    assert_eq!(drawn(&view, "darker").1, "");
-    assert_eq!(drawn(&view, "lighter").1, "");
     assert_eq!(drawn(&view, "faded"), (0x8020_2020, String::new()));
     assert_eq!(drawn(&view, "sides"), (0xff20_2020, "acrylic".into()));
     assert_eq!(drawn(&view, "plain"), (0xffff_0000, String::new()));
     assert_eq!(drawn(&view, "divider"), (0xff20_2020, String::new()));
     assert_eq!(drawn(&view, "field"), (0xff40_4040, "field".into()));
+}
+
+#[test]
+fn a_darker_or_a_lighter_name_draws_no_material() {
+    let view = old_opened(
+        r#"VStack {
+    Rect().frame(width: 20, height: 20).background("header.darker").id("darker")
+    Rect().frame(width: 20, height: 20).background("header.lighter").id("lighter")
+}"#,
+        theme(false, &[("header", "acrylic")]),
+    );
+    assert_eq!(drawn(&view, "darker").1, "");
+    assert_eq!(drawn(&view, "lighter").1, "");
 }
 
 #[test]
@@ -88,10 +110,14 @@ fn light_or_dark_takes_the_material_of_its_side() {
 #[test]
 fn text_borders_and_shadows_draw_the_color() {
     let view = opened(
-        r#"VStack {
-    Text("a").foreground(.header)
-    Rect().frame(width: 20, height: 20).border(.header, width: 1)
-    Rect().frame(width: 20, height: 20).shadow(color: .header, radius: 4)
+        r#"extern color header
+
+component Page {
+    VStack {
+        Text("a").foreground(.header)
+        Rectangle().frame(width: 20, height: 20).border(.header)
+        Rectangle().frame(width: 20, height: 20).shadow(.header, radius: 4)
+    }
 }"#,
         theme(false, &[("header", "acrylic")]),
     );
@@ -114,18 +140,38 @@ fn a_theme_without_materials_draws_colors() {
 #[test]
 fn a_backdrop_names_a_material_and_its_fallback() {
     let view = opened(
-        r#"VStack {
-    VStack { Text("a") }.backdrop(material: "menu").id("menu")
-    VStack { Text("a") }.backdrop(material: .menu).background(.red).id("own")
-    VStack { Text("a") }.backdrop(material: "header").background(.menu).id("over")
-    VStack { Text("a") }.backdrop(material: "red").id("none")
-    VStack { Text("a") }.backdrop(material: "unknown").id("unknown")
+        r#"extern color menu, red
+extern material header
+
+component Page {
+    VStack {
+        VStack { Text("a") }.background(.material("menu", else: .menu)).id("menu")
+        VStack { Text("a") }.background(.material("menu", else: .red)).id("own")
+        VStack { Text("a") }.background(.material(.header, else: .menu)).id("over")
+        VStack { Text("a") }.background(.material("red", else: .red)).id("none")
+        VStack { Text("a") }.background(.material("unknown", else: .clear)).id("unknown")
+    }
 }"#,
         theme(false, &[("menu", "smoke"), ("header", "acrylic")]),
     );
-    assert_eq!(drawn(&view, "menu"), (0xff30_3030, "smoke".into()), "the name's color when the view has none");
-    assert_eq!(drawn(&view, "own"), (0xffff_0000, "smoke".into()), "the view's own background is the fallback");
+    assert_eq!(drawn(&view, "menu"), (0xff30_3030, "smoke".into()));
+    assert_eq!(drawn(&view, "own"), (0xffff_0000, "smoke".into()), "the other color is the fallback");
     assert_eq!(drawn(&view, "over"), (0xff30_3030, "acrylic".into()));
+    assert_eq!(drawn(&view, "none"), (0xffff_0000, String::new()));
+    assert_eq!(drawn(&view, "unknown"), (0, String::new()));
+}
+
+#[test]
+fn a_backdrop_alone_falls_back_to_the_color_of_its_name() {
+    let view = old_opened(
+        r#"VStack {
+    VStack { Text("a") }.backdrop(material: "menu").id("menu")
+    VStack { Text("a") }.backdrop(material: "red").id("none")
+    VStack { Text("a") }.backdrop(material: "unknown").id("unknown")
+}"#,
+        theme(false, &[("menu", "smoke")]),
+    );
+    assert_eq!(drawn(&view, "menu"), (0xff30_3030, "smoke".into()));
     assert_eq!(drawn(&view, "none"), (0xffff_0000, String::new()));
     assert_eq!(drawn(&view, "unknown"), (0, String::new()));
 }
@@ -133,8 +179,11 @@ fn a_backdrop_names_a_material_and_its_fallback() {
 #[test]
 fn a_state_can_change_the_material() {
     let mut view = opened(
-        r#"state menu = false
-Rect().frame(width: 20, height: 20).background(menu ? .menu : .header).id("a")"#,
+        r#"extern color header, menu
+
+component Page(menu: bool = false) {
+    Rectangle().frame(width: 20, height: 20).background(menu ? .menu : .header).id("a")
+}"#,
         theme(false, &[("header", "acrylic")]),
     );
     assert_eq!(drawn(&view, "a"), (0xff20_2020, "acrylic".into()));
@@ -157,10 +206,23 @@ fn a_new_theme_changes_the_material() {
 #[test]
 fn a_held_row_takes_the_color_of_the_material_around_its_list() {
     use loom_page::pointer::{DOWN, LEFT, MOUSE, MOVE, Pointer};
-    let source = r#"state rows = range(4)
-VStack(spacing: 0) {
-    for r in rows key r { Text("row").frame(width: 200, height: 40).id("row \(r)") }.onMove { rows.move(from: from, to: to) }
-}.background(.header)"#;
+    let source = r#"extern color header
+
+component Page {
+    state rows = range(4)
+
+    VStack(alignment: .center) {
+        for r in rows {
+            Text("row").frame(width: 200, height: 40).id("row \(r)")
+        }
+        .onMove { e =>
+            rows.move(
+                from: rows.findIndex(item => item == e.key),
+                before: e.before == nil ? rows.count() : rows.findIndex(item => item == e.before)
+            )
+        }
+    }.background(.header)
+}"#;
     let mut view = opened(source, theme(false, &[("header", "acrylic")]));
     assert_eq!(drawn(&view, "row 1"), (0, String::new()));
     let drawing = view.drawing().unwrap();
@@ -180,7 +242,7 @@ VStack(spacing: 0) {
 
 #[test]
 fn only_the_material_of_a_backdrop_compiles() {
-    assert!(compiled(r#"Text("a").backdrop(material: "menu")"#).is_ok());
+    assert!(old_compiled(r#"Text("a").backdrop(material: "menu")"#).is_ok());
     for (argument, message) in [
         ("blur: 20", "`backdrop.blur` isn't supported yet"),
         ("material: \"menu\", saturation: 1.8", "`backdrop.saturation` isn't supported yet"),
@@ -191,6 +253,6 @@ fn only_the_material_of_a_backdrop_compiles() {
         ("shine: 2", ".backdrop takes material:, the name of one of the app's colors"),
     ] {
         let message = message.to_string();
-        assert_eq!(compiled(&format!("Text(\"a\").backdrop({argument})")).unwrap_err(), message, "{argument}");
+        assert_eq!(old_compiled(&format!("Text(\"a\").backdrop({argument})")).unwrap_err(), message, "{argument}");
     }
 }

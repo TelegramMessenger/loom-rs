@@ -2,8 +2,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use loom_compiler::libraries::Libraries;
-use loom_compiler::{Options, compile};
+use loom_compiler::next;
 use loom_page::drawing::{Look, Text};
 use loom_page::faults::{Failure, Fault, FaultKind, Stops};
 use loom_page::host::{Format, Host, NoHost};
@@ -11,6 +10,10 @@ use loom_page::layout::TextSize;
 use loom_page::machine::{Machine, Program};
 use loom_page::view::{Logic, View};
 use loom_page::{ActionOp, Document, Extra, FaultCode, FaultPlace, Instr, LongList, Value, file, vm};
+
+const ONE_ROW: &str = r#"component Page(rows: [int] = [1], i: int = 0) {
+    Text("\(rows[i])")
+}"#;
 
 type Told = Rc<RefCell<Vec<String>>>;
 
@@ -67,10 +70,8 @@ impl Host for App {
 }
 
 fn compiled(source: &str) -> Document {
-    let libraries = Libraries::standard();
-    let options =
-        Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false, pixels: false };
-    compile(source, &options).unwrap_or_else(|e| panic!("{e}\n{source}")).document
+    let options = next::Options { component: Some("Page"), ..next::Options::default() };
+    next::compile(source, &options).unwrap_or_else(|e| panic!("{e}\n{source}")).document
 }
 
 fn reads(document: &Document) -> Vec<FaultCode> {
@@ -108,8 +109,8 @@ fn writes(document: &Document) -> Vec<FaultCode> {
 
 fn placed(mut document: Document, codes: Vec<FaultCode>, line: impl Fn(usize) -> u32) -> Document {
     let place = |(i, code)| FaultPlace { code, component: "Row".into(), file: "a.loom".into(), line: line(i) };
-    let places = codes.into_iter().enumerate().map(place).collect();
-    document.extra = Some(Box::new(Extra { places, ..Extra::default() }));
+    let extra: &mut Extra = document.extra.get_or_insert_default();
+    extra.places = codes.into_iter().enumerate().map(place).collect();
     file::read(&file::write(&document)).unwrap()
 }
 
@@ -148,7 +149,9 @@ fn numbers(n: i64) -> Value {
 
 #[test]
 fn an_index_outside_its_list_is_told_once_in_each_view() {
-    let source = "title \"A\"\nstate rows = [1, 2, 3]\nstate i = 0\nText(\"\\(rows[i])\")\n";
+    let source = r#"component Page(rows: [int] = [1, 2, 3], i: int = 0) {
+    Text("\(rows[i])")
+}"#;
     let (mut view, told) = reading(source);
     assert!(take(&told).is_empty());
     set(&mut view, "i", Value::Int(2));
@@ -178,7 +181,7 @@ fn what_is_outside_is_named() {
         (numbers(3), numbers(2), "index a list, 2 items"),
         (Value::Bool(true), numbers(0), "index a bool, 0 items"),
     ] {
-        let (mut view, told) = reading("title \"A\"\nstate rows = [1]\nstate i = 0\nText(\"\\(rows[i])\")\n");
+        let (mut view, told) = reading(ONE_ROW);
         let slot = view.slot("i").unwrap();
         view.set(slot, i);
         set(&mut view, "rows", rows);
@@ -188,7 +191,7 @@ fn what_is_outside_is_named() {
 
 #[test]
 fn only_a_list_has_an_outside() {
-    let (mut view, told) = reading("title \"A\"\nstate rows = [1]\nstate i = 0\nText(\"\\(rows[i])\")\n");
+    let (mut view, told) = reading(ONE_ROW);
     for rows in [Value::Null, Value::string("abc"), Value::Int(3), Value::list(vec![Value::Null; 10]), of_the_app(3)] {
         let slot = view.slot("i").unwrap();
         view.set(slot, Value::Int(9));
@@ -199,15 +202,27 @@ fn only_a_list_has_an_outside() {
 
 #[test]
 fn a_page_without_places_tells_nothing() {
-    let source = "title \"A\"\nstate rows = [1]\non write() { rows[7] = 1 }\nText(\"\\(rows[4])\")\n";
-    let (mut view, told) = open(compiled(source));
+    let source = r#"component Page {
+    state rows = [1]
+    public func write() { rows[7] = 1 }
+
+    Text("\(rows[4])")
+}"#;
+    let document = compiled(source);
+    assert_eq!((reads(&document).len(), writes(&document).len()), (1, 1));
+    let (mut view, told) = open(placed(document, Vec::new(), |_| 0));
     view.send("write", &[]);
     assert!(take(&told).is_empty());
 }
 
 #[test]
 fn mistakes_of_one_kind_on_one_line_are_told_once() {
-    let source = "title \"A\"\nstate rows = [1]\nstate i = 0\nVStack {\n    Text(\"\\(rows[i])\")\n    Text(\"\\(rows[i + 1])\")\n}\n";
+    let source = r#"component Page(rows: [int] = [1], i: int = 0) {
+    VStack {
+        Text("\(rows[i])")
+        Text("\(rows[i + 1])")
+    }
+}"#;
     let document = compiled(source);
     let codes = reads(&document);
     assert_eq!(codes.len(), 2);
@@ -221,8 +236,14 @@ fn mistakes_of_one_kind_on_one_line_are_told_once() {
 
 #[test]
 fn an_index_in_a_function_and_in_a_closure_is_found() {
-    let source = "title \"A\"\nstate rows = [1, 2]\nfunc at(list, i) { return i > 100 ? 0 : list[i] }\n\
-         VStack {\n    Text(\"\\(at(rows, 5))\")\n    Text(\"\\(map([0, 1, 2], i => rows[i]))\")\n}\n";
+    let source = r#"component Page(rows: [int] = [1, 2]) {
+    func item(list: [int], i: int) -> int { return i > 100 ? 0 : list[i] }
+
+    VStack {
+        Text("\(item(rows, 5))")
+        Text([0, 1, 2].map(i => "\(rows[i])").join())
+    }
+}"#;
     let (_, told) = reading(source);
     let mut told = take(&told);
     told.sort();
@@ -234,10 +255,19 @@ fn an_index_in_a_function_and_in_a_closure_is_found() {
 
 #[test]
 fn both_ways_to_run_an_expression_tell_the_same() {
-    let source = "title \"A\"\nstate rows = [1, 2]\nstate i = 5\nfunc at(list, i) { return i > 100 ? 0 : list[i] }\n\
-         func deep(n) { return n == 0 ? 0 : sum(map([1], x => deep(n - 1))) }\n\
-         VStack {\n    Text(\"\\(deep(100))\")\n    Text(\"\\(rows[i])\")\n    Text(\"\\(at(rows, i) + 1)\")\n\
-         Text(\"\\(map([0, 1, 2, 3], i => rows[i]))\")\n    Text(\"\\(rows[0])\")\n    Text(\"\\([7][i] ?? rows[9])\")\n}\n";
+    let source = r#"component Page(rows: [int] = [1, 2], i: int = 5) {
+    func item(list: [int], i: int) -> int { return i > 100 ? 0 : list[i] }
+    func deep(n: int) -> int { return n == 0 ? 0 : [1].map(x => deep(n - 1)).sum() }
+
+    VStack {
+        Text("\(deep(100))")
+        Text("\(rows[i])")
+        Text("\(item(rows, i) + 1)")
+        Text([0, 1, 2, 3].map(i => "\(rows[i])").join())
+        Text("\(rows[0])")
+        Text("\([7].at(i) ?? rows[9])")
+    }
+}"#;
     let document = compiled(source);
     let slots: Vec<Value> = document.state.iter().map(|s| s.initial.clone()).collect();
     let program = Program::prepare(&document.exprs);
@@ -260,32 +290,55 @@ fn both_ways_to_run_an_expression_tell_the_same() {
 
 #[test]
 fn a_write_outside_a_list_is_told_and_changes_nothing() {
-    let source = "title \"A\"\nstate rows = [1, 2]\nstate people = [[name: \"a\"]]\nstate byName = [a: 1]\n\
-         on number(i, deep) {\n    if deep {\n        rows[0] = 5\n    } else {\n        rows[1] = 6\n        rows[i] = 9\n    }\n}\n\
-         on name(i) { people[i].name = \"b\" }\non key(k) { byName[k] = 2 }\nText(\"x\")\n";
+    let source = r#"type Person { name: string }
+
+component Page {
+    state rows = [1, 2]
+    state people = [Person(name: "a")]
+    state byName = ["a": 1]
+
+    public func write(i: int, deep: bool) {
+        if deep {
+            rows[0] = 5
+        } else {
+            rows[1] = 6
+            rows[i] = 9
+        }
+    }
+    public func rename(i: int) { people[i].name = "b" }
+    public func put(k: string) { byName[k] = 2 }
+
+    Text("x")
+}"#;
     let document = compiled(source);
     let codes = writes(&document);
     assert_eq!(codes.len(), 5);
     let (mut view, told) = open(placed(document, codes, |i| i as u32 + 1));
     let slot = |view: &View, name: &str| view.slots()[view.slot(name).unwrap()].clone();
-    view.send("number", &[Value::Int(1), Value::Bool(true)]);
-    view.send("number", &[Value::Int(1), Value::Bool(false)]);
-    view.send("name", &[Value::Int(0)]);
-    view.send("key", &[Value::string("z")]);
+    view.send("write", &[Value::Int(1), Value::Bool(true)]);
+    view.send("write", &[Value::Int(1), Value::Bool(false)]);
+    view.send("rename", &[Value::Int(0)]);
+    view.send("put", &[Value::string("z")]);
     assert!(take(&told).is_empty());
     let (rows, people) = (slot(&view, "rows"), slot(&view, "people"));
     assert_eq!(rows, Value::list(vec![Value::Int(5), Value::Int(9)]));
-    view.send("number", &[Value::Int(2), Value::Bool(false)]);
+    view.send("write", &[Value::Int(2), Value::Bool(false)]);
     assert_eq!(take(&told), ["index Row a.loom:3 index 2, 2 items"]);
-    view.send("name", &[Value::Int(-4)]);
+    view.send("rename", &[Value::Int(-4)]);
     assert_eq!(take(&told), ["index Row a.loom:4 index -4, 1 item"]);
     assert_eq!((slot(&view, "rows"), slot(&view, "people")), (Value::list(vec![Value::Int(5), Value::Int(6)]), people));
 }
 
 fn looping() -> Document {
     let mut document = compiled(
-        "title \"A\"\nstate n = 0\nstate stop = false\non outer() { n = 1 }\non inner() { n = 2 }\n\
-         on done() { n = 3 }\nText(\"x\")\n",
+        r#"component Page {
+    state n = 0
+    public func outer() { n = 1 }
+    public func inner() { n = 2 }
+    public func done() { n = 3 }
+
+    Text("x")
+}"#,
     );
     let [outer, inner, done] = ["outer", "inner", "done"]
         .map(|name| document.handlers.iter().find(|h| &*h.name == name).unwrap().action as usize);
@@ -332,12 +385,33 @@ fn a_loop_and_an_index_on_one_line_are_both_told() {
 
 #[test]
 fn a_page_that_looks_before_it_reads_is_never_told_of() {
-    let source = "title \"A\"\nstate rows = [1, 2, 3, 4]\nstate i = 3\ncomponent Row(i) {\n    Text(\"\\(rows[i])\")\n}\n\
-         VStack {\n    if i < count(rows) {\n        Text(\"\\(rows[i])\").opacity(rows[i])\n        Row(i: i)\n    }\n\
-         \n    for k in range(count(rows)) {\n        Text(\"\\(rows[k])\")\n        Row(i: k)\n    }\n\
-         \n    ScrollView {\n        LazyVStack {\n            for k in range(count(rows)) key k {\n                Row(i: k)\n            }\n        }\n    }\n\
-         \n    if count(rows) > 0 {\n        Text(\"\\(rows[count(rows) - 1])\").transition(.opacity).id(\"\\(rows[0])\")\n    }\n\
-         \n    Text(\"\\(i < count(rows) ? rows[i] : 0)\").onTap { rows = [] }\n}\n";
+    let source = r#"component Row(rows: [int], i: int) {
+    Text("\(rows[i])")
+}
+
+component Page(i: int = 3) {
+    state rows = [1, 2, 3, 4]
+
+    VStack {
+        if i < rows.count() {
+            Text("\(rows[i])").opacity(rows[i])
+            Row(rows: rows, i: i)
+        }
+        for k in range(rows.count()) {
+            Text("\(rows[k])")
+            Row(rows: rows, i: k)
+        }
+        List {
+            for k in range(rows.count()) {
+                Row(rows: rows, i: k)
+            }
+        }
+        if rows.count() > 0 {
+            Text("\(rows[rows.count() - 1])").transition(.fade).id("\(rows[0])")
+        }
+        Text("\(i < rows.count() ? rows[i] : 0)").onTap { rows = [] }
+    }
+}"#;
     for drawn in [false, true] {
         let document = compiled(source);
         let codes = reads(&document);

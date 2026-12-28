@@ -5,12 +5,12 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use loom_compiler::libraries::{Libraries, Library};
-use loom_compiler::{Options, compile};
+use loom_compiler::{Options, compile, next};
 use loom_page::drawing::{Look, Text};
 use loom_page::host::{Format, Host};
 use loom_page::layout::TextSize;
 use loom_page::view::{Logic, View};
-use loom_page::{PropKey, Value};
+use loom_page::{Document, PropKey, Value};
 
 #[derive(Default)]
 struct Asked {
@@ -69,16 +69,32 @@ impl Host for App {
     }
 }
 
-fn view(body: &str) -> (View, Rc<RefCell<Asked>>) {
+fn compiled(source: &str) -> Result<Document, String> {
+    let options = next::Options { component: Some("Page"), ..next::Options::default() };
+    next::compile(source, &options).map(|c| c.document).map_err(|e| e.message)
+}
+
+fn view(source: &str, given: &[(&str, Value)]) -> (View, Rc<RefCell<Asked>>) {
+    shown(compiled(source).unwrap_or_else(|e| panic!("{e}\n{source}")), given)
+}
+
+fn old_view(body: &str) -> (View, Rc<RefCell<Asked>>) {
     let mut libraries = Libraries::standard();
     let manifest = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/runtime/libraries/api.json");
     libraries.declare(Library::from_json(&fs::read_to_string(manifest).unwrap()).unwrap());
     let source = format!("title \"Host\"\nimport api\n{body}\n");
     let options =
         Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false, pixels: false };
-    let document = compile(&source, &options).unwrap_or_else(|e| panic!("{e}\n{source}")).document;
+    shown(compile(&source, &options).unwrap_or_else(|e| panic!("{e}\n{source}")).document, &[])
+}
+
+fn shown(document: Document, given: &[(&str, Value)]) -> (View, Rc<RefCell<Asked>>) {
     let asked = Rc::new(RefCell::new(Asked::default()));
     let mut view = View::with_host(Arc::new(Logic::prepare(&document)), document, Box::new(App(asked.clone())));
+    for (name, value) in given {
+        let slot = view.slot(name).unwrap();
+        view.give(slot, value.clone());
+    }
     view.update(1.0);
     (view, asked)
 }
@@ -95,7 +111,7 @@ fn texts(view: &View) -> Vec<String> {
 const LOOK: &str =
     r#"{"name": "look", "functions": [], "modifiers": [{"name": "sheen", "parameters": ["color"], "optional": 1}]}"#;
 
-fn with_look(source: &str) -> Result<loom_page::Document, String> {
+fn with_look(source: &str) -> Result<Document, String> {
     let mut libraries = Libraries::standard();
     libraries.declare(Library::from_json(LOOK).unwrap());
     let options =
@@ -105,6 +121,25 @@ fn with_look(source: &str) -> Result<loom_page::Document, String> {
 
 #[test]
 fn the_app_s_own_modifiers_are_checked() {
+    let rect = |m: &str| format!("{SHEEN}\ncomponent Page {{ Rectangle().frame(width: 10, height: 10){m} }}");
+    for fine in ["", ".sheen()", ".sheen(.windowBgOver)", ".sheen(color: .windowBgOver)"] {
+        assert!(compiled(&rect(fine)).is_ok(), "{fine}: {:?}", compiled(&rect(fine)).err());
+    }
+    for (wrong, what) in [
+        (".sheen(.windowBgOver, .windowBgOver)", "`.sheen` takes one value, and this is one more. Leave it out"),
+        (".sheen(size: 1)", "`.sheen` has no `size:`. It has `color:`"),
+        (".sheen { }", "`.sheen` takes no block. Write `.sheen(…)`"),
+        (".sheen().sheen()", "`sheen` is set twice on this view. Leave one out"),
+        (".gloss()", "There is no `.gloss`"),
+    ] {
+        assert_eq!(compiled(&rect(wrong)).unwrap_err(), what, "{wrong}");
+    }
+}
+
+const SHEEN: &str = "extern color windowBgOver\nextern modifier sheen(color: color? = nil)";
+
+#[test]
+fn the_modifiers_of_a_library_are_checked() {
     let rect = |m: &str| format!("import look\nRect().frame(width: 10, height: 10){m}\n");
     for fine in [".sheen()", ".sheen(.windowBgOver)", ".sheen(color: \"windowBgOver\")"] {
         assert!(with_look(&rect(fine)).is_ok(), "{fine}: {:?}", with_look(&rect(fine)).err());
@@ -123,22 +158,44 @@ fn the_app_s_own_modifiers_are_checked() {
 
 #[test]
 fn the_app_s_own_modifiers_reach_the_look() {
-    let document =
-        with_look("import look\nRect().frame(width: 10, height: 10).sheen(.windowBgOver).sheen()\n").unwrap();
-    let asked = Rc::new(RefCell::new(Asked::default()));
-    let mut view = View::with_host(Arc::new(Logic::prepare(&document)), document, Box::new(App(asked)));
+    let list = |values: &[Value]| Value::list(values.to_vec());
+    let page = format!(
+        "{SHEEN}\nextern modifier gloss()\n\n\
+         component Page {{ Rectangle().frame(width: 10, height: 10).sheen(.windowBgOver).gloss() }}"
+    );
+    let color = list(&[Value::string("sheen"), Value::string("windowBgOver")]);
+    assert_eq!(app_modifiers(compiled(&page).unwrap()), [vec![color.clone(), list(&[Value::string("gloss")])]]);
+    let page = format!("{SHEEN}\n\ncomponent Page {{ Rectangle().frame(width: 10, height: 10).sheen() }}");
+    let none = list(&[Value::string("sheen"), Value::Null]);
+    assert_eq!(app_modifiers(compiled(&page).unwrap()), [vec![none]]);
+    let old = with_look("import look\nRect().frame(width: 10, height: 10).sheen(.windowBgOver).sheen()\n").unwrap();
+    assert_eq!(app_modifiers(old), [vec![color, list(&[Value::string("sheen")])]]);
+}
+
+fn app_modifiers(document: Document) -> Vec<Vec<Value>> {
+    let (mut view, _) = shown(document, &[]);
     view.set_theme(loom_page::look::Theme::default());
     view.resize(100.0, 100.0, 1.0);
     view.update(1.0);
     let drawing = view.drawing().unwrap();
-    let apps: Vec<_> = drawing.entries().iter().filter_map(|e| drawing.look(e).app.as_deref().cloned()).collect();
-    let list = |names: &[&str]| Value::List(Rc::new(names.iter().map(|n| Value::string(n)).collect()));
-    assert_eq!(apps, [vec![list(&["sheen", "windowBgOver"]), list(&["sheen"])]]);
+    drawing.entries().iter().filter_map(|e| drawing.look(e).app.as_deref().cloned()).collect()
 }
 
 #[test]
 fn the_view_calls_the_app() {
-    let (mut view, asked) = view("state n = 1\non bump() { n += 1 }\nVStack {\n    Text(\"\\(api.lookup(n))\")\n}");
+    let (mut view, asked) = view(
+        r#"extern func lookup(n: int) -> int
+
+component Page {
+    state n = 1
+    public func bump() { n += 1 }
+
+    VStack {
+        Text("\(lookup(n))")
+    }
+}"#,
+        &[],
+    );
     assert_eq!(texts(&view), ["10"]);
     view.send("bump", &[]);
     view.update(1.0);
@@ -148,22 +205,39 @@ fn the_view_calls_the_app() {
 
 #[test]
 fn lists_and_records_compare_their_numbers_as_numbers() {
+    let list = |n: Value| Value::list(vec![n]);
+    let given = [("one", list(Value::Int(1))), ("two", list(Value::Int(2))), ("n", Value::Double(2.0))];
     let (page, _) = view(
-        "state n = 2.0\nVStack {\n    Text(\"\\([2] == [n]) \\([\"x\": [1]] == [\"x\": [n - 1]]) \\([1] != [n]) \\(contains([[2]], [n])) \\([\"x\": 2] == [\"y\": n])\")\n}",
+        r#"type Box { x: [number] }
+
+component Page(one: [number], two: [number], n: number) {
+    VStack {
+        Text("\(two == [n]) \(Box(x: one) == Box(x: [n - 1])) \(one != [n]) \([two].contains([n])) \(["x": two] == ["y": [n]])")
+        Text("\([two, [n], [n + 0.5]].unique().count())")
+        Text("\([Box(x: two), Box(x: [n])].unique().count())")
+        Text("\([two[0], n].unique().count())")
+    }
+}"#,
+        &given,
     );
-    assert_eq!(texts(&page), ["true true true true false"]);
-    let (page, _) = view(
-        "state n = 2.0\nVStack { Text(\"\\(unique([[2], [n], [n + 0.5], [\"x\": [2]], [\"x\": [n]], 2, n]).count)\") }",
-    );
-    assert_eq!(texts(&page), ["4"]);
+    assert_eq!(texts(&page), ["true true true true false", "2", "1", "1"]);
 }
 
 #[test]
 fn strings_are_asked_once_until_the_language_changes() {
     let (mut view, asked) = view(
-        "state n = 1\nstate other = 0\non bump() { other += 1 }\nVStack {\n    \
-         Text(l10n(\"hi %@\", n))\n    Text(l10n(\"missing %@\", n))\n    Text(\"\\(other) \\(l10n(\"hi %@\", n))\")\n    \
-         Text(l10nPlural(\"apples\", n))\n}",
+        r#"component Page(n: int = 1) {
+    state other = 0
+    public func bump() { other += 1 }
+
+    VStack {
+        Text(l10n("hi %@", n))
+        Text(l10n("missing %@", n))
+        Text("\(other) \(l10n("hi %@", n))")
+        Text(l10n("apples", count: n))
+    }
+}"#,
+        &[],
     );
     assert_eq!(texts(&view), ["0 hi %@ 1", "missing 1", "0 0 hi %@ 1", "0 apples_other 1"]);
     view.send("bump", &[]);
@@ -180,15 +254,41 @@ fn strings_are_asked_once_until_the_language_changes() {
 
 #[test]
 fn formats_reach_the_app_checked() {
+    let given = [
+        ("seven", Value::Int(7)),
+        ("start", Value::Int(0)),
+        ("later", Value::Int(10)),
+        ("never", Value::Int(1_000_000_000_000)),
+        ("cents", Value::Double(1.5)),
+        ("style", Value::string("bogus")),
+    ];
     let (view, asked) = view(
-        "import time\nimport format\nVStack {\n    Text(format.number(1234.5, 1))\n    Text(format.number(7, 20))\n    \
-         Text(format.number(7))\n    Text(format.percent(0.25))\n    Text(format.currency(199, \"usd\"))\n    \
-         Text(format.currency(1.5, \"USD\"))\n    Text(format.currency(5, \"EURO\"))\n    Text(format.date(0))\n    \
-         Text(format.date(0, \"relative\"))\n    Text(format.date(0, \"bogus\"))\n    Text(format.date(1000000000000))\n    \
-         Text(format.relativeDate(10, 0))\n    Text(format.fileSize(-1))\n    Text(format.fileSize(1536))\n    \
-         Text(format.duration(90))\n    Text(format.duration(3725.9, \"clock\"))\n    Text(format.duration(65, \"clock\"))\n    \
-         Text(format.duration(-1, \"clock\"))\n    Text(\"\\(time.tzOffset())\")\n    Text(format.currency(5, \"US$\"))\n    \
-         Text(format.currency(5, \"X\"))\n}",
+        r#"component Page(seven: number, start: date, later: date, never: date, cents: int, style: DateStyle) {
+    VStack {
+        Text(format.number(1234.5, 1))
+        Text(format.number(7, 20))
+        Text(format.number(seven))
+        Text(format.percent(0.25))
+        Text(format.currency(199, "usd"))
+        Text(format.currency(cents, "USD"))
+        Text(format.currency(5, "EURO"))
+        Text(format.date(start))
+        Text(format.date(start, .relative))
+        Text(format.date(start, style))
+        Text(format.date(never))
+        Text(format.relativeDate(later, start))
+        Text(format.fileSize(-1))
+        Text(format.fileSize(1536))
+        Text(format.duration(90))
+        Text(format.duration(3725.9, .clock))
+        Text(format.duration(65, .clock))
+        Text(format.duration(-1, .clock))
+        Text("\(time.parts(start).offset)")
+        Text(format.currency(5, "US$"))
+        Text(format.currency(5, "X"))
+    }
+}"#,
+        &given,
     );
     assert_eq!(
         asked.borrow().formats,
@@ -205,7 +305,7 @@ fn formats_reach_the_app_checked() {
             "Duration Double(90.0) Int(0)",
             "Duration Double(3725.9) Int(1)",
             "Duration Double(65.0) Int(1)",
-            "UtcOffset Null",
+            "UtcOffset Double(0.0)",
             "UtcOffset Null",
         ]
     );
@@ -223,12 +323,22 @@ fn formats_reach_the_app_checked() {
 
 #[test]
 fn text_reads_digits_in_every_script() {
-    let (view, _) = view(
-        "import text\nVStack {\n    Text(text.digits(\"\u{661}\u{662}\u{663}45\"))\n    \
-         Text(\"\\(text.number(\"\u{FF17}\u{FF10}\"))\")\n    Text(\"\\(text.number(\"9223372036854775807\"))\")\n    \
-         Text(\"\\(text.number(\"9223372036854775808\"))\")\n    Text(text.withoutEmoji(\"a \u{1FAE9}\"))\n}",
+    let (page, _) = view(
+        "component Page {
+    func shown(n: int?) -> string = n == nil ? \"\" : \"\\(n ?? 0)\"
+
+    VStack {
+        Text(text.digits(\"\u{661}\u{662}\u{663}45\"))
+        Text(shown(text.number(\"\u{FF17}\u{FF10}\")))
+        Text(shown(text.number(\"9223372036854775807\")))
+        Text(shown(text.number(\"9223372036854775808\")))
+    }
+}",
+        &[],
     );
-    assert_eq!(texts(&view), ["12345", "70", "9223372036854775807", "", "a "]);
+    assert_eq!(texts(&page), ["12345", "70", "9223372036854775807", ""]);
+    let (page, _) = old_view("import text\nVStack { Text(text.withoutEmoji(\"a \u{1FAE9}\")) }");
+    assert_eq!(texts(&page), ["a "]);
 }
 
 #[test]
@@ -248,10 +358,28 @@ fn the_old_formatters_name_their_replacements() {
 
 #[test]
 fn date_parts_use_the_app_s_offset() {
+    let days = [
+        ("summer", Value::Int(1_750_000_000)),
+        ("before", Value::Double(-0.5)),
+        ("leap", Value::Int(951_782_400)),
+        ("first", Value::Int(-62_135_596_800)),
+    ];
     let (view, _) = view(
-        "import time\nVStack {\n    Text(\"\\(time.dateParts(1750000000))\")\n    \
-         Text(\"\\(time.dateParts(1750000000, true))\")\n    Text(\"\\(time.dateParts(-0.5, true))\")\n    \
-         Text(\"\\(time.dateParts(951782400, true))\")\n    Text(\"\\(time.dateParts(-62135596800, true))\")\n}",
+        r#"component Page(summer: date, before: date, leap: date, first: date) {
+    func shown(p: DateParts) -> string {
+        let time = "hour: \(p.hour), minute: \(p.minute), month: \(p.month), second: \(p.second)"
+        return "{day: \(p.day), \(time), tzOffset: \(p.offset), weekday: \(p.weekday), year: \(p.year)}"
+    }
+
+    VStack {
+        Text(shown(time.parts(summer)))
+        Text(shown(time.parts(summer, utc: true)))
+        Text(shown(time.parts(before, utc: true)))
+        Text(shown(time.parts(leap, utc: true)))
+        Text(shown(time.parts(first, utc: true)))
+    }
+}"#,
+        &days,
     );
     assert_eq!(
         texts(&view),
@@ -267,7 +395,7 @@ fn date_parts_use_the_app_s_offset() {
 
 #[test]
 fn a_string_is_asked_again_when_its_number_becomes_a_whole_one() {
-    let (mut view, asked) = view("state n = 0\nText(l10n(\"members %@\", n))");
+    let (mut view, asked) = old_view("state n = 0\nText(l10n(\"members %@\", n))");
     let slot = view.slot("n").unwrap();
     for value in [Value::Double(3.0), Value::Int(3)] {
         asked.borrow_mut().strings.clear();
@@ -275,5 +403,20 @@ fn a_string_is_asked_again_when_its_number_becomes_a_whole_one() {
         view.update(1.0);
         assert_eq!(asked.borrow().strings, ["members %@ 3"], "{value:?}");
         assert_eq!(asked.borrow().counts.last(), Some(&(value == Value::Int(3))), "{value:?}");
+    }
+}
+
+#[test]
+fn a_string_gets_a_whole_number_as_one_however_it_came() {
+    let source = r#"component Page(n: number = 0) {
+    VStack { Text(l10n("members %@", n)) }
+}"#;
+    for (value, shown, is_whole) in
+        [(Value::Double(3.0), "3", true), (Value::Int(3), "3", true), (Value::Double(3.5), "3.5", false)]
+    {
+        let (view, asked) = view(source, &[("n", value.clone())]);
+        assert_eq!(asked.borrow().strings.last(), Some(&format!("members %@ {shown}")), "{value:?}");
+        assert_eq!(asked.borrow().counts.last(), Some(&is_whole), "{value:?}");
+        assert_eq!(texts(&view), [format!("0 members %@ {shown}")]);
     }
 }

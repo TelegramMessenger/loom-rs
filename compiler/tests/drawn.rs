@@ -1,17 +1,25 @@
 use std::sync::Arc;
 
 use loom_compiler::libraries::Libraries;
-use loom_compiler::{Options, compile};
-use loom_page::Value;
-use loom_page::drawing::{Content, Look, Run};
+use loom_compiler::{Options, compile, next};
+use loom_page::drawing::{Content, Look, Run, SCROLL_BOUNCES_END, SCROLL_BOUNCES_START};
 use loom_page::look::Theme;
 use loom_page::view::{Logic, View};
+use loom_page::{Document, Value};
 
 fn opened(source: &str) -> View {
+    let options = next::Options { component: Some("Page"), ..next::Options::default() };
+    shown(next::compile(source, &options).unwrap_or_else(|e| panic!("{e}\n{source}")).document)
+}
+
+fn old_opened(source: &str) -> View {
     let libraries = Libraries::standard();
     let options =
         Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false, pixels: false };
-    let document = compile(source, &options).unwrap_or_else(|e| panic!("{e}\n{source}")).document;
+    shown(compile(source, &options).unwrap_or_else(|e| panic!("{e}\n{source}")).document)
+}
+
+fn shown(document: Document) -> View {
     let mut view = View::new(Arc::new(Logic::prepare(&document)), document);
     let mut theme = Theme::default();
     theme.colors.insert("text".into(), 0xff10_1010);
@@ -28,7 +36,11 @@ fn looks(view: &View) -> Vec<Look> {
 
 #[test]
 fn a_link_without_a_link_color_takes_the_text_s() {
-    let view = opened("Text { Span(\"go\").link(\"https://telegram.org\") }");
+    let view = opened(
+        r#"component Page {
+    Text { Span("go").link("https://telegram.org") }
+}"#,
+    );
     let colors: Vec<u32> = looks(&view)
         .iter()
         .filter_map(|l| match &l.content {
@@ -41,7 +53,7 @@ fn a_link_without_a_link_color_takes_the_text_s() {
 }
 
 fn span(fields: &str) -> Run {
-    let view = opened(&format!("Text(spans: [[\"text\": \"a\", {fields}]]).fontWeight(\"light\")"));
+    let view = old_opened(&format!("Text(spans: [[\"text\": \"a\", {fields}]]).fontWeight(\"light\")"));
     let run = looks(&view).into_iter().find_map(|look| match look.content {
         Content::Text(text) => Some(text.runs[0].clone()),
         _ => None,
@@ -85,9 +97,45 @@ fn a_span_s_new_name_wins_unless_it_says_nothing() {
 }
 
 #[test]
+fn a_span_of_a_list_is_drawn_like_one_with_modifiers() {
+    let run = |span: &str| {
+        let page = format!("component Page {{ Text {span}.font(weight: .light) }}");
+        let look = looks(&opened(&page)).into_iter().find_map(|look| match look.content {
+            Content::Text(text) => Some(text.runs[0].clone()),
+            _ => None,
+        });
+        look.unwrap()
+    };
+    let plain = run("{ Span(\"a\") }");
+    for (part, modifier) in [
+        ("foreground: #ff0000", ".foreground(#ff0000)"),
+        ("strikethrough: true", ".strikethrough()"),
+        ("underline: true", ".underline()"),
+        ("bold: true", ".bold()"),
+        ("italic: true", ".italic()"),
+        ("size: 20", ".font(size: 20)"),
+        ("weight: .heavy", ".font(weight: .heavy)"),
+        ("design: .monospaced", ".font(design: .monospaced)"),
+        ("design: .rounded", ".font(design: .rounded)"),
+        ("link: \"a.b\"", ".link(\"a.b\")"),
+    ] {
+        let listed = run(&format!("(spans: [Span(text: \"a\", {part})])"));
+        assert_eq!(listed, run(&format!("{{ Span(\"a\"){modifier} }}")), "{part}");
+        assert_ne!(listed, plain, "{part}");
+    }
+}
+
+#[test]
 fn path_data_that_cant_be_read_draws_nothing() {
     let view = opened(
-        "VStack {\n    Path(\"M 0 0 L 10 x\").fill(.text).frame(width: 10, height: 10)\n    Path(\"\").fill(.text).frame(width: 10, height: 10)\n}",
+        r#"extern color text
+
+component Page(wrong: string = "M 0 0 L 10 x", empty: string = "") {
+    VStack {
+        Path(wrong).fill(.text).frame(width: 10, height: 10)
+        Path(empty).fill(.text).frame(width: 10, height: 10)
+    }
+}"#,
     );
     let kinds: Vec<String> = looks(&view)
         .iter()
@@ -102,23 +150,46 @@ fn path_data_that_cant_be_read_draws_nothing() {
 
 #[test]
 fn clear_is_a_color_with_any_opacity() {
-    let view = opened("state o = 0.5\nText(color(.clear, o) ?? \"none\")");
-    let texts: Vec<String> = looks(&view)
+    let view = opened(
+        r#"component Page(o: number = 0.5) {
+    Text("a").foreground(.clear.opacity(o))
+}"#,
+    );
+    let colors: Vec<u32> = looks(&view)
         .iter()
         .filter_map(|l| match &l.content {
-            Content::Text(t) => Some(t.runs.iter().map(|r| r.text.to_string()).collect()),
+            Content::Text(t) => Some(t.runs[0].color),
             _ => None,
         })
         .collect();
-    assert_eq!(texts, ["#00000000"]);
+    assert_eq!(colors, [0]);
+}
+
+#[test]
+fn elastic_says_whether_both_ends_bounce() {
+    for (value, bounces) in [("true", BOTH_ENDS), ("false", 0)] {
+        let view = opened(&format!(
+            "component Page(elastic: bool = {value}) {{ ScrollView {{ Text(\"a\") }}.elastic(elastic) }}"
+        ));
+        assert_eq!(bouncing_ends(&view), Some(bounces), "{value}");
+        let view = opened(&format!("component Page {{ ScrollView {{ Text(\"a\") }}.elastic({value}) }}"));
+        assert_eq!(bouncing_ends(&view), Some(bounces), "{value}");
+    }
+}
+
+const BOTH_ENDS: u32 = SCROLL_BOUNCES_START | SCROLL_BOUNCES_END;
+
+fn bouncing_ends(view: &View) -> Option<u32> {
+    looks(view).iter().find_map(|l| match &l.content {
+        Content::Scroll(s) => Some(s.flags & BOTH_ENDS),
+        _ => None,
+    })
 }
 
 #[test]
 fn elastic_says_which_ends_bounce() {
-    use loom_page::drawing::{SCROLL_BOUNCES_END, SCROLL_BOUNCES_START};
-    let both = SCROLL_BOUNCES_START | SCROLL_BOUNCES_END;
     for (value, bounces) in [
-        ("true", both),
+        ("true", BOTH_ENDS),
         ("false", 0),
         ("\"none\"", 0),
         ("\"off\"", 0),
@@ -126,21 +197,25 @@ fn elastic_says_which_ends_bounce() {
         ("\"false\"", 0),
         ("\"top\"", SCROLL_BOUNCES_START),
         ("\"bottom\"", SCROLL_BOUNCES_END),
-        ("\"vertical\"", both),
+        ("\"vertical\"", BOTH_ENDS),
     ] {
-        let view = opened(&format!("ScrollView {{ Text(\"a\") }}.elastic({value})"));
-        let flags = looks(&view).iter().find_map(|l| match &l.content {
-            Content::Scroll(s) => Some(s.flags & both),
-            _ => None,
-        });
-        assert_eq!(flags, Some(bounces), "{value}");
+        let view = old_opened(&format!("ScrollView {{ Text(\"a\") }}.elastic({value})"));
+        assert_eq!(bouncing_ends(&view), Some(bounces), "{value}");
     }
 }
 
 #[test]
 fn an_aspect_gives_a_shape_that_fills_the_width_its_height() {
     let view = opened(
-        "VStack {\n    Rect().aspect(2)\n    Circle().fillWidth().aspect(4)\n    Rect().frame(height: 30).aspect(2)\n    Rect().aspect(2).frame(maxHeight: 400)\n    Rect().aspect(2).frame(maxHeight: 30)\n}",
+        "component Page {
+    VStack(alignment: .center) {
+        Rectangle().aspect(2)
+        Circle().fillWidth().aspect(4)
+        Rectangle().frame(height: 30).aspect(2)
+        Rectangle().aspect(2).frame(maxHeight: 400)
+        Rectangle().aspect(2).frame(maxHeight: 30)
+    }
+}",
     );
     let (items, layout) = (view.items(), view.layout().unwrap());
     let sizes: Vec<(f64, f64)> = items
@@ -156,7 +231,7 @@ fn an_aspect_gives_a_shape_that_fills_the_width_its_height() {
 
 #[test]
 fn a_scene_with_only_a_perspective_lays_its_views_out_as_a_zstack() {
-    let view = opened(
+    let view = old_opened(
         "Scene3D(perspective: 600) {\n    Rect().frame(width: 50, height: 40)\n    Rect().frame(width: 20, height: 20)\n}",
     );
     let (items, layout) = (view.items(), view.layout().unwrap());
@@ -173,7 +248,7 @@ fn a_scene_with_only_a_perspective_lays_its_views_out_as_a_zstack() {
 
 #[test]
 fn a_scene_with_nothing_in_it_has_no_size() {
-    let mut view = opened(
+    let mut view = old_opened(
         "state on = true\nHStack { Scene3D(perspective: 600) {}; Scene3D(perspective: 600) { if on { Rect().frame(width: 20, height: 20) } } }",
     );
     let sizes = |view: &View| {
