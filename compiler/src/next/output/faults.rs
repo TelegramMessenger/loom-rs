@@ -5,25 +5,31 @@ use loom_page::drawing::{Look, Text};
 use loom_page::faults::Failure;
 use loom_page::host::{Format, Host};
 use loom_page::layout::TextSize;
-use loom_page::{Action, ActionOp, Expr as Code, FaultCode, FaultPlace, Instr, Value, vm};
+use loom_page::{Action, ActionOp, Expr as Code, FaultCode, FaultPlace, Instr, PropValue, UnaryOp, Value, vm};
 
-use super::Writer;
-use super::checked::{Expr, LocalId, Page};
+use super::checked::{Expr, ExprKind, LocalId, Page, Type};
 use super::follows::{Follows, Origin, has_own_key};
 use super::scope::{Bound, Scope};
+use super::{Result, Writer};
 use crate::next::files::Files;
 use crate::next::place::Place;
 
 const MARK: i32 = -1;
 const MOST_PLACES: usize = 1 << 16;
 const LONGEST_NAME: usize = 4096;
+const MOST_LOOKED_AT: usize = 256;
 
 pub(super) struct Faults {
     files: Vec<Lines>,
     spots: Vec<Spot>,
     known: HashMap<Spot, i32>,
-    marked: BTreeMap<i32, Vec<Mark>>,
+    marks: Vec<Mark>,
+    known_marks: HashMap<Mark, i32>,
+    marked: BTreeMap<i32, Vec<(u32, i32)>>,
+    long: BTreeMap<i32, i32>,
+    sizes: BTreeMap<i32, i32>,
     loops: Vec<(i32, i32)>,
+    pub are_off: bool,
 }
 
 struct Lines {
@@ -38,18 +44,23 @@ struct Spot {
     line: u32,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, PartialEq, Eq, Hash)]
 struct Mark {
-    at: u32,
+    instr: Instr,
     spot: i32,
+    kind: Marked,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub(super) enum Marked {
+    CanFail,
+    RunsLong,
+    Both,
+    Size,
 }
 
 pub(super) fn is_mark(instr: &Instr) -> bool {
     matches!(instr, Instr::LocalIndex(MARK, _))
-}
-
-pub(super) fn silence(code: &mut [Instr]) {
-    code.iter_mut().filter(|instr| is_mark(instr)).for_each(|mark| *mark = Instr::Index);
 }
 
 pub(super) fn is_marked_write(op: &ActionOp) -> bool {
@@ -93,14 +104,19 @@ impl Faults {
             files: files.all.iter().map(lines).collect(),
             spots: Vec::new(),
             known: HashMap::new(),
+            marks: Vec::new(),
+            known_marks: HashMap::new(),
             marked: BTreeMap::new(),
+            long: BTreeMap::new(),
+            sizes: BTreeMap::new(),
             loops: Vec::new(),
+            are_off: false,
         }
     }
 
     fn spot(&mut self, page: &Page, place: Place) -> Option<i32> {
         let file = self.files.get(place.file as usize)?;
-        if place.is_nowhere() || file.name.len() > LONGEST_NAME {
+        if self.are_off || place.is_nowhere() || file.name.len() > LONGEST_NAME {
             return None;
         }
         let around = page.components.iter().map(|component| (component.place, &component.name));
@@ -116,30 +132,81 @@ impl Faults {
         }))
     }
 
+    fn mark(&mut self, mark: Mark) -> Instr {
+        let next = self.marks.len() as i32;
+        let index = *self.known_marks.entry(mark).or_insert_with_key(|mark| {
+            self.marks.push(mark.clone());
+            next
+        });
+        Instr::LocalIndex(MARK, index)
+    }
+
+    pub fn beneath<'b>(&'b self, instr: &'b Instr) -> &'b Instr {
+        match instr {
+            Instr::LocalIndex(MARK, mark) => &self.marks[*mark as usize].instr,
+            _ => instr,
+        }
+    }
+
+    pub fn silence(&self, code: &mut [Instr]) {
+        code.iter_mut().filter(|instr| is_mark(instr)).for_each(|mark| *mark = self.beneath(mark).clone());
+    }
+
     pub fn unmarked(&mut self, expr: i32, mut code: Vec<Instr>) -> Vec<Instr> {
-        let mut marks = Vec::new();
+        self.forget(expr);
+        if let Some(Instr::LocalIndex(MARK, mark)) = code.last()
+            && let Mark { spot, kind: Marked::Size, .. } = self.marks[*mark as usize]
+        {
+            self.sizes.insert(expr, spot);
+            code.pop();
+        }
+        let (mut marks, mut long) = (Vec::new(), None);
         for (at, instr) in code.iter_mut().enumerate() {
-            if let Instr::LocalIndex(MARK, spot) = *instr {
-                marks.push(Mark { at: at as u32, spot });
-                *instr = Instr::Index;
+            if let Instr::LocalIndex(MARK, index) = *instr {
+                let mark = &self.marks[index as usize];
+                if mark.kind != Marked::RunsLong {
+                    marks.push((at as u32, index));
+                }
+                if mark.kind != Marked::CanFail {
+                    long.get_or_insert(mark.spot);
+                }
+                *instr = mark.instr.clone();
+            }
+            if let Instr::Apply(inside, _) | Instr::Each(_, inside, _) = instr
+                && let Some(spot) = self.long.get(inside)
+            {
+                long.get_or_insert(*spot);
             }
         }
-        if marks.is_empty() {
-            self.marked.remove(&expr);
-        } else {
+        if !marks.is_empty() {
             self.marked.insert(expr, marks);
         }
+        self.long.extend(long.map(|spot| (expr, spot)));
         code
     }
 
-    pub fn places(&self, actions: &mut [Action]) -> Rc<[FaultPlace]> {
+    fn forget(&mut self, expr: i32) {
+        self.marked.remove(&expr);
+        self.long.remove(&expr);
+        self.sizes.remove(&expr);
+    }
+
+    pub fn places(&self, functions: &HashSet<i32>, actions: &mut [Action]) -> Rc<[FaultPlace]> {
         let mut places = Vec::new();
         let mut add = |code: FaultCode, spot: i32| {
             let Spot { component, file, line } = self.spots[spot as usize].clone();
             places.push(FaultPlace { code, component, file, line });
         };
         for (&expr, marks) in &self.marked {
-            marks.iter().for_each(|mark| add(FaultCode::Index { expr, at: mark.at }, mark.spot));
+            for &(at, mark) in marks {
+                add(FaultCode::Index { expr, at }, self.marks[mark as usize].spot);
+            }
+        }
+        let mut whole = self.long.clone();
+        whole.retain(|expr, _| !functions.contains(expr));
+        whole.extend(&self.sizes);
+        for (expr, spot) in whole {
+            add(FaultCode::Expression { expr }, spot);
         }
         for &(action, spot) in &self.loops {
             add(FaultCode::Loop { action }, spot);
@@ -173,7 +240,7 @@ fn unmark(ops: &mut [ActionOp], count: &mut u32, add: &mut impl FnMut(u32, i32))
 }
 
 struct Trial<'a> {
-    marked: &'a BTreeMap<i32, Vec<Mark>>,
+    marked: &'a BTreeMap<i32, Vec<(u32, i32)>>,
     failed: bool,
 }
 
@@ -212,7 +279,7 @@ impl Host for Trial<'_> {
 
     fn fault_place(&mut self, expr: usize, at: usize) -> Option<u32> {
         let marks = self.marked.get(&(expr as i32))?;
-        marks.iter().any(|mark| mark.at == at as u32).then_some(0)
+        marks.iter().any(|mark| mark.0 == at as u32).then_some(0)
     }
 
     fn failed(&mut self, _: u32, _: Failure) -> bool {
@@ -232,14 +299,14 @@ impl<'a> Writer<'a> {
         let value = vm::eval_allowing(&self.exprs[at], &[], &[], &self.exprs, &mut work, &mut stack, limit, &mut host);
         let failed = host.failed;
         self.exprs.pop();
-        self.faults.marked.remove(&(at as i32));
+        self.faults.forget(at as i32);
         (!failed && (work <= limit || !value.is_null())).then_some(value)
     }
 
     pub(super) fn code_of(&self, expr: i32) -> Vec<Instr> {
         let mut code = self.exprs[expr as usize].code.clone();
         for mark in self.faults.marked.get(&expr).into_iter().flatten() {
-            code[mark.at as usize] = Instr::LocalIndex(MARK, mark.spot);
+            code[mark.0 as usize] = Instr::LocalIndex(MARK, mark.1);
         }
         code
     }
@@ -265,10 +332,56 @@ impl<'a> Writer<'a> {
         })
     }
 
+    pub(super) fn marked(&mut self, instr: Instr, kind: Marked, place: Place) -> Instr {
+        match self.faults.spot(self.page, place) {
+            Some(spot) => self.faults.mark(Mark { instr, spot, kind }),
+            None => instr,
+        }
+    }
+
     pub(super) fn subscript(&mut self, place: Option<Place>) -> Instr {
-        match place.and_then(|place| self.faults.spot(self.page, place)) {
-            Some(spot) => Instr::LocalIndex(MARK, spot),
+        match place {
+            Some(place) => self.marked(Instr::Index, Marked::CanFail, place),
             None => Instr::Index,
+        }
+    }
+
+    pub(super) fn inner(&mut self, instr: Instr, place: Place) -> Instr {
+        if self.is_deep { self.marked(instr, Marked::CanFail, place) } else { instr }
+    }
+
+    pub(super) fn long(&mut self, instr: Instr, place: Place) -> Instr {
+        self.marked(instr, if self.is_deep { Marked::Both } else { Marked::RunsLong }, place)
+    }
+
+    pub(super) fn size(&mut self, e: &'a Expr, scope: &Scope<'a>) -> Result<PropValue> {
+        let mut code = self.code(e, scope)?;
+        if self.folded(&code).is_none() && !self.is_surely_a_number(e, scope, &mut { MOST_LOOKED_AT }) {
+            code.push(self.marked(Instr::Push(Value::Null), Marked::Size, e.place));
+        }
+        Ok(self.settled(code))
+    }
+
+    fn is_surely_a_number(&self, e: &'a Expr, scope: &Scope<'a>, looks: &mut usize) -> bool {
+        *looks = looks.saturating_sub(1);
+        if *looks == 0 {
+            return false;
+        }
+        let mut is_sure = |e: &'a Expr| self.is_surely_a_number(e, scope, looks);
+        match &e.kind {
+            _ if *e.ty.unwrapped() == Type::Int => true,
+            ExprKind::Nil | ExprKind::Number(_) | ExprKind::Percent(_) | ExprKind::Pixels(_) => true,
+            ExprKind::Constant(id) => self.constants[id.0 as usize].is_some(),
+            ExprKind::Widen(of) | ExprKind::Unary(UnaryOp::Neg, of) => is_sure(of),
+            ExprKind::Choose { then, otherwise, .. } => is_sure(then) && is_sure(otherwise),
+            ExprKind::Switch(switch) => {
+                switch.cases.iter().map(|case| &case.body).chain(switch.otherwise.as_ref()).all(is_sure)
+            }
+            ExprKind::Local(local) => match scope.bound(*local) {
+                Some(Bound::Given(e, scope)) => self.is_surely_a_number(e, &scope, looks),
+                _ => false,
+            },
+            _ => false,
         }
     }
 

@@ -7,7 +7,6 @@ use super::actions::{ANY, Asked, Late, Ops, Reading, Touched, append, bind_kept,
 use super::checked::{
     Block, Case, Component, Condition, Expr, ExprKind, For, Let, LocalId, Modifier, Switch, Target, View,
 };
-use super::faults::silence;
 use super::functions::Found;
 use super::measure::held;
 use super::page::LONGEST_CHAIN;
@@ -444,9 +443,9 @@ impl<'a> Writer<'a> {
             each.key.iter().try_for_each(|key| self.emit(key, scope, &mut is_it))?;
         }
         is_it.push(Instr::Binary(BinaryOp::Eq));
-        silence(&mut is_it);
+        self.faults.silence(&mut is_it);
         let is_it = self.kept(is_it);
-        code.push(Instr::Each(op, is_it, base as u8));
+        code.push(self.long(Instr::Each(op, is_it, base as u8), each.place));
         Ok(())
     }
 

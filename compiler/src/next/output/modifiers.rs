@@ -311,7 +311,7 @@ impl<'a> Writer<'a> {
             let opacity = match &disabled.value {
                 PropValue::Constant(is) => PropValue::Constant(faded(is.is_truthy())),
                 PropValue::Expr(is) => {
-                    let mut code = self.exprs[*is as usize].code.to_vec();
+                    let mut code = self.code_of(*is);
                     let push = |value: Value| {
                         move |_: &mut Self, code: &mut Vec<Instr>| {
                             code.push(Instr::Push(value));
@@ -493,7 +493,7 @@ impl<'a> Writer<'a> {
             if name == set.name
                 && let Some((value, scope)) = set.get(argument)
             {
-                props.push(Prop::new(key, self.modifier_value(value, scope, set.place)?));
+                props.push(Prop::new(key, self.modifier_value(key, value, scope, set.place)?));
                 known += 1;
             }
         }
@@ -502,7 +502,7 @@ impl<'a> Writer<'a> {
                 let value = match set.get(argument) {
                     Some((value, scope)) => {
                         known += 1;
-                        self.modifier_value(value, scope, set.place)?
+                        self.modifier_value(key, value, scope, set.place)?
                     }
                     None => PropValue::Constant(super::expressions::number(default)),
                 };
@@ -516,7 +516,7 @@ impl<'a> Writer<'a> {
                 let value = match set.get(argument) {
                     Some((value, scope)) => {
                         known += 1;
-                        self.modifier_value(value, scope, set.place)?
+                        self.modifier_value(key, value, scope, set.place)?
                     }
                     None if word.is_empty() => PropValue::Constant(Value::Bool(true)),
                     None => PropValue::Constant(Value::string(word)),
@@ -530,9 +530,15 @@ impl<'a> Writer<'a> {
         Ok(())
     }
 
-    fn modifier_value(&mut self, value: &'a Written, scope: &Scope<'a>, place: Place) -> Result<PropValue> {
+    fn modifier_value(
+        &mut self,
+        key: PropKey,
+        value: &'a Written,
+        scope: &Scope<'a>,
+        place: Place,
+    ) -> Result<PropValue> {
         match value {
-            Written::Expr(value) => self.value(value, scope),
+            Written::Expr(value) => self.value_of(key, value, scope),
             Written::Binding(_) => Err(later(place, "This binding")),
         }
     }

@@ -9,7 +9,7 @@ use loom_page::layout::TextSize;
 use loom_page::look::Theme;
 use loom_page::numbers::Counter;
 use loom_page::view::{Logic, View};
-use loom_page::{ActionOp, Document, Extra, FaultCode, FaultPlace, Instr, LongList, Value, file};
+use loom_page::{Document, LongList, Value};
 
 use crate::shown::Shown;
 use crate::written::{document, state};
@@ -79,43 +79,10 @@ impl Host for App {
     }
 }
 
-fn writes(ops: &[ActionOp], action: i32, op: &mut u32, out: &mut Vec<FaultCode>) {
-    for each in ops {
-        if matches!(each, ActionOp::SetIndex { .. }) {
-            out.push(FaultCode::Write { action, op: *op });
-        }
-        *op += 1;
-        match each {
-            ActionOp::Animate { ops, .. } | ActionOp::Timer { ops, .. } => writes(ops, action, op, out),
-            ActionOp::IfElse { then, otherwise, .. } => {
-                writes(then, action, op, out);
-                writes(otherwise, action, op, out);
-            }
-            _ => {}
-        }
-    }
-}
-
-fn placed(source: &str) -> Document {
+fn without_places(source: &str) -> Document {
     let mut document = document(source);
-    let mut codes = Vec::new();
-    for (expr, e) in document.exprs.iter().enumerate() {
-        for (at, i) in e.code.iter().enumerate() {
-            if matches!(i, Instr::Index | Instr::LocalIndex(..) | Instr::Host(..) | Instr::Apply(..) | Instr::Each(..))
-            {
-                codes.push(FaultCode::Index { expr: expr as i32, at: at as u32 });
-            }
-        }
-    }
-    for (i, action) in document.actions.iter().enumerate() {
-        writes(&action.ops, i as i32, &mut 0, &mut codes);
-    }
-    codes.extend((0..document.exprs.len() as i32).map(|expr| FaultCode::Expression { expr }));
-    let place = |(i, code)| FaultPlace { code, component: "Main".into(), file: "a.loom".into(), line: i as u32 + 1 };
-    let places = codes.into_iter().enumerate().map(place).collect();
-    let extra = document.extra.take().map_or_else(Extra::default, |extra| *extra);
-    document.extra = Some(Box::new(Extra { places, ..extra }));
-    file::read(&file::write(&document)).unwrap()
+    document.extra.as_mut().unwrap().places = Rc::default();
+    document
 }
 
 fn port(document: Document, app: &App, given: &[(&str, Value)]) -> Shown {
@@ -130,7 +97,7 @@ fn port(document: Document, app: &App, given: &[(&str, Value)]) -> Shown {
 
 fn opened(source: &str) -> (Shown, App) {
     let app = App::default();
-    (port(placed(source), &app, &[]), app)
+    (port(document(source), &app, &[]), app)
 }
 
 fn texts(page: &Shown) -> Vec<String> {
@@ -203,7 +170,7 @@ fn a_mistake_in_a_row_leaves_out_that_row_until_what_it_reads_changes() {
         );
         let (mut page, app) = opened(&source);
         assert_eq!(texts(&page), ["r0", "10", "r1", "11", "r2", "12", "n0"], "{outside}");
-        assert_eq!(app.told(), ["Index stops Boundary 1 index 7, 3 items"]);
+        assert_eq!(app.told(), ["Index stops Boundary 12 index 7, 3 items"]);
         let apart = |page: &Shown| page.place_of("r2").1 - page.place_of("r1").1;
         let before = apart(&page);
         page.set("n", Value::Int(1));
@@ -215,7 +182,7 @@ fn a_mistake_in_a_row_leaves_out_that_row_until_what_it_reads_changes() {
         assert!(apart(&page) > before);
         page.set("names", list(10..13));
         assert_eq!(texts(&page), ["r0", "10", "r1", "11", "r2", "12", "n1"]);
-        assert_eq!(app.told(), ["Index stops Boundary 1 index 7, 3 items"], "it started and failed again");
+        assert_eq!(app.told(), ["Index stops Boundary 12 index 7, 3 items"], "it started and failed again");
         page.set("rows", list([0, 9, 1, 8]));
         assert_eq!(texts(&page), ["r0", "10", "r1", "11", "n1"]);
         assert_eq!(app.told().len(), 2, "each row tells its own");
@@ -234,7 +201,7 @@ fn a_mistake_in_a_key_leaves_out_its_row() {
         let (mut page, app) = opened(&source);
         assert_eq!(
             (texts(&page), app.told()),
-            (vec!["r0".to_owned(), "r2".to_owned()], vec!["Index stops Boundary 1 index 9, 3 items".to_owned()]),
+            (vec!["r0".to_owned(), "r2".to_owned()], vec!["Index stops Boundary 12 index 9, 3 items".to_owned()]),
             "{outside}"
         );
         page.set("rows", list([2, 1, 9, 0]));
@@ -253,7 +220,7 @@ fn a_mistake_outside_a_row_stops_the_page_and_keeps_its_states() {
     let before = texts(&page);
     page.set("i", Value::Int(5));
     assert_eq!((texts(&page).len(), page.view.natural_size()), (0, (0.0, 0.0)));
-    assert_eq!(app.told(), ["Index stops Boundary 1 index 5, 2 items"]);
+    assert_eq!(app.told(), ["Index stops Boundary 12 index 5, 2 items"]);
     page.set("n", Value::Int(2));
     page.set("n", Value::Int(1));
     page.set("i", Value::Int(6));
@@ -310,7 +277,7 @@ fn the_app_s_failure_stops_what_asked() {
             for r in rows key r { Text(\"r\\(look(r))\") } }";
     let app = App::default();
     app.fails.set(true);
-    let mut page = port(document(source), &app, &[]);
+    let mut page = port(without_places(source), &app, &[]);
     assert_eq!(texts(&page), ["go"]);
     assert_eq!(app.told(), ["App stops Boundary 0 no database"; 2], "without places too");
     page.click("go");
@@ -325,7 +292,7 @@ fn the_app_s_failure_stops_what_asked() {
     assert_eq!(texts(&page), ["go", "r3", "r1"]);
 
     app.fails.set(true);
-    port(placed(source), &app, &[]);
+    port(document(source), &app, &[]);
     assert!(app.told().iter().all(|t| !t.contains(" 0 ")), "the place that asked is known");
 }
 
@@ -398,9 +365,7 @@ fn a_page_without_places_goes_on_in_a_port_too() {
     let source = "component Main { state all = [1] state n = 0 state m = 0
         Text(\"go\").onTap { m = all[4]; all[4] = 2; n += 1 } Text(\"\\(all[3])\") }";
     let app = App::default();
-    let mut document = document(source);
-    document.extra.as_mut().unwrap().places = Rc::default();
-    let mut page = port(document, &app, &[]);
+    let mut page = port(without_places(source), &app, &[]);
     page.click("go");
     assert_eq!((texts(&page).len(), state(&page, "n"), app.told().len()), (2, Value::Int(1), 0));
 }
@@ -411,7 +376,7 @@ fn and_and_or_ask_no_more_than_they_need() {
         Text(\"\\(i < all.count() && all[i] == 1) \\(i >= all.count() || all[i] == 1)\") }";
     let app = App::default();
     let mut page = port(
-        placed(&source.replace("all[i] == 1", "look(all, i)").replace(
+        document(&source.replace("all[i] == 1", "look(all, i)").replace(
             "component Main",
             "func look(all: [int], i: int) -> bool = all[i] == 1
         component Main",
@@ -472,7 +437,7 @@ fn a_page_that_is_reloaded_still_stops_and_tells_again() {
     let (mut page, app) = opened(source);
     page.click("go");
     assert_eq!((texts(&page), app.told().len()), (vec!["go".to_owned(), "2".to_owned()], 2));
-    let document = placed(source);
+    let document = document(source);
     page.view.reload(Arc::new(Logic::prepare(&document)), document, Box::new(app.clone()));
     page.update();
     page.click("go");
@@ -506,7 +471,7 @@ fn a_page_that_changed_shows_what_a_new_one_shows() {
     };
     for round in 0..rounds {
         let source = NESTED.replace("OUTSIDE", ["VStack", "List"][round % 2]);
-        let document = placed(&source);
+        let document = document(&source);
         let app = App::default();
         let mut page = port(document.clone(), &app, &[]);
         for step in 0..30 {
@@ -543,7 +508,7 @@ fn a_page_that_changed_shows_what_a_new_one_shows() {
 #[test]
 fn a_page_that_opens_tells_only_what_is_still_wrong_when_it_shows() {
     let app = App::default();
-    let given = placed("component Main(all: [int] = []) { Text(\"\\(all[0])\") }");
+    let given = document("component Main(all: [int] = []) { Text(\"\\(all[0])\") }");
     let page = port(given, &app, &[("all", list([4]))]);
     assert_eq!((texts(&page), app.told()), (vec!["4".to_owned()], vec![]));
     let answered = "extern source place(of: int) -> [int]
@@ -562,7 +527,7 @@ fn a_row_that_can_t_be_read_isn_t_worked_out() {
         );
         let app = App::default();
         app.fails.set(true);
-        let mut page = port(placed(&source), &app, &[("all", long(4, 1))]);
+        let mut page = port(document(&source), &app, &[("all", long(4, 1))]);
         for id in 2..6 {
             let reads = app.read.take().len();
             assert_eq!(app.asked.replace(0), reads as u32, "{outside}: only the rows are asked for");
@@ -799,7 +764,7 @@ fn a_key_over_the_app_s_rows_starts_and_stops_its_row() {
     let source = "component Main(all: [int] = []) { state names = [1]
         List { for r in all key names[r] { Text(\"r\\(r)\").frame(height: 40) } } }";
     let app = App::default();
-    let mut page = port(placed(source), &app, &[("all", long(4, 1))]);
+    let mut page = port(document(source), &app, &[("all", long(4, 1))]);
     assert_eq!((texts(&page).len(), app.told().len()), (1, 3));
     page.set("names", list([1, 2, 3, 4]));
     assert_eq!((texts(&page), app.told()), (["r0", "r1", "r2", "r3"].map(str::to_owned).to_vec(), vec![]));
@@ -837,7 +802,7 @@ fn a_move_looks_only_so_far_for_a_row_with_a_key() {
     let source = "component Main(all: [int] = []) { state names = [1, 2]
         List { for r in all key names[r] { Text(\"r\\(r)\").id(\"\\(r)\").frame(height: 400) }.onMove { e => save(e.key) } } }";
     let app = App::default();
-    let mut page = port(placed(source), &app, &[("all", long(1_000_000, 1))]);
+    let mut page = port(document(source), &app, &[("all", long(1_000_000, 1))]);
     app.told();
     app.read.take();
     page.view.move_row("0", 1).unwrap();
@@ -847,4 +812,34 @@ fn a_move_looks_only_so_far_for_a_row_with_a_key() {
     assert!(read < 20_000, "{read} rows");
     assert_eq!(page.did(), "");
     assert!(told.iter().filter(|t| t.starts_with("Index stops Action")).count() == 1, "{told:?}");
+}
+
+#[test]
+fn a_function_is_worked_out_or_named_at_every_depth() {
+    let functions = "func final(n: int) -> int = [n, n + 1, n + 2].map(i => i * 2 + n * 3 + i * n).sum() + n * n + 7
+        func plain(n: int) -> int = n == 0 ? final(n) : 1 + plain(n - 1)
+        func looped(n: int) -> int = n == 0 ? final(n) : 1 + [n].map(i => looped(i - 1)).sum()
+        func mixed(n: int) -> number = n == 0 ? mix(1.0, 3.0, 0.5) : 1 + mixed(n - 1)
+        func valued(n: int) -> int = n == 0 ? [\"a\": n].values().sum() : 1 + valued(n - 1)
+        func here(n: int) -> int = n == 0 ? twice(n * 3 + 1) : 1 + here(n - 1)
+        func twice(n: int) -> int = n * n + n * n + n * n + n * n";
+    let of_the_page = "let step: (int) => int = n => final(n) + n
+        func through(n: int) -> int = n == 0 ? step(n) : 1 + through(n - 1)";
+    for name in ["plain", "looped", "mixed", "valued", "here", "through"] {
+        let source = format!("{functions} component Main {{ state n = 0 {of_the_page} Text(\"\\({name}(n))\") }}");
+        let (mut page, app) = opened(&source);
+        let first: f64 = texts(&page)[0].parse().unwrap();
+        let mut failed = 0;
+        for n in 1..40 {
+            page.set("n", Value::Int(n));
+            let (shown, told) = (texts(&page), app.told());
+            if shown.is_empty() {
+                failed += 1;
+                assert!(failed > 1 || told.len() == 1 && told[0].starts_with("Recursion"), "{name} {n} {told:?}");
+            } else {
+                assert_eq!((shown[0].parse(), failed), (Ok(first + n as f64), 0), "{name} {n}");
+            }
+        }
+        assert!(failed > 0, "{name}");
+    }
 }

@@ -52,7 +52,7 @@ impl<'a> Writer<'a> {
                     let span = self.span(span, &inside)?;
                     let span = self.kept(span);
                     let mut code = self.code(&each.list, &scope)?;
-                    code.push(Instr::Each(EachOp::Map, span, base as u8));
+                    code.push(self.long(Instr::Each(EachOp::Map, span, base as u8), each.place));
                     code
                 }
                 View::If(branch) => {

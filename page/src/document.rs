@@ -221,7 +221,7 @@ const PROP_ALIASES: &[(&str, PropKey)] = &[
 ];
 
 impl PropKey {
-    pub(crate) fn is_size(self) -> bool {
+    pub fn is_size(self) -> bool {
         use PropKey::*;
         matches!(
             self,

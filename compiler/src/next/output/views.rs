@@ -488,7 +488,7 @@ impl<'a> Writer<'a> {
         };
         for (name, key, default) in plain {
             match (given(&view.given, name), default) {
-                (Some(value), _) => props.push(Prop::new(*key, self.value(value, scope)?)),
+                (Some(value), _) => props.push(Prop::new(*key, self.value_of(*key, value, scope)?)),
                 (None, Some(default)) => props.push(Prop::new(*key, PropValue::Constant(default.clone()))),
                 (None, None) => {}
             }
@@ -517,7 +517,7 @@ impl<'a> Writer<'a> {
             K::Zstack if view.name == "Spacer" => {
                 if let Some(min) = given(&view.given, "min") {
                     let key = if self.is_upright { P::MinHeight } else { P::MinWidth };
-                    props.push(Prop::new(key, self.value(min, scope)?));
+                    props.push(Prop::new(key, self.size(min, scope)?));
                     props.push(Prop::new(P::Grow, PropValue::Constant(Value::Int(1))));
                 }
             }
@@ -527,11 +527,15 @@ impl<'a> Writer<'a> {
     }
 
     fn wrap(&mut self, view: &'a BuiltIn, scope: &Scope<'a>) -> Result<()> {
-        let mut gap = |name: &str| match given(&view.given, name) {
-            Some(gap) => self.value(gap, scope),
+        let gap = |this: &mut Self, name: &str| match given(&view.given, name) {
+            Some(gap) => this.value(gap, scope),
             None => Ok(PropValue::Constant(Value::Int(0))),
         };
-        if gap("spacing")? != gap("rowSpacing")? {
+        self.faults.are_off = true;
+        let gaps = [gap(self, "spacing"), gap(self, "rowSpacing")];
+        self.faults.are_off = false;
+        let [spacing, row_spacing] = gaps;
+        if spacing? != row_spacing? {
             return Err(later(view.place, "A Wrap whose rows stand further apart than its views"));
         }
         let Some(side) = given(&view.given, "alignment") else { return Ok(()) };

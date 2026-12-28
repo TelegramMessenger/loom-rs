@@ -1,3 +1,5 @@
+use std::collections::{HashMap, HashSet};
+
 use super::actions::each_value;
 use super::checked::{
     Awaited, Called, Expr, ExprKind, Function, FunctionBody, FunctionId, LocalId, Page, Statement, Target,
@@ -7,6 +9,7 @@ use super::measure::each_part;
 pub(super) struct Kinds {
     splits: Vec<bool>,
     repeats: Vec<bool>,
+    is_deep: Vec<bool>,
     reads: Vec<Vec<LocalId>>,
 }
 
@@ -19,8 +22,12 @@ pub(super) struct Found {
 impl Kinds {
     pub fn of(page: &Page) -> Kinds {
         let count = page.functions.len();
-        let mut kinds =
-            Kinds { splits: vec![false; count], repeats: vec![false; count], reads: vec![Vec::new(); count] };
+        let mut kinds = Kinds {
+            splits: vec![false; count],
+            repeats: vec![false; count],
+            is_deep: vec![false; count],
+            reads: vec![Vec::new(); count],
+        };
         loop {
             let splits = |function: &Function| match &function.body {
                 FunctionBody::Actions(body) => kinds.splits(body),
@@ -47,7 +54,32 @@ impl Kinds {
             reads.sort_unstable();
             reads.dedup();
         }
+        kinds.find_deep(page, found);
         kinds
+    }
+
+    fn find_deep(&mut self, page: &Page, mut found: Vec<Found>) {
+        let lets = page.components.iter().flat_map(|component| &component.lets);
+        let lets: HashMap<LocalId, Found> = lets.map(|one| (one.local, Found::in_value(&one.value))).collect();
+        for found in &mut found {
+            let mut seen = HashSet::new();
+            while let Some(read) = found.reads.pop() {
+                if let Some(inside) = lets.get(&read).filter(|_| seen.insert(read)) {
+                    found.calls.extend(&inside.calls);
+                    found.reads.extend(&inside.reads);
+                }
+            }
+        }
+        let mut next: Vec<usize> = (0..found.len()).filter(|&function| self.repeats[function]).collect();
+        while let Some(function) = next.pop() {
+            if !std::mem::replace(&mut self.is_deep[function], true) {
+                next.extend(&found[function].calls);
+            }
+        }
+    }
+
+    pub fn is_deep(&self, function: FunctionId) -> bool {
+        self.is_deep[function.0 as usize]
     }
 
     pub fn repeats(&self, function: FunctionId) -> bool {

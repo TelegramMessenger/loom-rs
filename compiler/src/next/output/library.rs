@@ -79,7 +79,8 @@ impl<'a> Writer<'a> {
             ],
             ("values", _) => {
                 let one = self.intern(vec![Instr::Local(0), Instr::Local(1), Instr::Index]);
-                vec![Instr::Local(0), Instr::Call(Builtin::Keys, 1), Instr::Each(EachOp::Map, one, 1)]
+                let each = self.inner(Instr::Each(EachOp::Map, one, 1), e.place);
+                vec![Instr::Local(0), Instr::Call(Builtin::Keys, 1), each]
             }
             (name, _) if name.starts_with("format.") || name.starts_with("text.") => {
                 let count = self.passed(given, scope, code)?;
@@ -90,7 +91,7 @@ impl<'a> Writer<'a> {
         };
         let count = self.passed(given, scope, code)?;
         let shared = self.intern(shared);
-        code.push(Instr::Apply(shared, count));
+        code.push(self.inner(Instr::Apply(shared, count), e.place));
         Ok(true)
     }
 

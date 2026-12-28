@@ -1,9 +1,8 @@
 use std::rc::Rc;
 
-use loom_page::{BinaryOp, Builtin, EachOp, Expr as Code, Instr, PropValue, Record, UnaryOp, Value, vm};
+use loom_page::{BinaryOp, Builtin, EachOp, Expr as Code, Instr, PropKey, PropValue, Record, UnaryOp, Value, vm};
 
 use super::checked::{self, AppName, Expr, ExprKind, Type};
-use super::faults::is_mark;
 use super::made::field_s_name;
 use super::measure::{held, may_fail};
 use super::scope::{Bound, Part, Scope};
@@ -63,6 +62,10 @@ impl<'a> Writer<'a> {
     pub(super) fn value(&mut self, e: &'a Expr, scope: &Scope<'a>) -> Result<PropValue> {
         let code = self.code(e, scope)?;
         Ok(self.settled(code))
+    }
+
+    pub(super) fn value_of(&mut self, key: PropKey, e: &'a Expr, scope: &Scope<'a>) -> Result<PropValue> {
+        if key.is_size() { self.size(e, scope) } else { self.value(e, scope) }
     }
 
     pub(super) fn looped(&mut self, list: &'a Expr, scope: &Scope<'a>) -> Result<PropValue> {
@@ -141,14 +144,12 @@ impl<'a> Writer<'a> {
 
     fn is_closed(&mut self, code: &[Instr], lowest: i32, depth: usize) -> bool {
         let Some(depth) = depth.checked_sub(1) else { return false };
-        let mut body = |index: i32, lowest: i32| self.is_closed_body(index, lowest, depth);
-        code.iter().all(|instr| match instr {
+        code.iter().all(|instr| match *self.faults.beneath(instr) {
             Instr::Slot(_) | Instr::Host(..) | Instr::Lifted(..) => false,
-            mark if is_mark(mark) => true,
-            Instr::Local(local) | Instr::LocalField(local, _) | Instr::LocalIndex(local, _) => *local >= lowest,
+            Instr::Local(local) | Instr::LocalField(local, _) | Instr::LocalIndex(local, _) => local >= lowest,
             Instr::Call(builtin, _) => !builtin.needs_environment(),
-            Instr::Apply(index, _) => body(*index, 0),
-            Instr::Each(_, index, base) => body(*index, lowest.min(i32::from(*base))),
+            Instr::Apply(index, _) => self.is_closed_body(index, 0, depth),
+            Instr::Each(_, index, base) => self.is_closed_body(index, lowest.min(i32::from(base)), depth),
             _ => true,
         })
     }
@@ -641,7 +642,8 @@ impl<'a> Writer<'a> {
         let mut inside = Vec::new();
         body(self, &inner, base, &mut inside)?;
         let inside = self.intern(inside);
-        code.extend([Instr::Each(EachOp::Map, inside, base as u8), Instr::Push(Value::Int(0)), Instr::Index]);
+        let each = self.inner(Instr::Each(EachOp::Map, inside, base as u8), e.place);
+        code.extend([each, Instr::Push(Value::Int(0)), Instr::Index]);
         Ok(())
     }
 

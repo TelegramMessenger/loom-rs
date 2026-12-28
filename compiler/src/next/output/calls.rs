@@ -2,6 +2,7 @@ use loom_page::{BinaryOp, Builtin, EachOp, Expr as Code, Instr, Value};
 
 use super::checked::{Called, Expr, ExprKind, Function, FunctionBody, FunctionId, LocalId, LocalKind, Type};
 use super::expressions::shortened;
+use super::faults::Marked;
 use super::functions::Found;
 use super::measure::{calls, size, uses};
 use super::page::app_name;
@@ -44,7 +45,7 @@ impl<'a> Writer<'a> {
             Called::Extern(id) => {
                 let function = self.app_function(&app_name(self.page.external(id)));
                 let count = self.given_to_app(id, given, scope, code)?;
-                code.push(Instr::Host(function, count));
+                code.push(self.marked(Instr::Host(function, count), Marked::CanFail, e.place));
                 Ok(())
             }
             Called::Local(local) => {
@@ -131,7 +132,8 @@ impl<'a> Writer<'a> {
                 self.emit_bound(&bound, scope.count, e.place, code)?;
             }
             let count = u8::try_from(function.parameters.len() + passed.len()).map_err(|_| too_long(e.place))?;
-            code.push(Instr::Apply(self.applied(id, passed)?, count));
+            let apply = Instr::Apply(self.applied(id, passed)?, count);
+            code.push(if self.kinds.repeats(id) { self.long(apply, e.place) } else { self.inner(apply, e.place) });
             return Ok(());
         }
         let mut names = Vec::with_capacity(function.parameters.len() + lets.len());
@@ -233,6 +235,7 @@ impl<'a> Writer<'a> {
         self.exprs.push(Code::new(vec![Instr::Push(Value::Null)]));
         self.known_functions.insert((id, passed.clone()), index);
         self.open_functions.push(index);
+        let was_deep = std::mem::replace(&mut self.is_deep, self.kinds.is_deep(id));
         let mut scope = if function.of.is_some() { self.page_s_names.clone() } else { Scope::empty() };
         scope.count = 0;
         for parameter in &function.parameters {
@@ -276,6 +279,7 @@ impl<'a> Writer<'a> {
         self.emit(result, &scope, &mut code)?;
         let code = self.faults.unmarked(index, code);
         self.exprs[index as usize] = Code::new(code);
+        self.is_deep = was_deep;
         self.open_functions.pop();
         Ok(index)
     }
@@ -344,10 +348,11 @@ impl<'a> Writer<'a> {
             });
         }
         call.values.iter().flatten().try_for_each(|value| self.emit(value, scope, code))?;
-        self.over(call.op, call.function, scope, code)
+        self.over(call, scope, code)
     }
 
-    fn over(&mut self, op: EachOp, function: &'a Expr, scope: &Scope<'a>, code: &mut Vec<Instr>) -> Result<()> {
+    fn over(&mut self, call: &Loop<'a>, scope: &Scope<'a>, code: &mut Vec<Instr>) -> Result<()> {
+        let &Loop { e, op, function, .. } = call;
         let Some((names, body, inside)) = self.lambda(function, scope) else {
             return Err(later(function.place, "This function"));
         };
@@ -362,7 +367,7 @@ impl<'a> Writer<'a> {
         }
         let body = self.code(body, &inside)?;
         let body = self.kept(body);
-        code.push(Instr::Each(op, body, base as u8));
+        code.push(self.long(Instr::Each(op, body, base as u8), e.place));
         Ok(())
     }
 
@@ -450,7 +455,10 @@ impl<'a> Writer<'a> {
             match &mut code[start..] {
                 [Instr::Push(value)] => *value = shortened(value.clone()),
                 _ if is_whole_or_text(value) => {}
-                _ => code.push(self.whole_if_it_is()),
+                _ => {
+                    let whole = self.whole_if_it_is();
+                    code.push(self.inner(whole, e.place));
+                }
             }
         }
         let written = given.iter().flatten().count();

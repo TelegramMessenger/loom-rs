@@ -261,9 +261,9 @@ impl<'a> Writer<'a> {
         let title = self.title_of(option, &inside)?;
         let title = self.kept(title);
         let list = self.code(&each.list, scope)?;
-        let over = |body: i32| {
+        let mut over = |body: i32| {
             let mut code = list.clone();
-            code.push(Instr::Each(EachOp::Map, body, base as u8));
+            code.push(self.long(Instr::Each(EachOp::Map, body, base as u8), each.place));
             code
         };
         Ok(Options { values: over(value), titles: over(title) })
@@ -327,7 +327,7 @@ impl<'a> Writer<'a> {
             inside.bind(index, Bound::Local(base + 1));
         }
         let key = self.expression(key, &inside)?;
-        code.push(Instr::Each(EachOp::Map, key, base as u8));
+        code.push(self.long(Instr::Each(EachOp::Map, key, base as u8), each.place));
         Ok(code)
     }
 
@@ -337,7 +337,7 @@ impl<'a> Writer<'a> {
         match &written.kind {
             ExprKind::Make { choice: Some("fit"), given: fit } => {
                 if let Some(width) = given(fit, "width") {
-                    props.push(Prop::new(PropKey::MinCellWidth, self.value(width, &inside)?));
+                    props.push(Prop::new(PropKey::MinCellWidth, self.size(width, &inside)?));
                 }
                 return Ok(());
             }

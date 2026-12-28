@@ -33,6 +33,7 @@ impl<'a> Writer<'a> {
             exprs: Vec::new(),
             known_exprs: HashMap::new(),
             faults: Faults::new(files),
+            is_deep: false,
             constants: vec![None; page.constants.len()],
             lets: HashMap::new(),
             known_functions: HashMap::new(),
@@ -117,7 +118,8 @@ impl<'a> Writer<'a> {
         }
         let animation = self.structural.map(|seconds| ("structuralAnimation".into(), Value::Double(seconds)));
         let tab = self.takes_tab.then(|| ("takesTab".into(), Value::Bool(true)));
-        self.extra.places = self.faults.places(&mut self.actions);
+        let functions = self.known_functions.values().copied().collect();
+        self.extra.places = self.faults.places(&functions, &mut self.actions);
         Code::link(&mut self.exprs);
         Ok(Document {
             title: opened.name.as_str().into(),

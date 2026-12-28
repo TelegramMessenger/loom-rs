@@ -63,6 +63,7 @@ struct Writer<'a> {
     exprs: Vec<Expr>,
     known_exprs: HashMap<Vec<Instr>, i32>,
     faults: faults::Faults,
+    is_deep: bool,
     constants: Vec<Option<Value>>,
     lets: HashMap<LocalId, follows::Follower<'a>>,
     known_functions: HashMap<(FunctionId, Vec<LocalId>), i32>,

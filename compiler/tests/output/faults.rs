@@ -1,6 +1,6 @@
 use loom_compiler::ModuleSource;
 use loom_compiler::next::{Options, compile};
-use loom_page::{Document, FaultCode, file};
+use loom_page::{Document, FaultCode, Value, file};
 
 use crate::shown::Shown;
 use crate::written::document;
@@ -327,7 +327,8 @@ fn a_key_that_is_worked_out_again_has_no_place_there() {
             )
             .replace("$isOn: all[i]", "$all[i]"),
         );
-        assert_eq!(places(&page).len(), 1, "{moved}{then}");
+        let indexes = places(&page).into_iter().filter(|(code, _)| matches!(code, FaultCode::Index { .. })).count();
+        assert_eq!(indexes, 1, "{moved}{then}");
     }
 }
 
@@ -343,4 +344,123 @@ fn a_key_that_an_action_keeps_from_its_start_has_no_place() {
             Text(\"Go\").onTap { await pick(); ui.focus(\"field\") } } }",
     );
     assert_eq!(places(&page).len(), 1);
+}
+
+fn lines(document: &Document, kind: fn(&FaultCode) -> bool) -> Vec<u32> {
+    let mut lines: Vec<u32> = places(document).iter().filter(|(code, _)| kind(code)).map(|(_, line)| *line).collect();
+    lines.sort_unstable();
+    lines
+}
+
+fn whole(code: &FaultCode) -> bool {
+    matches!(code, FaultCode::Expression { .. })
+}
+
+fn part(code: &FaultCode) -> bool {
+    matches!(code, FaultCode::Index { .. })
+}
+
+#[test]
+fn only_a_size_that_may_be_no_number_has_a_place() {
+    for (size, count) in [
+        ("w", 1),
+        ("w * 2", 1),
+        ("isBig ? w : 4", 1),
+        ("given()", 1),
+        ("n", 0),
+        ("n * 2", 0),
+        ("40", 0),
+        ("half", 0),
+        ("isBig ? 40 : 12.5", 0),
+        ("isBig ? n : half", 0),
+    ] {
+        for modifier in [format!(".frame(width: {size})"), format!(".padding({size})")] {
+            let page = format!(
+                "let half = 20.5
+func given() -> number = sqrt(-1)
+component Main {{ state w = 1.5 state n = 2 state isBig = false
+Text(\"a\"){modifier}
+}}"
+            );
+            let count = if size == "given()" { 0 } else { count };
+            assert_eq!(lines(&with_files(&page, &[]), whole).len(), count, "{modifier}");
+        }
+    }
+}
+
+#[test]
+fn a_size_a_component_is_given_is_looked_at_where_it_comes_from() {
+    let page = "component Main { state w = 1.5 state isBig = false VStack {
+Card(wide: isBig ? 40 : 12.5)
+Card(wide: w)
+} }
+component Card(wide: number) {
+Text(\"a\").frame(width: wide)
+}";
+    assert_eq!(lines(&with_files(page, &[]), whole), [7]);
+}
+
+#[test]
+fn equal_sizes_on_two_lines_are_two_and_on_one_line_one() {
+    let page = "component Main { state w = 1.5 VStack(spacing: w) {
+Text(\"a\").frame(width: w, height: w).padding(h: w)
+Text(\"b\").frame(minWidth: w)
+List(spacing: w) { Text(\"c\").opacity(w) }
+} }";
+    assert_eq!(lines(&with_files(page, &[]), whole), [2, 3, 4, 5]);
+}
+
+#[test]
+fn an_expression_with_a_loop_or_a_function_that_calls_itself_has_a_place() {
+    let page = "func deep(n: int) -> int = n == 0 ? 0 : 1 + deep(n - 1)
+func total(all: [int]) -> int = all.map(n => n * 2 + all.count() + n * 3).sum() + all.count() * all.count()
+component Main { state all = [1, 2] state n = 0 VStack {
+Text(\"\\(all.count())\\(all.sum())\\(n + 1)\")
+Text(\"\\(all.filter(a => a > n).count())\")
+Text(\"\\(all.filter(a => a > n).count())\").onTap { n = deep(n) }
+Text(\"\\(deep(n))\")
+Text(\"\\(total(all))\")
+} }";
+    let page = with_files(page, &[]);
+    assert_eq!(lines(&page, whole), [3, 6, 7, 7, 8]);
+    assert_eq!(lines(&page, part), [2]);
+}
+
+#[test]
+fn a_call_of_the_app_has_a_place_on_each_line() {
+    let page = "extern func look(at: int) -> int
+component Main { state n = 0 VStack {
+Text(\"\\(look(n))\")
+Text(\"\\(look(n))\").onTap { n = look(n) + format.number(n).count() }
+} }";
+    assert_eq!(lines(&with_files(page, &[]), part), [4, 5, 5]);
+}
+
+#[test]
+fn a_view_tells_nothing_of_a_size_a_call_or_a_key_without_a_row() {
+    let page = "func deep(n: int) -> int = n == 0 ? 0 : 1 + deep(n - 1)
+component Main { state ids = [5, 6] state w = 1.5 state n = 0 VStack {
+for r in [0, 1] key ids[r] { Text(\"\\(deep(n))\").frame(width: w) }
+} }";
+    let mut page = Shown::open(with_files(page, &[]), &[]);
+    page.set("n", Value::Int(1000));
+    page.set("w", Value::Double(f64::NAN));
+    page.set("ids", Value::list(vec![Value::Int(7), Value::Int(8)]));
+    assert_eq!(page.faults(), [""; 0]);
+    page.set("ids", Value::list(vec![Value::Int(7)]));
+    assert_eq!(page.faults(), ["index Main Main.loom:4 index 1, 1 item"]);
+}
+
+#[test]
+fn equal_gaps_on_two_lines_are_still_equal() {
+    for gap in ["w", "all[0] * 1.5", "all.filter(a => a > all[1]).count() * w"] {
+        let page = format!(
+            "component Main {{ state w = 1.5 state all = [1, 2]
+Wrap(
+spacing: {gap},
+rowSpacing: {gap}) {{ Text(\"a\") }}
+}}"
+        );
+        assert_eq!(lines(&with_files(&page, &[]), whole), [4], "{gap}");
+    }
 }
