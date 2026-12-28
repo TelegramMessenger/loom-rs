@@ -146,6 +146,30 @@ VStack {
 }
 
 #[test]
+fn a_check_box_draws_its_mark_also_inside_with_animation() {
+    for change in ["on = !on", "withAnimation(0.2) { on = !on }"] {
+        let page = r##"state on = false
+VStack {
+    CheckBox(value: on)
+}.onTap { CHANGE }.padding(10).frame(width: 300, height: 200, alignment: .topLeading)
+"##;
+        let look = Controls { animates: true, ..Controls::default() };
+        let mut hand = Hand::over(&page.replace("CHANGE", change), LOOM_POINTER_MOUSE, look);
+        let marked = |hand: &mut Hand| {
+            (92..108).map(|y| hand.row(y)[12..28].iter().filter(|blue| !**blue).count()).sum::<usize>()
+        };
+        hand.session.pace(0.01).unwrap();
+        hand.click(20.0, 100.0);
+        assert!(hand.blue(20.0, 93.0), "{change}: the box is on");
+        let begun = marked(&mut hand);
+        hand.session.pace(1.0).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(600));
+        let whole = marked(&mut hand);
+        assert!(whole > 10 && begun < whole / 2, "{change}: {begun} pixels of the mark at first, and {whole} at last");
+    }
+}
+
+#[test]
 fn a_switch_is_dragged_past_its_middle() {
     let mut hand = Hand::mouse();
     assert!(hand.drag(SWITCH, &[20.0, 26.0]).is_empty());

@@ -587,7 +587,7 @@ namespace loom
         auto sets = [](Tracks const& tracks) {
             return tracks && std::any_of(tracks->begin(), tracks->end(), [](Track const& track) { return track.property == LOOM_PROPERTY_VALUE; });
         };
-        bool driven = node.control && node.moving && (sets(node.moving->tracks) || sets(node.tracks));
+        bool driven = node.control && !node.control->Glides().empty() && node.moving && (sets(node.moving->tracks) || sets(node.tracks));
         Unbind(node);
         if (driven)
         {

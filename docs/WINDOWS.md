@@ -315,7 +315,7 @@ A hover or a press isn't the engine's business, so there is no track for it. The
 - `ControlPicture::Slide` moves a switch or the segments' mark to a new value, in 0.367 s.
 - The spinner has three endless animations, of 2 seconds each.
 
-When the **page** animates a control's value, for example a progress bar in `withAnimation`, that is a track like any other. `Renderer::DriveControl` plays it on the window's clock. `Renderer::Loosen` then calls `ControlPicture::Rest`, so that a slide of the control's own doesn't go on under it.
+When the **page** animates a control's value, for example a progress bar in `withAnimation`, that is a track like any other. `Renderer::DriveControl` plays it on the window's clock. `Renderer::Loosen` then calls `ControlPicture::Rest`, so that a slide of the control's own doesn't go on under it. A check box, a radio button and a combo box have no part that slides, so the track moves nothing in them and `Loosen` leaves them alone: a check mark draws itself in its own time inside `withAnimation` too.
 
 ## 6. Scrolling
 
