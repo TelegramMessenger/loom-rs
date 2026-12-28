@@ -39,6 +39,15 @@ namespace loom
 
     double TextPoints(double points, double text_scale);
 
+    struct Locales
+    {
+        std::wstring first;
+        std::wstring eastern;
+
+        static Locales Of(std::vector<std::wstring> const& languages);
+        static Locales const& User();
+    };
+
     struct TextInk
     {
         double left = 0;
@@ -93,7 +102,7 @@ namespace loom
     class Texts
     {
     public:
-        explicit Texts(Fonts fonts);
+        explicit Texts(Fonts fonts, Locales locales = Locales::User());
 
         void Measure(LoomText const& text, LoomTextSize& size);
         bool TitlesIn(LoomFont const& font);
@@ -112,6 +121,7 @@ namespace loom
         size_t Kept() const;
 
         std::wstring XamlFamilyOf(LoomFont const& font) const;
+        winrt::com_ptr<IDWriteTextLayout> Layout(LoomText const& text);
 
     private:
         struct Family
@@ -180,9 +190,9 @@ namespace loom
         winrt::com_ptr<IDWriteFontCollection> m_collection;
         mutable std::unordered_map<std::wstring, Families> m_families;
         mutable std::map<std::tuple<std::wstring, int, int>, Face> m_faces;
-        mutable std::map<std::tuple<std::wstring, int, int, float, bool, bool, float>, winrt::com_ptr<IDWriteTextFormat>> m_formats;
+        mutable std::map<std::tuple<std::wstring, int, int, float, bool, bool, float, bool>, winrt::com_ptr<IDWriteTextFormat>> m_formats;
         Fonts m_fonts;
-        std::wstring m_locale;
+        Locales m_locales;
         double m_text_scale = 1;
         std::unordered_map<uint64_t, std::vector<Made>> m_kept;
         std::string m_title_family;

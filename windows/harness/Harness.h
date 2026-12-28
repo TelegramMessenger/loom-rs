@@ -141,6 +141,7 @@ bool loom_windows_cost_list(uint32_t rows, double width, double height, uint32_t
     LoomWindowsCost* cost, LoomWindowsScrollCost* scrolled);
 bool loom_windows_cost_xaml(uint32_t rows, bool texts, double width, double height, LoomWindowsCost* cost);
 bool loom_windows_measure_texts(const LoomWindowsTextCase* cases, size_t count, LoomTextSize* sizes);
+bool loom_windows_text_font(const LoomString* languages, size_t count, LoomString words, LoomString* locale, LoomString* font);
 bool loom_windows_xaml_texts(const LoomWindowsTextCase* cases, size_t count, LoomTextSize* sizes, double* scale, double* text_scale);
 bool loom_windows_capture(LoomWindowsSession* session, LoomWindowsPicture* picture);
 bool loom_windows_reference(LoomWindowsSession* session, LoomWindowsPicture* picture);

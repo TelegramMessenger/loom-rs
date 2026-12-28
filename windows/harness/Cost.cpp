@@ -570,6 +570,91 @@ bool loom_windows_measure_texts(const LoomWindowsTextCase* cases, size_t count, 
     });
 }
 
+namespace
+{
+    struct FirstFont : winrt::implements<FirstFont, IDWriteTextRenderer>
+    {
+        std::wstring name;
+
+        HRESULT __stdcall IsPixelSnappingDisabled(void*, BOOL* disabled) noexcept override
+        {
+            *disabled = TRUE;
+            return S_OK;
+        }
+
+        HRESULT __stdcall GetCurrentTransform(void*, DWRITE_MATRIX* transform) noexcept override
+        {
+            *transform = { 1, 0, 0, 1, 0, 0 };
+            return S_OK;
+        }
+
+        HRESULT __stdcall GetPixelsPerDip(void*, FLOAT* pixels) noexcept override
+        {
+            *pixels = 1;
+            return S_OK;
+        }
+
+        HRESULT __stdcall DrawGlyphRun(void*, FLOAT, FLOAT, DWRITE_MEASURING_MODE, DWRITE_GLYPH_RUN const* run,
+            DWRITE_GLYPH_RUN_DESCRIPTION const*, IUnknown*) noexcept override
+        {
+            winrt::com_ptr<IDWriteFontFace> face;
+            face.copy_from(run->fontFace);
+            winrt::com_ptr<IDWriteLocalizedStrings> names;
+            wchar_t text[128]{};
+            if (name.empty() && SUCCEEDED(face.as<IDWriteFontFace3>()->GetFamilyNames(names.put())) &&
+                SUCCEEDED(names->GetString(0, text, UINT32(std::size(text)))))
+            {
+                name = text;
+            }
+            return S_OK;
+        }
+
+        HRESULT __stdcall DrawUnderline(void*, FLOAT, FLOAT, DWRITE_UNDERLINE const*, IUnknown*) noexcept override
+        {
+            return S_OK;
+        }
+
+        HRESULT __stdcall DrawStrikethrough(void*, FLOAT, FLOAT, DWRITE_STRIKETHROUGH const*, IUnknown*) noexcept override
+        {
+            return S_OK;
+        }
+
+        HRESULT __stdcall DrawInlineObject(void*, FLOAT, FLOAT, IDWriteInlineObject*, BOOL, BOOL, IUnknown*) noexcept override
+        {
+            return S_OK;
+        }
+    };
+}
+
+bool loom_windows_text_font(LoomString const* languages, size_t count, LoomString words, LoomString* locale, LoomString* font)
+{
+    static thread_local std::string told[2];
+    return Guarded([&] {
+        std::vector<std::wstring> all;
+        for (size_t i = 0; i < count; ++i)
+        {
+            all.emplace_back(winrt::to_hstring(std::string_view(languages[i].data, languages[i].size)));
+        }
+        Texts texts(Fonts::System(), Locales::Of(all));
+        LoomRun run{};
+        run.text = words;
+        LoomText text{};
+        text.layout = 1;
+        text.max_width = INFINITY;
+        text.runs = &run;
+        text.run_count = 1;
+        auto layout = texts.Layout(text);
+        wchar_t name[LOCALE_NAME_MAX_LENGTH]{};
+        winrt::check_hresult(layout->GetLocaleName(0, name, UINT32(std::size(name))));
+        auto first = winrt::make_self<FirstFont>();
+        winrt::check_hresult(layout->Draw(nullptr, first.get(), 0, 0));
+        told[0] = winrt::to_string(name);
+        told[1] = winrt::to_string(first->name);
+        *locale = { told[0].data(), told[0].size() };
+        *font = { told[1].data(), told[1].size() };
+    });
+}
+
 bool loom_windows_xaml_texts(const LoomWindowsTextCase* cases, size_t count, LoomTextSize* sizes, double* scale, double* text_scale)
 {
     return Guarded([&] {

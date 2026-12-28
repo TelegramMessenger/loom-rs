@@ -8,6 +8,9 @@
 #include <mutex>
 #include <vector>
 
+#include <winrt/Windows.Foundation.Collections.h>
+#include <winrt/Windows.System.UserProfile.h>
+
 namespace loom
 {
     namespace
@@ -94,6 +97,20 @@ namespace loom
             winrt::check_hresult(
                 DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory5), reinterpret_cast<IUnknown**>(factory.put())));
             return factory;
+        }
+
+        bool IsEastern(std::wstring const& language)
+        {
+            auto first = language.substr(0, language.find(L'-'));
+            return first == L"zh" || first == L"ja" || first == L"ko";
+        }
+
+        bool HasEasternLetters(std::wstring_view words)
+        {
+            return std::any_of(words.begin(), words.end(), [](wchar_t c) {
+                return c >= 0x1100 && (c <= 0x11ff || (c >= 0x3040 && c <= 0x9fff) || (c >= 0xa960 && c <= 0xa97f) || (c >= 0xac00 && c <= 0xd7ff) ||
+                    (c >= 0xd840 && c <= 0xd8bf) || (c >= 0xf900 && c <= 0xfaff) || (c >= 0xff66 && c <= 0xffdc));
+            });
         }
 
         std::mutex files_lock;
@@ -602,18 +619,57 @@ namespace loom
         return from + std::max(18 - std::exp(1.0) * std::log(from), 0.0) * (text_scale - 1);
     }
 
-    Texts::Texts(Fonts fonts) : m_factory(Factory()), m_fonts(std::move(fonts))
+    Locales Locales::Of(std::vector<std::wstring> const& languages)
     {
-        winrt::check_hresult(m_factory->GetSystemFontCollection(m_collection.put()));
-        wchar_t locale[LOCALE_NAME_MAX_LENGTH]{};
-        if (GetUserDefaultLocaleName(locale, LOCALE_NAME_MAX_LENGTH) > 0)
+        Locales locales;
+        wchar_t regional[LOCALE_NAME_MAX_LENGTH]{};
+        if (!languages.empty())
         {
-            m_locale = locale;
+            locales.first = languages.front();
+        }
+        else if (GetUserDefaultLocaleName(regional, LOCALE_NAME_MAX_LENGTH) > 0)
+        {
+            locales.first = regional;
         }
         else
         {
-            m_locale = L"en-us";
+            locales.first = L"en-us";
         }
+        auto eastern = std::find_if(languages.begin(), languages.end(), IsEastern);
+        if (eastern != languages.end() && eastern != languages.begin())
+        {
+            locales.eastern = *eastern;
+        }
+        return locales;
+    }
+
+    Locales const& Locales::User()
+    {
+        static Locales const locales = [] {
+            std::vector<std::wstring> languages;
+            try
+            {
+                for (auto const& language : winrt::Windows::System::UserProfile::GlobalizationPreferences::Languages())
+                {
+                    languages.emplace_back(language);
+                }
+            }
+            catch (winrt::hresult_error const&)
+            {
+            }
+            return Of(languages);
+        }();
+        return locales;
+    }
+
+    Texts::Texts(Fonts fonts, Locales locales) : m_factory(Factory()), m_fonts(std::move(fonts)), m_locales(std::move(locales))
+    {
+        winrt::check_hresult(m_factory->GetSystemFontCollection(m_collection.put()));
+    }
+
+    winrt::com_ptr<IDWriteTextLayout> Texts::Layout(LoomText const& text)
+    {
+        return Make(text).layout;
     }
 
     void Texts::Renew(Fonts fonts)
@@ -1284,13 +1340,15 @@ namespace loom
         double line_height = text.line_height * Growth(first);
         auto firstFace = FaceOf(firstFamily, Weight(first), Style(first));
         bool backwards = StartsRightToLeft(string, text.right_to_left);
-        auto key = std::make_tuple(firstFamily, int(firstFace.weight), int(Style(first)), PointsOf(first), wrap, backwards, float(line_height));
+        bool eastern = !m_locales.eastern.empty() && HasEasternLetters(string);
+        auto key = std::make_tuple(
+            firstFamily, int(firstFace.weight), int(Style(first)), PointsOf(first), wrap, backwards, float(line_height), eastern);
         auto& format = m_formats[key];
         if (!format)
         {
             auto const& family = FamiliesOf(firstFamily).First();
             winrt::check_hresult(m_factory->CreateTextFormat(family.name.c_str(), family.collection.get(), firstFace.weight, Style(first),
-                DWRITE_FONT_STRETCH_NORMAL, PointsOf(first), m_locale.c_str(), format.put()));
+                DWRITE_FONT_STRETCH_NORMAL, PointsOf(first), (eastern ? m_locales.eastern : m_locales.first).c_str(), format.put()));
             winrt::check_hresult(format->SetWordWrapping(wrap ? DWRITE_WORD_WRAPPING_WRAP : DWRITE_WORD_WRAPPING_NO_WRAP));
             winrt::check_hresult(format->SetReadingDirection(
                 backwards ? DWRITE_READING_DIRECTION_RIGHT_TO_LEFT : DWRITE_READING_DIRECTION_LEFT_TO_RIGHT));

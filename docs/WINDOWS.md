@@ -197,6 +197,13 @@ A new line takes 9.3 µs to measure and a paragraph of 300 characters 44 µs. As
 
 **The text size.** Windows has a setting that makes text larger, up to 225%. `TextPoints` has XAML's formula: small text grows more than large text, so at 150% a text of 14 points is drawn at 19.4, and one of 24 at 28.7. `Texts` uses it to measure and to draw, so the engine and the page still say 14. The engine gets the setting as `text_scale` in the environment, and measures every text again when it changes. An image in the line and the line height grow as much as the text around them. XAML leaves the line height as it is, and large lines then overlap.
 
+**The language.** DirectWrite gets a locale with each text, and picks shapes and fonts by it: the same Chinese character looks different in Japanese, and with English alone Windows takes a Japanese font for it. `Locales` reads the languages that the user added in Windows, once for the process: the first, and the first that is Chinese, Japanese or Korean.
+
+- **Most users have no such language, or have it first.** Every text then takes the first language, and no text is looked at.
+- **Otherwise** a text with a letter of these languages takes that language, and any other text the first. `HasEasternLetters` looks once for each layout that is built, and stops at the first such letter.
+
+The renderer doesn't read the text's own `language`, which the engine gives for other renderers.
+
 **Drawing.** `Renderer::PaintText` and `Renderer::Ink` draw the text into a surface of its own, as large as the ink and not as the frame. It is in device pixels, at the view's scale times the text's own scale, so a text with a scale of 2 is sharp. A text whose parent is scaled is stretched instead.
 
 **Coverage and color.** There are two kinds of surface:

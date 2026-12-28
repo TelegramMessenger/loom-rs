@@ -7,7 +7,7 @@ use loom_engine::ffi::{
     LOOM_CONTROL_SEGMENTS, LOOM_CONTROL_SWITCH, LOOM_ITEM_CONTROL, LOOM_ITEM_IMAGE, LOOM_VALUE_BOOL, LOOM_VALUE_NUMBER,
     LoomControl, LoomImage, LoomMeasure, LoomMeasureAs, LoomString, LoomTextSize, LoomValue, LoomValueAs,
 };
-use loom_windows::{Controls, Session, TextCase, Texts, compare_near, measure_texts, text_cases, use_fonts};
+use loom_windows::{Controls, Session, TextCase, Texts, compare_near, measure_texts, text_cases, text_font, use_fonts};
 
 const TOLERANCE: u8 = 2;
 const NOW: f64 = 1_750_000_000.0;
@@ -817,4 +817,35 @@ fn a_link_is_hit_only_where_it_is_seen() {
     }
     assert_eq!(seen, [[true; 2]; 3], "each is cut away at some widths only");
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+#[test]
+fn eastern_letters_take_the_users_first_eastern_language() {
+    let words = "\u{76f4}\u{9aa8}\u{89d2}";
+    let locale = |languages: &[&str], words: &str| text_font(languages, words).unwrap().0;
+    for (languages, eastern, other) in [
+        (&["en-US"][..], "en-us", "en-us"),
+        (&["en-US", "zh-Hans-CN"][..], "zh-hans-cn", "en-us"),
+        (&["zh-Hans-CN", "en-US"][..], "zh-hans-cn", "zh-hans-cn"),
+        (&["ja", "zh-Hans-CN"][..], "ja", "ja"),
+        (&["en-US", "it-IT", "ko-KR", "ja"][..], "ko-kr", "en-us"),
+    ] {
+        assert_eq!(locale(languages, words), eastern, "eastern letters for {languages:?}");
+        assert_eq!(locale(languages, "Hello"), other, "other letters for {languages:?}");
+    }
+    let both = ["en-US", "zh-Hans-CN"];
+    for words in ["Ann \u{76f4}", "\u{304b}", "\u{d55c}", "\u{1100}", "\u{ff76}", "\u{20bb7}"] {
+        assert_eq!(locale(&both, words), "zh-hans-cn", "{words}");
+    }
+    for words in ["\u{201c}Ann\u{201d}", "\u{0416}", "\u{0627}", "\u{1f600}"] {
+        assert_eq!(locale(&both, words), "en-us", "{words}");
+    }
+    assert!(!locale(&[], "Hello").is_empty(), "without a list there is the regional format");
+
+    let font = |languages: &[&str]| text_font(languages, words).unwrap().1;
+    let (chinese, japanese) = (font(&["zh-Hans-CN"]), font(&["ja"]));
+    println!("Chinese in {chinese}, Japanese in {japanese}, English only in {}", font(&["en-US"]));
+    assert_eq!(font(&["en-US", "zh-Hans-CN"]), chinese);
+    assert_eq!(font(&["zh-Hans-CN", "en-US"]), chinese);
+    assert_eq!(font(&["ja", "zh-Hans-CN"]), japanese);
 }

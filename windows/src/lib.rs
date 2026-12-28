@@ -233,6 +233,13 @@ pub fn measure_texts(cases: &[TextCase]) -> Result<Vec<LoomTextSize>, String> {
     Ok(sizes)
 }
 
+pub fn text_font(languages: &[&str], words: &str) -> Result<(String, String), String> {
+    let languages: Vec<LoomString> = languages.iter().map(|language| text(language)).collect();
+    let (mut locale, mut font) = (text(""), text(""));
+    check(unsafe { loom_windows_text_font(languages.as_ptr(), languages.len(), text(words), &mut locale, &mut font) })?;
+    Ok((owned(locale).unwrap_or_default(), owned(font).unwrap_or_default()))
+}
+
 pub fn use_fonts(folder: &Path, files: &[&str]) -> Result<(), String> {
     let folder = folder.to_string_lossy();
     let files: Vec<LoomString> = files.iter().map(|file| text(file)).collect();
@@ -303,6 +310,13 @@ unsafe extern "C" {
     ) -> bool;
     fn loom_windows_cost_xaml(rows: u32, texts: bool, width: f64, height: f64, cost: *mut Cost) -> bool;
     fn loom_windows_measure_texts(cases: *const RawTextCase, count: usize, sizes: *mut LoomTextSize) -> bool;
+    fn loom_windows_text_font(
+        languages: *const LoomString,
+        count: usize,
+        words: LoomString,
+        locale: *mut LoomString,
+        font: *mut LoomString,
+    ) -> bool;
     fn loom_windows_xaml_texts(
         cases: *const RawTextCase,
         count: usize,
