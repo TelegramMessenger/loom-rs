@@ -33,6 +33,16 @@ LoomThemeColor[] colors =
 ];
 ```
 
+A theme for all pages of a window goes to the window, before or after its pages open:
+
+```csharp
+var window = new LoomWindow();
+window.Theme(dark, colors, fonts);
+var presenter = new LoomPresenter(window);
+```
+
+A page can still have a theme of its own. What `presenter.Theme` names wins for that page, and every other color and font is the window's. `dark` and `rightToLeft` are always the page's own then.
+
 `LoomThemeColor.From(name, brush)` reads a XAML brush: a solid color, or a linear gradient from one edge towards the other.
 
 The rules:
@@ -112,6 +122,8 @@ LoomTextStyle[] fonts =
 
 The app measures and draws every text, in `measure_text`, so a family is whatever the app's text code can find. In C#, `LoomPages.UseFonts(files)` gives the presenter font files of the app's own, before the first page.
 
+For other files under the same names, such as another set of emoji, call `UseFonts` again and then `LoomView.AssetsChanged()`. Open pages draw their texts with them.
+
 ## Strings
 
 A page writes user-visible text by key: `l10n("InAppSounds")`. The engine asks the app for each key once, in the user's language, and again only after `loom_view_locale`, which the app calls when the user changes the language.
@@ -175,6 +187,8 @@ The strings must last until the presenter asks again. From C#, `LoomView.Glyph`,
 ```csharp
 LoomView.Glyph = name => Icons.Glyph(name) is string text ? new LoomGlyph(text, "Segoe Fluent Icons", 24) : null;
 ```
+
+When a name stands for another icon or picture than before, call `LoomView.AssetsChanged()`: every open page asks again for all of its pictures.
 
 The page colors it with `foreground`, as any image, and gives it a frame for another size. See [images](../reference/language/colors.md#images).
 

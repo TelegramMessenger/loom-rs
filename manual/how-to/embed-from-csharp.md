@@ -222,6 +222,8 @@ LoomView.Glyph = name => Icons.Glyph(name) is string text ? new LoomGlyph(text, 
 
 `LoomPages.Folder` is the folder where the compiled pages are, the app's own folder unless it is set. `LoomPages.UseFonts(files)` gives the presenter font files of the app's own, by path. Set both before the first page opens.
 
+When pictures, icons or font files change under the same names, call `LoomView.AssetsChanged()`. All open pages then ask for their pictures again and draw their texts with the files that `UseFonts` got last.
+
 ## Numbers, dates and sizes
 
 The runtime answers `format.number`, `format.date` and the rest of the [`format` library](../reference/language/functions.md) itself, in the user's language and time zone. Each answer is asked once and kept, so a page that shows a formatted value on every update costs nothing in C#.
@@ -251,6 +253,26 @@ LoomView.Formatter = new Formats();
 ```
 
 A method that returns null gives the page no answer, which is `nil`.
+
+## What pages know of their surroundings
+
+A page of the new language reads these as `env.`:
+
+| Value | Where it comes from |
+| --- | --- |
+| `dark`, `rightToLeft` | `Theme(…)` of the presenter or the window |
+| `textScale`, `reducedMotion`, `highContrast` | The user's settings in Windows |
+| `powerSaving` | Energy saver in Windows, unless the app sets `LoomView.PowerSaving` to `true` or `false`; null follows Windows again |
+| `active` | Whether the window is in front |
+| `scale` | The display that the window is on |
+
+A page can also declare values of the app's own, `environment bubbleRadius: number = 12`. `window.Values` gives them to all pages of a window:
+
+```csharp
+window.Values(("bubbleRadius", 16L), ("isCompact", true));
+```
+
+Each call gives all of them: a name that it leaves out has the page's default again. Pages that are open follow, with no entrance or exit. The same values again cost nothing. When an open page declares a value of another type, such as a number where the app gives a text, the call throws, says which, and changes nothing. A page that opens after such a value doesn't open. Values that are given while a page waits for one of the app's functions arrive when it has its answer, and a wrong type isn't told then.
 
 ## The app's own functions
 
