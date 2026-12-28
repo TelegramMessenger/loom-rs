@@ -205,6 +205,28 @@ namespace Loom
             Ui(() => { page.Close(); _row.Children.Clear(); });
         }
 
+        private void SwitchWindows()
+        {
+            Microsoft.UI.Xaml.Window front = null;
+            Ui(() => { front = new Microsoft.UI.Xaml.Window(); front.Activate(); });
+            Thread.Sleep(300);
+            Ui(() => { front.Close(); _window.Activate(); });
+        }
+
+        private void BringToFront()
+        {
+            _windowHandle = Ui(() => WinRT.Interop.WindowNative.GetWindowHandle(_window));
+            Thread.Sleep(500);
+            if (!Ours() && Fingers.Allowed)
+            {
+                using var finger = new Fingers(_input, Fingers.Touch);
+                finger.Down(400, 700);
+                finger.Up();
+                Right("a tap puts the window in front, which Windows refused before", Comes(Ours), "it doesn't");
+                SwitchWindows();
+            }
+        }
+
         private void Facts()
         {
             LoomPresenter page = null, other = null;
@@ -228,6 +250,7 @@ namespace Loom
             string Shows() => Of(page);
             void Tells(string what, string wanted) => Right(what, Comes(() => Shows().Contains(wanted)), Shows());
 
+            BringToFront();
             Tells("a page knows that its window is in front", "active true");
             Tells("and the size of the user's text", "size 1");
             Tells("a value that the app gave before the page is there, and another has its default", "greeting ciao gap 4");
