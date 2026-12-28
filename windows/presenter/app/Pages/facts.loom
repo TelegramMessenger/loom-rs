@@ -1,0 +1,13 @@
+// converted
+environment greeting: string = "hi"
+environment gap: number = 4
+
+component Facts {
+    VStack(spacing: 0) {
+        Text("contrast \(env.highContrast)")
+        Text("saving \(env.powerSaving)")
+        Text("active \(env.active)")
+        Text("size \(env.textScale)")
+        Text("greeting \(env.greeting) gap \(env.gap)")
+    }
+}

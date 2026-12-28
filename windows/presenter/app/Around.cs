@@ -45,6 +45,7 @@ namespace Loom
             }
 
             Renewals();
+            Facts();
         }
 
         private int[] Piece(double top, double height) => Pixels(0, top, 145, top + height).Select(x => x.ToArgb()).ToArray();
@@ -202,6 +203,95 @@ namespace Loom
             Transparency(true);
             Right("and comes back", Comes(() => Mark() is { R: > 230, G: < 25 }), Mark().ToString());
             Ui(() => { page.Close(); _row.Children.Clear(); });
+        }
+
+        private void Facts()
+        {
+            LoomPresenter page = null, other = null;
+            LoomWindow window = null;
+            Microsoft.UI.Xaml.Window front = null;
+            Ui(() =>
+            {
+                window = new LoomWindow(_given);
+                window.Values(("greeting", "ciao"));
+                (page, other) = (Beside(window), Beside(new LoomWindow(_given)));
+                other.Open(new TestView(LoomPage.Compile("Pages/facts.loom"), null));
+                page.Open(new TestView(LoomPage.Compile("Pages/facts.loom"), null));
+                _window.Activate();
+            });
+
+            string Of(LoomPresenter presenter) => Ui(() =>
+            {
+                FrameworkElementAutomationPeer.CreatePeerForElement(presenter.Element).GetChildren();
+                return string.Join(" | ", Says(presenter.Handle));
+            });
+            string Shows() => Of(page);
+            void Tells(string what, string wanted) => Right(what, Comes(() => Shows().Contains(wanted)), Shows());
+
+            Tells("a page knows that its window is in front", "active true");
+            Tells("and the size of the user's text", "size 1");
+            Tells("a value that the app gave before the page is there, and another has its default", "greeting ciao gap 4");
+            Ui(() => window.Values(("greeting", "ciao"), ("gap", 7L), ("unknown", true)));
+            Tells("a value reaches an open page", "greeting ciao gap 7");
+            Ui(() => window.Theme(true, Marks(InRed, InBlue)));
+            Thread.Sleep(500);
+            Tells("and stays with another theme", "greeting ciao gap 7");
+            Right("another window has none of them", Of(other).Contains("greeting hi gap 4"), Of(other));
+            var refused = Ui(() =>
+            {
+                try
+                {
+                    window.Values(("gap", "wide"));
+                    return "nothing";
+                }
+                catch (InvalidOperationException error)
+                {
+                    return error.Message;
+                }
+            });
+            Thread.Sleep(500);
+            Log($"a value of another type: the call says {refused}, the page {Shows()}");
+            Ui(() =>
+            {
+                page.Close();
+                page.Open(new TestView(LoomPage.Compile("Pages/facts.loom"), null));
+            });
+            Tells("and a page that opens after the window's last one closed has them", "greeting ciao gap 7");
+            Ui(() => window.Values());
+            Tells("without values the defaults are back", "greeting hi gap 4");
+            Ui(() => { front = new Microsoft.UI.Xaml.Window(); front.Activate(); });
+            Tells("and that another one is now", "active false");
+            Ui(() => { front.Close(); _window.Activate(); });
+            Tells("and that it is in front again", "active true");
+
+            Ui(() => LoomView.PowerSaving = true);
+            Tells("the app can say that power is saved", "saving true");
+            Ui(() => LoomView.PowerSaving = false);
+            Tells("and that it isn't", "saving false");
+            Ui(() => LoomView.PowerSaving = null);
+
+            if (Environment.UserName == "WDAGUtilityAccount")
+            {
+                Contrast(true);
+                Tells("strong contrast reaches an open page", "contrast true");
+                Contrast(false);
+                Tells("and its end does too", "contrast false");
+            }
+
+            Ui(() => { page.Close(); other.Close(); _row.Children.Clear(); });
+        }
+
+        private static unsafe void Contrast(bool on)
+        {
+            var contrast = new HighContrast { Size = (uint)sizeof(HighContrast), Flags = on ? 1u : 0 };
+            SystemParametersInfo(0x43, contrast.Size, (nint)(&contrast), 2);
+        }
+
+        private struct HighContrast
+        {
+            public uint Size;
+            public uint Flags;
+            public nint Scheme;
         }
     }
 }
