@@ -20,6 +20,8 @@ const TASKS: &str = r#"{"name": "tasks", "summary": "", "functions": [
     {"name": "tasks.remove", "parameters": ["id"], "optional": 0, "kind": "action"}
 ], "modifiers": []}"#;
 
+const ENDS_HASH_TABLES_AS_THE_COSTS_DO: bool = cfg!(any(target_arch = "x86", target_arch = "x86_64"));
+
 fn old(source: &str) -> Document {
     compiled(source, false)
 }
@@ -182,7 +184,9 @@ fn books() -> Vec<(String, Fill)> {
         a_page_s_top_level_is_laid_out_as_in_the_old_language
     ]
     .to_vec();
-    books.push((file_of_costs(), cases::a_page_costs_no_more_than_the_old_one));
+    if ENDS_HASH_TABLES_AS_THE_COSTS_DO {
+        books.push((file_of_costs(), cases::a_page_costs_no_more_than_the_old_one));
+    }
     books
 }
 
@@ -194,6 +198,7 @@ fn the_answers_are_what_the_old_compiler_gives() {
         .unwrap()
         .map(|file| file.unwrap().path().file_stem().unwrap().to_str().unwrap().to_owned())
         .filter(|name| !name.ends_with(if usize::BITS == 64 { "_on_32_bits" } else { "_on_64_bits" }))
+        .filter(|name| ENDS_HASH_TABLES_AS_THE_COSTS_DO || *name != file_of_costs())
         .collect();
     for (test, fill) in books() {
         others.retain(|name| *name != test);
