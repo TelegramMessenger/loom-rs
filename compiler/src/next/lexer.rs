@@ -255,7 +255,9 @@ impl<'a> Lexer<'a> {
             '#' => return Some(self.color(start)),
             _ => {}
         }
-        let symbol = SYMBOLS.into_iter().find(|symbol| self.rest().starts_with(symbol))?;
+        let rest = self.rest();
+        let symbol =
+            SYMBOLS.into_iter().find(|one| one.as_bytes()[0] == rest.as_bytes()[0] && rest.starts_with(one))?;
         self.at += symbol.len();
         Some(TokenKind::Symbol(symbol))
     }
@@ -412,5 +414,30 @@ impl<'a> Lexer<'a> {
         let message = "After `\\` in a text comes `n`, `t`, `\"`, `\\`, `u{…}` or `(…)`";
         self.mistakes.push(Mistake::error(self.place(start), message));
         None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Lexer, SYMBOLS, TokenKind};
+
+    #[test]
+    fn symbols_that_touch_are_read_from_the_longest() {
+        let pairs = SYMBOLS.iter().flat_map(|first| SYMBOLS.iter().map(move |second| format!("{first}{second}")));
+        for text in pairs.filter(|text| !text.contains("//") && !text.contains("/*")) {
+            let mut rest = text.as_str();
+            let mut wanted = Vec::new();
+            while let Some(longest) =
+                SYMBOLS.into_iter().filter(|one| rest.starts_with(one)).max_by_key(|one| one.len())
+            {
+                wanted.push(TokenKind::Symbol(longest));
+                rest = &rest[longest.len()..];
+            }
+            wanted.push(TokenKind::End);
+            let mut lexer = Lexer::new(&text, 0);
+            let found: Vec<_> = lexer.tokens().into_iter().map(|token| token.kind).collect();
+            assert_eq!(found, wanted, "{text}");
+            assert!(lexer.mistakes.is_empty(), "{text}");
+        }
     }
 }
