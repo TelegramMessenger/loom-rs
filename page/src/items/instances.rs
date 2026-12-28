@@ -1,8 +1,11 @@
 use std::cell::Cell;
+use std::collections::BTreeMap;
 use std::mem;
 use std::ops::{Range, RangeInclusive};
 
-use super::{Cx, ENVIRONMENT, Item, Items, NO_ITEM, NONE, Plan, Plans, Prop, Role, same, slot_bit};
+use super::{
+    Changed, Cx, ENVIRONMENT, Headings, Item, Items, LATE, NO_ITEM, NONE, Of, Plan, Plans, Prop, Role, same, slot_bit,
+};
 use crate::{Document, FirstOf, Instr, PropValue, Value};
 
 const GIVEN: u32 = 1 << 27;
@@ -28,6 +31,7 @@ struct Known {
     bodies: Box<[Body]>,
     actions: Box<[bool]>,
     page: u64,
+    read: Box<[u32]>,
 }
 
 impl Body {
@@ -67,10 +71,14 @@ impl Bodies {
             })
             .collect();
         let read = document.exprs.iter().filter(|e| e.reads_page()).flat_map(|e| &e.code);
-        let page = read.fold(0, |all, instr| match instr {
-            Instr::PageSlot(slot) => all | slot_bit(*slot as usize),
-            _ => all,
+        let read = read.filter_map(|instr| match instr {
+            Instr::PageSlot(slot) => Some(*slot as u32),
+            _ => None,
         });
+        let mut read: Vec<u32> = read.collect();
+        read.sort_unstable();
+        read.dedup();
+        let page = read.iter().fold(0, |all, &slot| all | slot_bit(slot as usize));
         let mut actions = vec![false; document.actions.len()];
         let mut stack: Vec<i32> = document.components().iter().map(|component| component.root).collect();
         while let Some(node) = stack.pop() {
@@ -82,7 +90,7 @@ impl Bodies {
                 }
             }
         }
-        Bodies(Some(Box::new(Known { bodies, actions: actions.into(), page })))
+        Bodies(Some(Box::new(Known { bodies, actions: actions.into(), page, read: read.into() })))
     }
 
     #[inline]
@@ -105,11 +113,8 @@ impl Bodies {
     }
 
     #[inline]
-    pub fn environment_of(&self, changed: u64) -> u64 {
-        match &self.0 {
-            Some(known) if known.page & changed != 0 => ENVIRONMENT,
-            _ => 0,
-        }
+    pub fn passes_on(&self, changed: &Changed) -> bool {
+        self.0.as_ref().is_some_and(|known| changed.touches_known(known.page, &known.read))
     }
 }
 
@@ -132,7 +137,7 @@ struct Pool {
     free: Vec<u32>,
 }
 
-#[derive(Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct Name {
     component: u32,
     at: u32,
@@ -167,6 +172,7 @@ struct Tables {
     walked: Option<u32>,
     unsettled: Vec<Name>,
     edited: Vec<(Name, u32, usize)>,
+    late: BTreeMap<Name, Vec<u32>>,
     is_owing: bool,
 }
 
@@ -175,14 +181,24 @@ impl Tables {
         &mut self.pools[name.component as usize].instances[name.at as usize]
     }
 
-    fn note(&mut self, name: Name, changed: u64) {
+    fn note(&mut self, name: Name, changed: &Changed) {
+        if !changed.late().is_empty() {
+            self.late.entry(name).or_default().extend(changed.late());
+        }
         let instance = self.instance(name);
-        instance.changed |= changed;
+        instance.changed |= changed.bits();
         instance.has_no_long_list = false;
         if !mem::replace(&mut instance.is_due, true) {
             let depth = instance.depth as usize;
             self.owe(depth, name);
         }
+    }
+
+    fn changed(&mut self, name: Name, bits: u64) -> Changed {
+        let mut late = if bits & LATE == 0 { Vec::new() } else { self.late.remove(&name).unwrap_or_default() };
+        late.sort_unstable();
+        late.dedup();
+        Changed::of(bits, late)
     }
 
     fn owe(&mut self, depth: usize, name: Name) {
@@ -294,14 +310,14 @@ impl Items {
         let Some(name) = Name::of(&self.items[at as usize].key).filter(|_| self.instance(at).is_some()) else { return };
         let body = cx.plans.bodies.of(name.component);
         let (mut values, run) = self.take_instance(name);
-        let (mine, mut changed) = (&mut values[run], 0);
+        let (mine, mut changed) = (&mut values[run], Changed::default());
         for (slot, one) in (body.given..).zip(&body.own) {
             if !one.follows && !same(&mine[slot], &theirs[slot]) {
                 mine[slot] = theirs[slot].clone();
-                changed |= slot_bit(slot);
+                changed.note(slot);
             }
         }
-        self.put_instance(name, values, changed);
+        self.put_instance(name, values, &changed);
         self.settle_instances(cx);
     }
 
@@ -333,7 +349,7 @@ impl Items {
         let edit = self.edits.len();
         let tables = self.instances.tables();
         tables.edited.push((name, at, edit));
-        tables.note(name, 0);
+        tables.note(name, &Changed::default());
         true
     }
 
@@ -372,38 +388,42 @@ impl Items {
                     continue;
                 }
                 let start = at as usize * pool.count;
-                let (mut slots, mut has_none) = (0, true);
+                let (mut slots, mut has_none) = (Changed::default(), true);
                 for slot in plans.kept_or_asked(component, instance) {
                     let value = &mut pool.values[start + slot];
                     if change(value) {
-                        slots |= slot_bit(slot);
+                        slots.note(slot);
                     }
                     has_none = has_none && !has_long_list(value);
                 }
                 pool.instances[at as usize].has_no_long_list = has_none;
-                if slots != 0 {
-                    tables.note(Name { component, at }, slots);
+                if !slots.is_nothing() {
+                    tables.note(Name { component, at }, &slots);
                 }
             }
         }
     }
 
-    pub(super) fn forget_headings_read(&mut self, changed: u64) {
+    fn is_heading_touched(&self, plans: &Plans, h: &Headings, changed: &Changed) -> bool {
+        plans.is_touched(self.items[h.at as usize].node as usize, Of::Heading, h.reads, changed)
+    }
+
+    pub(super) fn forget_headings_read(&mut self, plans: &Plans, changed: &Changed) {
         let mut headings = mem::take(&mut self.headings);
-        headings.retain(|h| h.reads & changed == 0 || self.instance_around(h.at).is_some());
+        headings.retain(|h| !self.is_heading_touched(plans, h, changed) || self.instance_around(h.at).is_some());
         self.headings = headings;
     }
 
-    fn forget_headings_in(&mut self, name: Name, changed: u64) {
+    fn forget_headings_in(&mut self, plans: &Plans, name: Name, changed: &Changed) {
         let mut headings = mem::take(&mut self.headings);
-        headings.retain(|h| h.reads & changed == 0 || self.instance_around(h.at) != Some(name));
+        headings.retain(|h| !self.is_heading_touched(plans, h, changed) || self.instance_around(h.at) != Some(name));
         self.headings = headings;
     }
 
-    pub(crate) fn put_instance(&mut self, name: Name, values: Vec<Value>, changed: u64) {
+    pub(crate) fn put_instance(&mut self, name: Name, values: Vec<Value>, changed: &Changed) {
         let tables = self.instances.tables();
         tables.pools[name.component as usize].values = values;
-        if changed != 0 && tables.instance(name).item != NO_ITEM {
+        if !changed.is_nothing() && tables.instance(name).item != NO_ITEM {
             tables.note(name, changed);
         }
     }
@@ -562,19 +582,22 @@ impl Items {
     }
 
     #[inline(never)]
-    pub(super) fn give(&mut self, cx: &mut Cx, at: u32, changed: u64, outer: bool) {
+    pub(super) fn give(&mut self, cx: &mut Cx, at: u32, changed: &Changed, outer: bool) {
         let item = &self.items[at as usize];
         let Some(name) = Name::of(&item.key) else { return };
         let scope = self.items.get(item.parent as usize).map_or(0, |parent| parent.scope as usize);
         let node = self.instances.tables().instance(name).node;
         let plan = &cx.plans.nodes[node as usize];
-        if !(outer && plan.locals) && plan.below() & changed == 0 {
+        if !(outer && plan.locals || cx.plans.is_touched_below(cx.document, node as usize, changed)) {
             return;
         }
-        let mut given = plan.inner & changed;
+        let mut given = Changed::default();
+        if plan.inner & changed.bits() & ENVIRONMENT != 0 {
+            given.note_environment();
+        }
         for k in 0..plan.count {
             let p = cx.plans.props[(plan.first + k) as usize];
-            if p.mask & changed == 0 && !(outer && p.locals) {
+            if !(outer && p.locals || changed.touches_prop(cx.document, p)) {
                 continue;
             }
             let value = cx.given(p, &self.scopes[scope]);
@@ -583,11 +606,11 @@ impl Items {
             let place = &mut pool.values[name.at as usize * pool.count + k as usize];
             if !same(place, &value) {
                 *place = value;
-                given |= slot_bit(k as usize);
+                given.note(k as usize);
             }
         }
-        if given != 0 {
-            self.instances.tables().note(name, given);
+        if !given.is_nothing() {
+            self.instances.tables().note(name, &given);
         }
     }
 
@@ -622,42 +645,46 @@ impl Items {
         let at = instance.item;
         if at == NO_ITEM {
             let tables = self.instances.tables();
+            tables.late.remove(&name);
             tables.edited.retain(|one| one.0 != name);
             tables.free(name);
             return;
         }
-        let mut changed = mem::take(&mut instance.changed);
+        let changed = mem::take(&mut instance.changed);
         let settled = instance.settled;
+        let mut changed = self.instances.tables().changed(name, changed);
+        let pool = &mut self.instances.tables().pools[name.component as usize];
         let (start, end) = (name.at as usize * body.count(), (name.at as usize + 1) * body.count());
         let mut values = mem::take(&mut pool.values);
         let run = &mut values[start..end];
         for (k, own) in body.own.iter().enumerate() {
-            if own.mask & changed == 0 || !own.follows && (k as u32) < settled {
+            let is_read = changed.touches_expr(own.mask, &cx.document.exprs, own.expr);
+            if !is_read || !own.follows && (k as u32) < settled {
                 continue;
             }
             let value = self.own_value(cx, name, at, k, run);
             let slot = body.given + k;
             if !same(&run[slot], &value) {
                 run[slot] = value;
-                changed |= slot_bit(slot);
+                changed.note(slot);
                 self.instances.tables().instance(name).has_no_long_list = false;
             }
         }
         let is_edited = self.instances.tables().edited.iter().any(|one| one.0 == name);
-        if changed != 0 || is_edited {
+        if !changed.is_nothing() || is_edited {
             let Cx { document, plans, program, .. } = *cx;
             let mut inner = Cx { document, plans, program, machine: cx.machine, slots: run, work: cx.work };
             if !self.headings.is_empty() {
-                self.forget_headings_in(name, changed);
+                self.forget_headings_in(plans, name, &changed);
             }
             if is_edited {
                 self.edit_lists_of(&mut inner, name);
             }
             self.instances.tables().walked = Some(at);
-            if changed != 0 {
+            if !changed.is_nothing() {
                 self.walk.push((at, false));
             }
-            self.go_through(&mut inner, changed);
+            self.go_through(&mut inner, &changed);
             self.instances.tables().walked = None;
         }
         self.instances.tables().pools[name.component as usize].values = values;

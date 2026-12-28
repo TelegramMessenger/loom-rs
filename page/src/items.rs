@@ -15,8 +15,11 @@ use crate::numbers::Numbers;
 use crate::vm::{ByNumber, equal, equal_in_other_kinds};
 use crate::{Document, Expr, Instr, LongList, NodeKind, PropKey, PropValue, Value};
 
+mod changed;
 mod instances;
 
+pub use changed::Changed;
+use changed::{ENVIRONMENT, LATE, Late, Of};
 pub(crate) use instances::Name;
 use instances::{Bodies, Instances, Opened};
 
@@ -499,12 +502,10 @@ fn replace(blocks: &mut Vec<(u64, Vec<Piece>)>, first: u64, removed: u64, added:
 }
 
 pub fn slot_bit(slot: usize) -> u64 {
-    1 << slot.min(63)
+    1 << (slot as u32).min(LATE.trailing_zeros())
 }
 
 pub const BY_KEY: &str = "byKey";
-
-pub const ENVIRONMENT: u64 = 1 << 63;
 
 fn asking(exprs: &[Expr]) -> Vec<bool> {
     let mut callers = vec![Vec::new(); exprs.len()];
@@ -648,12 +649,17 @@ impl Plan {
     fn below_locals(&self) -> bool {
         self.locals || self.inner_locals
     }
+
+    fn changes_keys(&self, document: &Document, changed: &Changed) -> bool {
+        changed.touches_expr(self.key_mask, &document.exprs, self.key)
+    }
 }
 
 pub struct Plans {
     nodes: Box<[Plan]>,
     props: Box<[Prop]>,
     bodies: Bodies,
+    late: Late,
 }
 
 impl Plans {
@@ -670,6 +676,7 @@ impl Plans {
             let own = if asks[x as usize] || exprs[x as usize].reads_page() { ENVIRONMENT } else { 0 };
             exprs[x as usize].deps().iter().fold(own, |m, &s| m | slot_bit(s))
         };
+        let mut late = Late::default();
         let mut nodes = vec![Plan::default(); document.nodes.len()];
         let mut props = Vec::new();
         for (n, node) in document.nodes.iter().enumerate() {
@@ -782,6 +789,7 @@ impl Plans {
             }
             nodes[n] = plan;
         }
+        late.gather(document, &order, &nodes, &props);
         for (n, node) in document.nodes.iter().enumerate() {
             if node.kind != NodeKind::ForEach {
                 continue;
@@ -811,6 +819,7 @@ impl Plans {
                 }
                 let decides = |key: PropKey, keys: &[PropKey]| transparent || keys.contains(&key);
                 for p in inner.props.iter().filter(|p| stays && decides(p.key, &FIXED)) {
+                    late.add(n, Of::Fixing, slots_of(exprs, &p.value));
                     nodes[n].fixing |= match p.value {
                         PropValue::Expr(x) if (0..index - 1).any(|l| exprs[x as usize].reads(l)) => u64::MAX,
                         PropValue::Expr(x) => mask(x),
@@ -819,6 +828,7 @@ impl Plans {
                     };
                 }
                 for p in inner.props.iter().filter(|p| heads && decides(p.key, &HEADS)) {
+                    late.add(n, Of::Heading, slots_of(exprs, &p.value));
                     let plan = &mut nodes[n];
                     match p.value {
                         PropValue::Expr(x) => {
@@ -836,8 +846,18 @@ impl Plans {
                 }
             }
         }
-        Plans { nodes: nodes.into(), props: props.into(), bodies }
+        late.sort();
+        Plans { nodes: nodes.into(), props: props.into(), bodies, late }
     }
+}
+
+fn slots_of<'a>(exprs: &'a [Expr], value: &PropValue) -> impl Iterator<Item = usize> + use<'a> {
+    let (read, bound) = match *value {
+        PropValue::Expr(x) => (exprs[x as usize].deps(), None),
+        PropValue::Binding(slot) => (&[][..], Some(slot as usize)),
+        _ => (&[][..], None),
+    };
+    read.iter().copied().chain(bound)
 }
 
 pub(crate) const FIRST_VALUE: u32 = 1 << 29;
@@ -1770,17 +1790,19 @@ impl Items {
         self.find_pages(cx);
     }
 
-    pub fn update(&mut self, cx: &mut Cx, changed: u64, edits: Vec<RowEdit>) {
+    pub fn update(&mut self, cx: &mut Cx, mut changed: Changed, edits: Vec<RowEdit>) {
         cx.machine.see_page(cx.program, cx.slots);
         self.clear_changes();
         self.ahead = None;
         if !self.headings.is_empty() {
-            self.forget_headings_read(changed);
+            self.forget_headings_read(cx.plans, &changed);
         }
         if self.root == NO_ITEM {
             return;
         }
-        let changed = changed | cx.plans.bodies.environment_of(changed);
+        if cx.plans.bodies.passes_on(&changed) {
+            changed.note_environment();
+        }
         self.slide_drag(cx);
         for edit in edits {
             if let Some((before, after)) = self.split_at_mark(&edit) {
@@ -1797,10 +1819,10 @@ impl Items {
         }
         self.show_order(cx);
         self.end_shown_order(cx);
-        if changed != 0 {
+        if !changed.is_nothing() {
             self.walk.push((self.root, false));
         }
-        self.go_through(cx, changed);
+        self.go_through(cx, &changed);
         self.settle_instances(cx);
         self.find_pages(cx);
         if self.is_failing || self.remembers_told {
@@ -1809,7 +1831,7 @@ impl Items {
     }
 
     #[inline(always)]
-    fn go_through(&mut self, cx: &mut Cx, changed: u64) {
+    fn go_through(&mut self, cx: &mut Cx, changed: &Changed) {
         while let Some((at, outer)) = self.walk.pop() {
             let i = at as usize;
             let node = self.items[i].node as usize;
@@ -1829,14 +1851,14 @@ impl Items {
                 } else {
                     self.forget_lift(cx);
                 }
-                if (outer && plan.inner_locals) || plan.inner & changed != 0 {
+                if (outer && plan.inner_locals) || plans.is_touched(node, Of::Inside, plan.inner, changed) {
                     self.prepared += 1;
                     let Items { items, walk, .. } = self;
                     walk.extend(items[i].children.iter().rev().map(|&c| (c, outer)));
                 }
                 continue;
             }
-            if !(outer && plan.below_locals()) && plan.below() & changed == 0 {
+            if !(outer && plan.below_locals() || plans.is_touched_below(cx.document, node, changed)) {
                 continue;
             }
             let kind = cx.document.nodes[node].kind;
@@ -1852,7 +1874,7 @@ impl Items {
                 }
                 for k in 0..plan.count {
                     let p = cx.plans.props[(plan.first + k) as usize];
-                    if p.mask & changed == 0 && !(redo && p.locals) {
+                    if !(redo && p.locals || changed.touches_prop(cx.document, p)) {
                         continue;
                     }
                     let v = self.value(cx, p, (at, k), scope, base + k as usize);
@@ -1869,7 +1891,7 @@ impl Items {
                 let len = self.scopes[scope as usize].len();
                 for k in 0..plan.count {
                     let p = cx.plans.props[(plan.first + k) as usize];
-                    if p.mask & changed == 0 && !(outer && p.locals) {
+                    if !(outer && p.locals || changed.touches_prop(cx.document, p)) {
                         continue;
                     }
                     let v = self.value(cx, p, (at, k), scope, len);
@@ -1900,8 +1922,8 @@ impl Items {
                         continue;
                     }
                 }
-                NodeKind::ForEach if reshaped || outer || plan.key_mask & changed != 0 => {
-                    self.keeps_keys = plan.key_mask & changed == 0 && !(outer && plan.key_reads_outer);
+                NodeKind::ForEach if reshaped || outer || plan.changes_keys(cx.document, changed) => {
+                    self.keeps_keys = !(outer && plan.key_reads_outer || plan.changes_keys(cx.document, changed));
                     self.reconcile(cx, at);
                     self.keeps_keys = false;
                     if outer && plan.lifted {
@@ -2928,17 +2950,18 @@ impl Items {
         self.follow_keys(cx, order.at, &old_keys, &keys, &shape).map(|o| (o.from, o.to))
     }
 
-    pub fn pushed_back(&mut self, cx: &mut Cx, order: Order, changed: u64, edits: &[RowEdit]) -> u64 {
+    pub fn pushed_back(&mut self, cx: &mut Cx, order: Order, changed: &Changed, edits: &[RowEdit]) -> u64 {
         let at = order.at;
-        if self.fixed_by(cx.plans, at) & changed == 0 || !self.look_ahead(cx, at, edits) {
+        if !self.is_fixed_by(cx.plans, at, changed) || !self.look_ahead(cx, at, edits) {
             return order.to;
         }
         let shown = self.lazy(at).unwrap_or(LongList { id: 0, len: self.row_count(at), version: 0 });
         self.fixed(cx, at, &Value::LongList(Rc::new(shown)), order.from, order.to, false).unwrap_or(order.to)
     }
 
-    pub fn fixed_by(&self, plans: &Plans, at: u32) -> u64 {
-        plans.nodes[self.items[at as usize].node as usize].fixing
+    pub fn is_fixed_by(&self, plans: &Plans, at: u32, changed: &Changed) -> bool {
+        let node = self.items[at as usize].node as usize;
+        plans.is_touched(node, Of::Fixing, plans.nodes[node].fixing, changed)
     }
 
     pub fn row_count(&self, at: u32) -> u64 {

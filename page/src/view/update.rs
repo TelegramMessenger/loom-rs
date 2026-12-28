@@ -5,7 +5,7 @@ use super::state::{CHANGED, State};
 use super::{Event, OSCILLATION, Published, ROW_PASSES, View};
 use crate::drawing::{CHANGE_ANIMATIONS, Parting};
 use crate::handlers::NONE;
-use crate::items::{Cx, ENVIRONMENT, NO_ITEM, slot_bit};
+use crate::items::{Changed, Cx, NO_ITEM};
 use crate::layout::Env;
 use crate::motion::{Changes, Plays};
 use crate::vm::equal_in_other_kinds;
@@ -98,9 +98,9 @@ impl View {
         let was_ever_laid = self.drawing.as_ref().is_none_or(|d| d.2.is_laid());
         if self.owes_layout() || !self.is_laid && (self.unsettled() || !was_ever_laid) {
             self.end_moved_order();
-            let mask = self.changed_mask();
+            let changed = self.all_changed();
             if let Some(d) = self.drag.as_deref_mut() {
-                d.state_changed(mask);
+                d.state_changed(&changed);
             }
             self.remember_before();
             if let Some(drawing) = &mut self.drawing {
@@ -293,15 +293,18 @@ impl View {
         self.recheck();
     }
 
-    pub(super) fn changed_mask(&self) -> u64 {
-        let relabeled = if self.relabel { ENVIRONMENT } else { 0 };
-        self.changed.iter().fold(relabeled, |mask, &s| mask | slot_bit(s as usize))
+    pub(super) fn all_changed(&self) -> Changed {
+        let mut changed: Changed = self.changed.iter().copied().collect();
+        if self.relabel {
+            changed.note_environment();
+        }
+        changed
     }
 
     fn recompute(&mut self, pass: Pass) {
         let again = pass == Pass::Again;
-        let relabel = !again && mem::take(&mut self.relabel);
-        let mask = self.changed_mask() | if relabel { ENVIRONMENT } else { 0 };
+        let changed = self.all_changed();
+        self.relabel &= again;
         for &s in &self.changed {
             self.dirty[s as usize] &= !CHANGED;
         }
@@ -310,7 +313,7 @@ impl View {
         }
         self.changed.clear();
         let edits = if again { Vec::new() } else { mem::take(&mut self.edits) };
-        let restates = mask != 0 || self.items.owes_instances();
+        let restates = !changed.is_nothing() || self.items.owes_instances();
         self.unspoken |= restates;
         if !again {
             let has_scrolled = self.drawing.as_ref().is_some_and(|d| d.2.has_scrolled());
@@ -323,11 +326,11 @@ impl View {
             }
             self.restated |= restates || !edits.is_empty();
         } else if let Some(d) = self.drag.as_deref_mut() {
-            d.state_changed(mask);
+            d.state_changed(&changed);
         }
         let View { logic, document, slots, machine, work, items, row_edits, .. } = self;
         let mut cx = Cx { document, plans: &logic.plans, program: &logic.program, machine, slots, work };
-        items.update(&mut cx, mask, edits);
+        items.update(&mut cx, changed, edits);
         let known = row_edits.len();
         items.take_edits(row_edits);
         self.relayout = false;

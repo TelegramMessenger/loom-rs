@@ -4,7 +4,7 @@ use super::View;
 use super::state::State;
 use super::watch::Watch;
 use crate::Value;
-use crate::items::{Name, slot_bit};
+use crate::items::{Changed, Name};
 use crate::time;
 
 #[derive(Default)]
@@ -41,13 +41,13 @@ impl View {
 
     #[inline(never)]
     pub(super) fn leave(&mut self, mut inside: Box<Inside>) {
-        let mut changed = 0;
+        let mut changed = Changed::default();
         for slot in inside.changed.drain(..) {
             inside.dirty[slot as usize] = 0;
-            changed |= slot_bit(slot as usize);
+            changed.note(slot as usize);
         }
         inside.fresh.fill(0);
-        self.items.put_instance(inside.name, std::mem::take(&mut inside.values), changed);
+        self.items.put_instance(inside.name, std::mem::take(&mut inside.values), &changed);
         self.inside = Some(inside);
     }
 }

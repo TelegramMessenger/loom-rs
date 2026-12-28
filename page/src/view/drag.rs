@@ -3,7 +3,7 @@ use std::mem;
 
 use super::focus::Finger;
 use super::{Event, View};
-use crate::items::{Cx, Items, NO_ITEM, Order};
+use crate::items::{Changed, Cx, Items, NO_ITEM, Order};
 use crate::layout::{Lane, Layout, Lift, Rect};
 use crate::pointer::{
     CANCEL, Contact, DOWN, KEEPS, LEAVE, LEFT, Lifting, MOUSE, MOVE, Pointer, PointerResult, UP, USED,
@@ -45,7 +45,7 @@ pub(super) struct Drag {
     rested: bool,
     scrolling: u64,
     fixed_ahead: Option<(u32, u64, bool)>,
-    unchecked: u64,
+    unchecked: Changed,
     dirty: bool,
     caught: f64,
     tops: Vec<u32>,
@@ -68,8 +68,8 @@ impl Drag {
         self.live.then_some((self.row, self.row_id))
     }
 
-    pub(super) fn state_changed(&mut self, mask: u64) {
-        self.unchecked |= mask;
+    pub(super) fn state_changed(&mut self, changed: &Changed) {
+        self.unchecked.add(changed);
     }
 
     pub(super) fn take_caught(&mut self) -> f64 {
@@ -377,7 +377,7 @@ impl View {
         d.delta = 0.0;
         d.list = lane.scroll;
         d.scrolling = 0;
-        d.unchecked = 0;
+        d.unchecked = Changed::default();
         d.speed = 0.0;
         d.caught = l.y - l.now;
         d.dirty = true;
@@ -390,7 +390,7 @@ impl View {
         if self.restated || self.restates() {
             d.fixed_ahead = None;
         }
-        d.unchecked |= self.changed_mask();
+        d.unchecked.add(&self.all_changed());
         if d.live {
             d.dirty = false;
             if !self.slot_drag(&mut d, dropping) {
@@ -434,7 +434,7 @@ impl View {
         let at = order.at;
         let edited = items.lazy(at).is_some_and(|list| edits.iter().any(|e| e.list == list.id));
         let changed = mem::take(&mut d.unchecked);
-        let start = if edited { order.to } else { items.pushed_back(&mut cx, order, changed, edits) };
+        let start = if edited { order.to } else { items.pushed_back(&mut cx, order, &changed, edits) };
         let mut slots = Slots { items, cx: &mut cx, layout, near: &mut d.near, order, space: lane.space };
         let (mut to, goal) = slots.near(row, start, centre);
         if let Some(goal) = goal {
@@ -481,7 +481,7 @@ impl View {
         if d.live
             && let Some((order, row)) = items.dragged()
         {
-            d.dirty |= d.unchecked & items.fixed_by(&logic.plans, order.at) != 0;
+            d.dirty |= items.is_fixed_by(&logic.plans, order.at, &d.unchecked);
             layout.row_tops(items, row, &mut d.tops);
             if let Some(lane) = layout.lane(&d.tops)
                 && let Some((start, end)) = layout.span(&d.tops, lane.space)

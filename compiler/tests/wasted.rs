@@ -13,7 +13,7 @@ use loom_page::layout::TextSize;
 use loom_page::look::Theme;
 use loom_page::numbers::Counter;
 use loom_page::view::{Event, Logic, View};
-use loom_page::{Document, LongList, PropKey, Record, Value};
+use loom_page::{Document, LongList, NodeKind, PropKey, Record, Value};
 
 struct Counting;
 
@@ -383,6 +383,13 @@ impl Page {
         })
     }
 
+    fn texts(&self) -> Vec<String> {
+        let (items, nodes) = (self.view.items(), &self.view.document().nodes);
+        let entries = self.view.drawing().unwrap().entries().iter();
+        let texts = entries.filter(|e| nodes[items.node(e.item) as usize].kind == NodeKind::Text);
+        texts.map(|e| items.values(e.item).first().map_or_else(String::new, Value::text)).collect()
+    }
+
     fn turn(&mut self, at: f64, rest: f64) {
         let Some(pager) = self.pager() else { return };
         let id = self.view.items().id(pager);
@@ -735,7 +742,6 @@ for c in one key c.id { Text(\"\\(c.first.count())\") } } }";
 }
 
 #[test]
-#[should_panic(expected = "A10: 34 rows prepared, 1 calls of the app")]
 fn a_state_after_the_sixty_third_changes_only_what_reads_it() {
     let states: String = (0..90).map(|n| format!("state s{n} = 0\n")).collect();
     let shown: String = (0..90).map(|n| format!("Text(\"\\(s{n})\")\n")).collect();
@@ -747,6 +753,53 @@ VStack {{ {shown} }}.frame(height: 10) Text(\"\\(asked(4))\") }}.fillHeight()"
     assert_eq!(page.set("s0", Value::Int(1)).prepared, 0);
     let Done { prepared, calls, .. } = page.set("s89", Value::Int(1));
     assert!(prepared == 0 && calls == 0, "A10: {prepared} rows prepared, {calls} calls of the app");
+}
+
+const READERS: [&str; 9] = [
+    "List { for r in rows key r.id { Text(\"\\(r.title) \\(a)\") } }.grow() Text(\"\\(b)\") Text(\"\\(asked(4))\")",
+    "List { for r in rows key r.id + a * 0 { Text(r.title) } }.grow() Text(\"\\(asked(b))\")",
+    "List { for r in rows key r.id { if a == 0 { Text(r.title).sticky() } else { Text(\"\\(b)\").sticky() } } }.grow()",
+    "List { for r in rows.filter(r => r.id >= a) key r.id { Line(r: r, n: b) } }.grow() Text(\"\\(a)\")",
+    "Line(r: rows[a], n: b) Line(r: rows[b], n: 1) Text(\"\\(asked(a))\")",
+    "if a == 0 { Text(\"zero\") } else { for r in rows.filter(r => r.id < 3) key r.id { Text(\"\\(r.at + b)\") } }",
+    "let c = a + 1 Text(\"\\(c)\") Text(\"\\(c + b)\") Toggle($on)",
+    "Pager($a) { for r in rows key r.id { Text(\"\\(r.title) \\(b)\") } }.frame(height: 90) Text(\"\\(on)\")",
+    "Many(a: a, b: b) Text(\"\\(b)\")",
+];
+
+#[test]
+fn a_page_with_many_states_does_as_much_as_one_with_few() {
+    let unused = |name: &str, count: u64| (0..count).map(|k| format!("state {name}{k} = 0 ")).collect::<String>();
+    let page = |tree: &str, before: u64| {
+        let own = unused("own", before);
+        let source = format!(
+            "component Line(r: Row, n: int) {{ {own} state mine = 0 let both = mine + n Text(\"\\(r.title) \\(both) \\(asked(n))\") }}
+component Many(a: int, b: int) {{ {own} state mine = 0 VStack {{ Text(\"\\(mine + a)\") Text(\"\\(b)\") Text(\"\\(asked(1))\") }} }}
+component Main {{ {} state rows: [Row] = [] state a = 0 state b = 0 state on = false
+VStack {{ {tree} }}.fillHeight() }}",
+            unused("page", before)
+        );
+        let mut page = Page::open(converted(&source), &[]);
+        page.set("rows", in_state(400));
+        page
+    };
+    let mut random = Random(asked_for("LOOM_LATE_SEED", 0x9e37_79b9_7f4a_7c15));
+    for tree in READERS {
+        let mut pages = [0, 59, 60, 61, 62, 63, 200].map(|before| page(tree, before));
+        for _ in 0..asked_for("LOOM_LATE_ROUNDS", 12) {
+            let name = random.one_of(&["a", "b", "on", "rows"]);
+            let value = match name {
+                "on" => Value::Bool(random.below(2) == 0),
+                "rows" => in_state(300 + random.below(100)),
+                _ => Value::Int(random.below(3) as i64),
+            };
+            let done = pages.each_mut().map(|page| Done { allocations: 0, ..page.set(name, value.clone()) });
+            let texts = pages.each_ref().map(Page::texts);
+            for (count, (one, shown)) in done.iter().zip(&texts).enumerate() {
+                assert_eq!((one, shown), (&done[0], &texts[0]), "{name} in page {count} of\n{tree}");
+            }
+        }
+    }
 }
 
 const FAILING: &str = "List { for r in rows key r.id { Text(\"\\(r.title) \\(names[r.at])\") } }";
