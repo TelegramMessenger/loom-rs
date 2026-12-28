@@ -128,6 +128,10 @@ namespace loom
         loom_frame_free(std::exchange(m_frame, nullptr));
         loom_root_free(m_context->Handle(), std::exchange(m_root, 0));
         m_surroundings.reset();
+        if (!m_next_values && m_values.Size())
+        {
+            m_next_values = std::exchange(m_values, {});
+        }
     }
 
     void WindowPart::End()
@@ -195,18 +199,53 @@ namespace loom
 
     LoomStatus WindowPart::Surround(LoomEnvironment const& environment)
     {
-        if (Has(environment))
-        {
-            return LOOM_OK;
-        }
+        return Has(environment) && !m_next_values ? LoomStatus(LOOM_OK) : Give(environment);
+    }
+
+    LoomStatus WindowPart::Give(LoomEnvironment const& environment)
+    {
         auto given = std::make_unique<OwnedSurroundings>();
         given->Set(environment);
-        auto status = loom_root_environment(m_context->Handle(), m_root, &given->now.environment);
+        auto now = given->now.environment;
+        auto next = std::exchange(m_next_values, std::nullopt);
+        auto const& values = next ? *next : m_values;
+        now.values = values.Data();
+        now.value_count = values.Size();
+        auto status = loom_root_environment(m_context->Handle(), m_root, &now);
         if (status == LOOM_OK)
         {
             m_surroundings = std::move(given);
+            if (next)
+            {
+                m_values = std::move(*next);
+            }
         }
         return status;
+    }
+
+    LoomStatus WindowPart::Values(LoomField const* fields, size_t count)
+    {
+        m_next_values.emplace(fields, count);
+        return Revalue();
+    }
+
+    LoomStatus WindowPart::Revalue()
+    {
+        if (!m_root || !m_next_values)
+        {
+            return LOOM_OK;
+        }
+        if (m_context->Refuses())
+        {
+            m_context->Later(0, [window = weak_from_this()] {
+                if (auto kept = window.lock())
+                {
+                    kept->Revalue();
+                }
+            });
+            return LOOM_OK;
+        }
+        return Give(m_surroundings ? m_surroundings->now.environment : LoomEnvironment{});
     }
 
     bool WindowPart::Has(LoomEnvironment const& environment) const

@@ -19,6 +19,7 @@ namespace Loom
     public sealed class LoomWindow : IDisposable
     {
         private nint _handle;
+        private (string Name, LoomArgument Value)[] _values = [];
 
         public LoomWindow() : this(LoomContext.Shared)
         {
@@ -45,6 +46,29 @@ namespace Loom
             using var theme = new LoomWrittenTheme(dark, colors, fonts, rightToLeft);
             var environment = theme.Environment;
             LoomNative.loom_presenter_window_theme(Handle, &environment, theme.Materials, theme.MaterialCount);
+        }
+
+        public unsafe void Values(params (string Name, LoomArgument Value)[]? values)
+        {
+            values ??= [];
+            if (_values.AsSpan().SequenceEqual(values))
+            {
+                return;
+            }
+
+            using var arena = new LoomArena();
+            var fields = arena.Fields(values.Length);
+            for (int i = 0; i < values.Length; i++)
+            {
+                fields[i] = new LoomField(arena.String(values[i].Name), values[i].Value.Write(arena));
+            }
+
+            if (LoomNative.loom_presenter_window_values(Handle, fields, (nuint)values.Length) != LoomStatus.Ok)
+            {
+                throw new InvalidOperationException(LoomNative.loom_error().ToString());
+            }
+
+            _values = Array.ConvertAll(values, x => (x.Name, x.Value.Kept()));
         }
 
         public void Dispose()

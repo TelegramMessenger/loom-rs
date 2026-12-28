@@ -96,6 +96,55 @@ namespace loom
                 [](auto const& one, auto const& two) { return Same(one, two); });
     }
 
+    OwnedValues::OwnedValues(LoomField const* fields, size_t count) : m_all(Own(fields, count)), m_count(count)
+    {
+    }
+
+    LoomString OwnedValues::Own(LoomString text)
+    {
+        auto const& kept = m_strings.emplace_back(text.data, text.size);
+        return { kept.data(), kept.size() };
+    }
+
+    LoomValue OwnedValues::Own(LoomValue const& value)
+    {
+        auto own = value;
+        switch (value.kind)
+        {
+        case LOOM_VALUE_STRING:
+            own.as.string = Own(value.as.string);
+            break;
+        case LOOM_VALUE_ITEMS:
+        {
+            std::vector<LoomValue> items;
+            items.reserve(value.as.items.size);
+            for (size_t i = 0; i < value.as.items.size; ++i)
+            {
+                items.push_back(Own(value.as.items.data[i]));
+            }
+            own.as.items.data = m_items.emplace_back(std::move(items)).data();
+            break;
+        }
+        case LOOM_VALUE_RECORD:
+            own.as.record.data = Own(value.as.record.data, value.as.record.size);
+            break;
+        default:
+            break;
+        }
+        return own;
+    }
+
+    LoomField const* OwnedValues::Own(LoomField const* fields, size_t count)
+    {
+        std::vector<LoomField> own;
+        own.reserve(count);
+        for (size_t i = 0; i < count; ++i)
+        {
+            own.push_back({ Own(fields[i].name), Own(fields[i].value) });
+        }
+        return m_fields.emplace_back(std::move(own)).data();
+    }
+
     WholeSurroundings::WholeSurroundings(LoomEnvironment const& near, LoomEnvironment const* around) :
         colors(near.colors, near.colors + near.color_count), fonts(near.fonts, near.fonts + near.font_count), environment(near)
     {

@@ -161,6 +161,11 @@ extern "C"
         });
     }
 
+    LoomStatus loom_presenter_window_values(LoomPresenterWindow* window, LoomField const* values, size_t count)
+    {
+        return Guarded([&] { return Of(window).window->Values(values, count); });
+    }
+
     LoomStatus loom_presenter_begin(LoomPresenterContext* context, LoomApp const* app, LoomPresenterAssets const* assets, LoomContext** engine)
     {
         return Guarded([&] {

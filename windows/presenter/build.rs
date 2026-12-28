@@ -31,7 +31,7 @@ const SOURCES: [&str; 12] = [
     "Materials.cpp",
 ];
 
-const EXPORTS: [&str; 21] = [
+const EXPORTS: [&str; 22] = [
     "loom_presenter_fonts",
     "loom_presenter_window_create",
     "loom_presenter_window_free",
@@ -45,6 +45,7 @@ const EXPORTS: [&str; 21] = [
     "loom_presenter_materials",
     "loom_presenter_surroundings",
     "loom_presenter_window_theme",
+    "loom_presenter_window_values",
     "loom_presenter_refresh",
     "loom_presenter_scroll",
     "loom_presenter_scrolled",

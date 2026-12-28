@@ -70,6 +70,7 @@ LoomStatus loom_presenter_fonts(LoomString folder, const LoomString* files, size
 LoomStatus loom_presenter_window_create(LoomPresenterContext* with, const LoomPresenterOwner* owner, const LoomRootSettings* settings, LoomPresenterContext** context, LoomPresenterWindow** window);
 void loom_presenter_window_free(LoomPresenterWindow* window);
 LoomStatus loom_presenter_window_theme(LoomPresenterWindow* window, const LoomEnvironment* environment, const LoomPresenterMaterial* materials, size_t count);
+LoomStatus loom_presenter_window_values(LoomPresenterWindow* window, const LoomField* values, size_t count);
 LoomStatus loom_presenter_begin(LoomPresenterContext* context, const LoomApp* app, const LoomPresenterAssets* assets, LoomContext** engine);
 LoomStatus loom_presenter_surroundings(LoomPresenterContext* context, const LoomPresenterSurroundings* surroundings);
 bool loom_presenter_ready(LoomPresenterContext* context, LoomPort port);

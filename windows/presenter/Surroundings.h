@@ -34,6 +34,37 @@ namespace loom
         LoomString Own(LoomString text);
     };
 
+    class OwnedValues
+    {
+    public:
+        OwnedValues() = default;
+        OwnedValues(LoomField const* fields, size_t count);
+
+        OwnedValues(OwnedValues&&) = default;
+        OwnedValues& operator=(OwnedValues&&) = default;
+
+        LoomField const* Data() const
+        {
+            return m_all;
+        }
+
+        size_t Size() const
+        {
+            return m_count;
+        }
+
+    private:
+        LoomString Own(LoomString text);
+        LoomValue Own(LoomValue const& value);
+        LoomField const* Own(LoomField const* fields, size_t count);
+
+        std::deque<std::string> m_strings;
+        std::deque<std::vector<LoomValue>> m_items;
+        std::deque<std::vector<LoomField>> m_fields;
+        LoomField const* m_all = nullptr;
+        size_t m_count = 0;
+    };
+
     struct WholeSurroundings
     {
         WholeSurroundings(LoomEnvironment const& near, LoomEnvironment const* around);

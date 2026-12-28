@@ -8,6 +8,7 @@
 
 #include <cmath>
 #include <memory>
+#include <optional>
 #include <vector>
 
 namespace loom
@@ -27,6 +28,7 @@ namespace loom
         LoomStatus Begin(winrt::UIComposition::Compositor const& compositor, double scale);
         void End();
         LoomStatus Theme(LoomEnvironment const& environment, std::vector<OwnedMaterial> materials);
+        LoomStatus Values(LoomField const* fields, size_t count);
         LoomStatus Surround();
         LoomStatus Surround(LoomEnvironment const& environment);
         bool Has(LoomEnvironment const& environment) const;
@@ -105,6 +107,8 @@ namespace loom
         void Settle();
         void Renew();
         void Retheme();
+        LoomStatus Revalue();
+        LoomStatus Give(LoomEnvironment const& environment);
         void Follow(winrt::Microsoft::UI::WindowId window);
         void Unfollow();
         void Activated();
@@ -118,6 +122,8 @@ namespace loom
         std::unique_ptr<OwnedSurroundings> m_theme;
         std::vector<OwnedMaterial> m_materials;
         std::unique_ptr<OwnedSurroundings> m_surroundings;
+        OwnedValues m_values;
+        std::optional<OwnedValues> m_next_values;
         bool m_speaks;
         static constexpr int MostLaid = 8;
 
