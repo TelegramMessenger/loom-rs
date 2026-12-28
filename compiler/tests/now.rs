@@ -71,7 +71,7 @@ fn an_event_before_the_first_update_gets_the_time_of_that_update() {
 
 #[test]
 fn one_run_sees_one_time_and_after_a_wait_the_time_then() {
-    let mut view = open(
+    let calls = document(
         r#"    public func note() {
         log.append(time.now())
         inner()
@@ -82,10 +82,16 @@ fn one_run_sees_one_time_and_after_a_wait_the_time_then() {
     func inner() { log.append(time.now()) }
     Text("x")"#,
     );
-    update(&mut view, 0.0);
-    view.send("note", &[]);
-    update(&mut view, 2.0);
-    assert_eq!(log(&view), [0.0, 0.0, 2.0, 2.0]);
+    let emits = old_document(
+        "state log = []\non note() {\n    log.append(now)\n    emit(\"inner\")\n    let ok = await time.sleep(2000)\n\
+         log.append(now)\n    emit(\"inner\")\n}\non inner() { log.append(now) }\nText(\"x\")",
+    );
+    for mut view in [calls, emits].map(view) {
+        update(&mut view, 0.0);
+        view.send("note", &[]);
+        update(&mut view, 2.0);
+        assert_eq!(log(&view), [0.0, 0.0, 2.0, 2.0]);
+    }
 }
 
 #[test]

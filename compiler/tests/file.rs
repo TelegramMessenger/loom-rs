@@ -409,6 +409,7 @@ fn place(code: FaultCode, line: u32) -> FaultPlace {
 
 fn with_an_index() -> (Document, i32) {
     let mut document = extended();
+    document.actions.swap(0, 1);
     let index = Expr::new(vec![Instr::Slot(0), Instr::Push(Value::Int(9)), Instr::Index]);
     document.exprs.push(index);
     let expr = document.exprs.len() as i32 - 1;
@@ -418,6 +419,7 @@ fn with_an_index() -> (Document, i32) {
         then: vec![write.clone(), ActionOp::Toggle { slot: 0 }],
         otherwise: vec![write],
     }];
+    assert!(sets_curve(&mut document, Some(0)), "the file still has a curve");
     (document, expr)
 }
 
