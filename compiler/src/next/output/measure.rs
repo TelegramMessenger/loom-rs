@@ -106,7 +106,7 @@ impl<'a> Writer<'a> {
         use ExprKind::*;
         let Some(depth) = depth.checked_sub(1) else { return false };
         match &e.kind {
-            Nil | Bool(_) | Int(_) | Number(_) | Percent(_) | Color(_) | Text(_) | Environment(_) => true,
+            Nil | Bool(_) | Int(_) | Number(_) | Percent(_) | Color(_) | Text(_) => true,
             Case { holds: None, .. } => true,
             Make { given, .. } => given.is_empty(),
             App { kind, .. } => *kind != checked::AppName::String,

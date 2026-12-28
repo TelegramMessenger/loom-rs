@@ -377,6 +377,9 @@ impl Surroundings {
 
     fn modifiers(&mut self, modifiers: &mut [Modifier], around: &Around, new: &[(usize, Expr)], content: usize) {
         for modifier in modifiers {
+            if let Modifier::Extern { modifier: id, given, place } = modifier {
+                self.hand(Part::Extern(id.0), given, around, *place);
+            }
             let mut block = match modifier {
                 Modifier::BuiltIn { block, .. } => block.take(),
                 _ => None,

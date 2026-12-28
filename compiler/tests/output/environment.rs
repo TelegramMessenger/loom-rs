@@ -290,3 +290,46 @@ fn what_stands_outside_of_an_if_inside_a_set_value_stays() {
         assert_eq!(part(&page), first);
     }
 }
+
+#[test]
+fn what_an_action_keeps_stays_as_it_was_after_a_wait() {
+    let late = "async func late(n: number) -> number { await sleep(1); return n }";
+    for action in [
+        "let x = env.gap; await sleep(1); kept = x",
+        "let x = env.gap; after(1) { kept = x }",
+        "kept = await late(env.gap)",
+    ] {
+        for around in ["", ".environment(gap: env.gap)"] {
+            let part = format!(
+                "component Part(gap: number, $kept: number) {{ VStack {{ Text(\"go\").onTap {{ {action} }} Text(\"\\(kept)\") }} }}"
+            );
+            let main = format!("component Main {{ state kept = 0.0 VStack {{ Part(env.gap, $kept) }}{around} }}");
+            let given = action.replace("env.gap", "gap");
+            for part in [part.clone(), part.replace(action, &given)] {
+                let mut page = whole(&format!("{GAP}{late} {part} {main}"));
+                page.click("go");
+                surround(&mut page, |_, around| around.values = vec![("gap".into(), Value::Double(8.0))]);
+                page.wait(1.5);
+                assert_eq!(page.texts(), ["go", "4"], "{part} {main}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_modifier_of_the_app_takes_its_defaults_from_around_the_view() {
+    let declared = "let third = env.gap / 3 func twice(n: number) -> number = env.gap * n \
+         extern modifier glow(size: number = third + twice(2), more: number = env.gap)";
+    let page = |set: &str| {
+        let body = format!("VStack {{ Text(\"\\(env.gap)\").glow(){set} }}.environment(gap: 10)");
+        format!("{:?}", document(&format!("{GAP}{declared} component Main {{ {body} }}")))
+    };
+    let written = format!(
+        "{:?}",
+        document(&format!(
+            "{GAP}{declared} component Main {{ VStack {{ Text(\"\\(env.gap)\").glow(third + twice(2), env.gap) }}.environment(gap: 10) }}"
+        ))
+    );
+    assert_eq!(page(""), written);
+    assert!(!written.contains("env.gap"), "{written}");
+}

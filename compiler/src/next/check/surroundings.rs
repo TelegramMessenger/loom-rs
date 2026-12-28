@@ -6,14 +6,20 @@ use super::super::table;
 use super::super::types::Ties;
 use super::Checker;
 use super::call::{Arg, Candidate, Takes};
+use super::view::Root;
 use super::world::quoted;
 
 const MODIFIER: &str = "environment";
 
 impl<'a> Checker<'a> {
-    pub fn surroundings(&mut self, call: &'a tree::ViewCall, others: &mut Vec<&'a tree::Modifier>) -> Vec<Modifier> {
+    pub fn surroundings(
+        &mut self,
+        call: &'a tree::ViewCall,
+        roots: &[Root],
+        others: &mut Vec<&'a tree::Modifier>,
+    ) -> Vec<Modifier> {
         let all: Vec<&'a tree::Modifier> = others.extract_if(.., |one| one.name.text == MODIFIER).collect();
-        self.asked_modifier(&[], &all);
+        self.asked_modifier(roots, &all);
         if let [first, second, ..] = all.as_slice() {
             let twice = Mistake::error(second.name.place, "`.environment` stands here twice");
             let twice = twice.help("Write one, with all the values: `.environment(a: 1, b: 2)`");

@@ -171,6 +171,9 @@ fn a_member_is_offered_by_the_type_before_it() {
     has(&format!("{declared}component Page {{ Text(\"\\(env.«x»)\") }}"), &["dark", "bubbleGap"], &["rtl"]);
     let set = |modifier: &str| format!("{declared}component Page {{ VStack {{ Text(\"\") }}{modifier} }}");
     has(&set(".«x»"), &["environment", "padding"], &[]);
+    has(&set(".«environment»(bubbleGap: 1)"), &["environment", "padding"], &[]);
+    let used = "component Two { VStack { Text(\"\") } } component Page { Two().«environment»(bubbleGap: 1) }";
+    has(&format!("{declared}{used}"), &["environment", "padding"], &[]);
     has(&set(".environment(«x»: 1)"), &["bubbleGap"], &["dark"]);
     has(&set(".environment(«x»)"), &["bubbleGap"], &["dark"]);
     assert_eq!(names(&page("", "Text(\"\\(Step.«x»)\")")), [""; 0]);

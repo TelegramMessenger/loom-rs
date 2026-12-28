@@ -406,9 +406,9 @@ impl<'a> Checker<'a> {
             Value::Binding(target) => self.type_at(target),
         });
         let mut others: Vec<&tree::Modifier> = call.modifiers.iter().collect();
-        let mut modifiers = self.surroundings(call, &mut others);
         let shown = ty.as_ref().map(tied).unwrap_or_default();
         let root = Root { view: entry.name, shown, within: None, is_justified: false };
+        let mut modifiers = self.surroundings(call, std::slice::from_ref(&root), &mut others);
         modifiers.extend(self.modifiers(&[root], &others));
         modifiers
     }
@@ -494,7 +494,9 @@ impl<'a> Checker<'a> {
         (self.holder, self.chosen) = outside;
         self.told_slots(id, call, &known, &slots);
         let (heard, mut others) = self.heard(id, call);
-        let mut modifiers = self.surroundings(call, &mut others);
+        let finished = self.finished[id].as_ref().filter(|_| self.ask.is_some());
+        let roots = finished.and_then(|finished| finished.roots.clone()).unwrap_or_default();
+        let mut modifiers = self.surroundings(call, &roots, &mut others);
         modifiers.extend(self.outer(id, &others));
         let component = ComponentId(id as u32);
         Some(View::Component(Use { component, given, content, slots, modifiers, heard, place: call.place }))
