@@ -1,7 +1,8 @@
 use std::rc::Rc;
 
-use loom_page::Value;
+use loom_page::declared::TYPES;
 use loom_page::look::{Surroundings, Theme, Wording};
+use loom_page::{Record, Value, file};
 
 use crate::shown::Shown;
 use crate::written::{document, whole, why_not_whole};
@@ -332,4 +333,79 @@ fn a_modifier_of_the_app_takes_its_defaults_from_around_the_view() {
     );
     assert_eq!(page(""), written);
     assert!(!written.contains("env.gap"), "{written}");
+}
+
+fn case(of: &str, name: &str, holds: Value) -> Value {
+    let fields = [("$enum", Value::string(of)), ("$case", Value::string(name)), ("$payload", holds)];
+    record(&fields)
+}
+
+fn record(fields: &[(&str, Value)]) -> Value {
+    Value::Record(Record::from_pairs(fields.iter().map(|(name, value)| (Rc::from(*name), value.clone()))))
+}
+
+fn why_not(declared: &str, value: Value) -> Option<String> {
+    let types = "type Tea { name: string, cups: int?, milk: Tea? = nil } enum Kind { plain, cups(int), of(Tea) }";
+    let compiled = document(&format!(
+        "{types} environment it: {declared} component Main {{ state kept = once(env.it) Text(\"tea\") }}"
+    ));
+    let compiled = file::read(&file::write(&compiled)).unwrap();
+    surrounded(|_, around| around.values = vec![("it".into(), value)]).misfit(&compiled)
+}
+
+#[test]
+fn the_app_s_value_is_compared_with_the_declared_type() {
+    let tea = |cups: Value| record(&[("name", Value::string("green")), ("cups", cups)]);
+    let list = |items: &[Value]| Value::list(items.to_vec());
+    let whole = Value::Int(3);
+    for (declared, value) in [
+        ("number? = 4", Value::Null),
+        ("number? = 4", Value::Double(2.5)),
+        ("number = 4", whole.clone()),
+        ("int = 4", whole.clone()),
+        ("int = 4", Value::Double(3.0)),
+        ("[int] = []", list(&[whole.clone(), Value::Double(3.0)])),
+        ("[int?] = []", list(&[whole.clone(), Value::Null])),
+        ("[string: int] = [:]", record(&[("a", whole.clone())])),
+        ("Kind = .plain", case("Kind", "cups", whole.clone())),
+        ("Kind = .cups(2)", Value::string("plain")),
+        ("Kind? = .cups(2)", Value::Null),
+        ("Kind = .plain", case("Kind", "of", tea(Value::Null))),
+        ("Tea? = nil", tea(whole.clone())),
+        ("Tea? = nil", record(&[("name", Value::string("green"))])),
+        ("Tea? = nil", record(&[("name", Value::string("green")), ("milk", tea(whole.clone()))])),
+        ("date? = nil", Value::Double(1.5)),
+        ("Edge = .top", Value::string("bottom")),
+    ] {
+        assert_eq!(why_not(declared, value.clone()), None, "{declared} {value:?}");
+    }
+    let half = Value::Double(2.5);
+    let words = Value::string("tea");
+    for (declared, value, given, name, wanted) in [
+        ("int = 4", half.clone(), "2.5", "it", "a whole number"),
+        ("int = 4", words.clone(), "a string", "it", "a whole number"),
+        ("number? = nil", words.clone(), "a string", "it", "a number"),
+        ("number = 4", Value::Null, "none", "it", "a number"),
+        ("[int] = []", list(&[whole.clone(), words.clone()]), "a string", "it[1]", "a whole number"),
+        ("[int] = []", whole.clone(), "a number", "it", "a list"),
+        ("[string: int] = [:]", record(&[("a", half.clone())]), "2.5", "it[\"a\"]", "a whole number"),
+        ("Kind = .plain", words.clone(), "`tea`", "it", "a case of `Kind`"),
+        ("Kind = .plain", Value::string("cups"), "`cups` without its value", "it", "a case of `Kind`"),
+        ("Kind = .plain", case("Kind", "plain", whole.clone()), "`plain` with a value", "it", "a case of `Kind`"),
+        ("Kind = .plain", case("Kind", "cups", half.clone()), "2.5", "it.cups", "a whole number"),
+        ("Kind = .plain", case("Other", "cups", whole.clone()), "a record", "it", "a case of `Kind`"),
+        ("Tea? = nil", tea(half.clone()), "2.5", "it.cups", "a whole number"),
+        ("Tea? = nil", record(&[("cups", whole.clone())]), "none", "it.name", "a string"),
+        ("Edge = .top", whole.clone(), "a number", "it", "a string"),
+    ] {
+        let said = format!("the environment gives {given} for `{name}`, which is {wanted} in the page");
+        assert_eq!(why_not(declared, value), Some(said), "{declared}");
+    }
+}
+
+#[test]
+fn only_a_page_that_reads_a_declared_value_has_its_type() {
+    let types = |page: &str| document(page).meta.get(TYPES).is_some();
+    assert!(types("environment gap: number = 4 component Main { Text(\"\\(env.gap)\") }"));
+    assert!(!types("environment gap: number = 4 component Main { Text(\"\\(env.dark)\") }"));
 }

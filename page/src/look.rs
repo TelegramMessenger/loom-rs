@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::rc::Rc;
 
+use crate::declared::{Declared, Misfit, kind};
 use crate::{ColorRef, Document, PropKey, Value};
 
 pub const ENVIRONMENT_SLOT: &str = "env.";
@@ -135,17 +136,6 @@ fn with_alpha(color: u32, opacity: f64) -> u32 {
     (color & 0x00ff_ffff) | (alpha << 24)
 }
 
-fn kind(value: &Value) -> &'static str {
-    match value {
-        Value::Null => "none",
-        Value::Bool(_) => "a bool",
-        Value::Int(_) | Value::Double(_) => "a number",
-        Value::String(_) => "a string",
-        Value::List(_) | Value::LongList(_) => "a list",
-        Value::Record(_) => "a record",
-    }
-}
-
 impl Theme {
     pub fn wording(&self) -> Wording {
         self.around.as_ref().map(|a| a.wording.clone()).unwrap_or_default()
@@ -194,12 +184,18 @@ impl Theme {
     }
 
     pub fn misfit(&self, document: &Document) -> Option<String> {
-        self.read_by(document).into_iter().find_map(|(slot, value)| {
-            let state = &document.state[slot];
-            let (wanted, given) = (kind(&state.initial), kind(&value));
-            let name = &state.name[ENVIRONMENT_SLOT.len()..];
-            (!state.initial.is_null() && wanted != given)
-                .then(|| format!("the environment gives {given} for `{name}`, which is {wanted} in the page"))
+        document.state.iter().find_map(|state| {
+            let name = state.name.strip_prefix(ENVIRONMENT_SLOT)?;
+            let value = self.value(name)?;
+            let Misfit { path, given, wanted } = match Declared::find(&document.meta, name) {
+                Some(declared) => declared.misfit(&value)?,
+                None => {
+                    let (wanted, given) = (kind(&state.initial), kind(&value));
+                    let is_wrong = !state.initial.is_null() && wanted != given;
+                    is_wrong.then(|| Misfit { path: String::new(), given: given.into(), wanted: wanted.into() })?
+                }
+            };
+            Some(format!("the environment gives {given} for `{name}{path}`, which is {wanted} in the page"))
         })
     }
 

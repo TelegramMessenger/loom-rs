@@ -5,6 +5,7 @@ mod builtins;
 mod color;
 pub mod curve;
 pub mod date;
+pub mod declared;
 mod document;
 pub mod drawing;
 mod expr;

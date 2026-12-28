@@ -178,7 +178,7 @@ The app gives the values by name, and may change them while the page is open. Th
 
 - **The default stands on its own.** It is worked out before the page opens, so it can't read `env` or ask the app.
 - **A name is declared once.** Put a value that several files read into one file, and import that file.
-- **The app has to give the same kind of value as the default:** a number for a `number`, a text for a `string`. With another kind the page doesn't open. A default of `nil` takes any kind, so make sure that the app gives the right one.
+- **The app has to give a value of the declared type.** Otherwise the page doesn't open. That counts for each item of a list and each field of a record too. An `int` takes no 2.5, and only an optional value takes `nil`.
 
 ### `.environment`
 

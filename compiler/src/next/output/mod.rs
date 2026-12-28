@@ -2,6 +2,7 @@ mod actions;
 mod ahead;
 mod calls;
 mod controls;
+mod declared;
 mod events;
 mod expressions;
 mod faults;
@@ -89,6 +90,7 @@ struct Writer<'a> {
     lengths: Vec<usize>,
     shown_states: i32,
     hidden: Vec<StateSlot>,
+    declared: declared::Types,
     sources: Vec<Source>,
     structural: Option<f64>,
     takes_tab: bool,

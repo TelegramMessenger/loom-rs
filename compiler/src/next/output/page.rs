@@ -59,6 +59,7 @@ impl<'a> Writer<'a> {
                 (opened.parameters.len() + opened.states.len()) as i32
             },
             hidden: Vec::new(),
+            declared: Default::default(),
             sources: Vec::new(),
             structural: None,
             takes_tab: false,
@@ -131,7 +132,7 @@ impl<'a> Writer<'a> {
             functions: self.functions,
             handlers: self.handlers,
             sources: self.sources.into(),
-            meta: Record::from_pairs(animation.into_iter().chain(tab)),
+            meta: Record::from_pairs(animation.into_iter().chain(tab).chain(self.declared.told())),
             extra: Some(Box::new(self.extra)),
         })
     }

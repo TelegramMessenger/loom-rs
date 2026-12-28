@@ -2479,6 +2479,58 @@ fn a_page_that_reads_a_value_as_another_kind_does_not_open() {
     window.close();
 }
 
+#[test]
+fn a_value_that_does_not_fit_its_declared_type_is_refused_with_its_place() {
+    let app = App::default();
+    let window = Window::open(&app);
+    let page = converted(
+        "enum Kind { plain, cups(int) }
+        environment steps: [int] = [1]
+        environment kind: Kind = .plain
+        environment wide: number? = 4
+        component Main { Text(\"\\(env.steps[0]) \\(env.kind == .plain) \\(env.wide == nil)\") }",
+    );
+    let port = window.port_in(window.root, page, 1);
+    let read = |now: f64| {
+        let seen = window.update(now);
+        let words = seen.words(port)[0].clone();
+        seen.free();
+        words
+    };
+    let number = |n: f64| LoomValue { kind: LOOM_VALUE_NUMBER, as_: LoomValueAs { number: n } };
+    let word = |of: &'static str| LoomValue { kind: LOOM_VALUE_STRING, as_: LoomValueAs { string: text(of) } };
+    let set = |name: &'static str, value: LoomValue| {
+        let fields = [LoomField { name: text(name), value }];
+        let set = LoomEnvironment { values: fields.as_ptr(), value_count: 1, ..environment(&[], 0) };
+        unsafe { loom_port_environment(window.context, port, &set) }
+    };
+    let items = |items: &[LoomValue]| LoomValue {
+        kind: LOOM_VALUE_ITEMS,
+        as_: LoomValueAs { items: LoomValueItems { data: items.as_ptr(), size: items.len() } },
+    };
+    let cups = [
+        LoomField { name: text("$enum"), value: word("Kind") },
+        LoomField { name: text("$case"), value: word("cups") },
+        LoomField { name: text("$payload"), value: int(3) },
+    ];
+    let cups = LoomValue {
+        kind: LOOM_VALUE_RECORD,
+        as_: LoomValueAs { record: LoomValueRecord { data: cups.as_ptr(), size: cups.len() } },
+    };
+    assert_eq!(read(1.0), "1 true false");
+    assert_eq!(set("wide", LoomValue { kind: LOOM_VALUE_NONE, as_: LoomValueAs { integer: 0 } }), LOOM_OK);
+    assert_eq!(read(2.0), "1 true true");
+    assert_eq!(set("kind", cups), LOOM_OK);
+    assert_eq!(read(3.0), "1 false false");
+    assert_eq!(set("steps", items(&[number(2.0)])), LOOM_OK);
+    assert_eq!(read(4.0), "2 true false");
+    assert_eq!(set("steps", items(&[int(1), number(2.5)])), LOOM_BAD_CALL);
+    assert_eq!(error(), "changed: the environment gives 2.5 for `steps[1]`, which is a whole number in the page");
+    assert_eq!(read(5.0), "2 true false", "nothing changed");
+    unsafe { loom_page_free(page) };
+    window.close();
+}
+
 const ANIMATED: &str = "title \"A\"\nstate on = false\non turn() { on = true }\nVStack(spacing: 0) {\n    \
 Rect().background(.card).frame(width: 10, height: 5).animation(duration: 1, curve: \"linear\").id(\"own\")\n    \
 Rect().background(.card).frame(width: 10, height: 5).id(\"plain\")\n    \

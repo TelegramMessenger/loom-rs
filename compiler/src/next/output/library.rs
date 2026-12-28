@@ -156,6 +156,7 @@ impl<'a> Writer<'a> {
                 let help = "Write a value that stands on its own";
                 return Err(Box::new(Mistake::error(one.default.place, message).help(help)));
             };
+            self.declared.add(self.page, &one.name, &one.ty);
             return Ok(Instr::Slot(self.hidden(&slot, default)));
         }
         Ok(Instr::Slot(self.hidden(&slot, Value::Null)))
