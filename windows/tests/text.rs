@@ -625,3 +625,196 @@ fn a_title_of_several_lines_shows_its_whole_first_line() {
     }
     assert!(wrong.is_empty(), "a first line is cut at {wrong:?}");
 }
+
+const CUTS: [&str; 3] = ["tail", "middle", "head"];
+
+fn cut_cells(direction: &str, limit: usize, wide: f64, high: f64, rows: &[Vec<String>]) -> Session {
+    use_fonts(&root().join("tests/fonts"), &["icons.ttf"]).unwrap();
+    let rows_of_cells: String = CUTS
+        .iter()
+        .zip(rows)
+        .map(|(cut, spans)| {
+            let cells: String = spans
+                .iter()
+                .enumerate()
+                .map(|(i, spans)| {
+                    format!(
+                        "Text {{ {spans} }}.lineLimit({limit}).truncation(.{cut}).font(size: 16).lineHeight(points: 24)\
+                         .frame(width: {wide}, height: {high}).id(\"{cut}{i}\")\n"
+                    )
+                })
+                .collect();
+            format!("HStack(spacing: 0) {{\n{cells}}}\n")
+        })
+        .collect();
+    let page = format!(
+        "title \"Cut\"\n\nVStack(spacing: 0) {{\n{rows_of_cells}}}.foreground(\"#000000\").background(\"#ffffff\")\
+         .layoutDirection(.{direction})\n"
+    );
+    let columns = rows.iter().map(Vec::len).max().unwrap() as f64;
+    let mut session = Session::open(&page, wide * columns, high * rows.len() as f64, 1.0).unwrap();
+    session.update(NOW).unwrap();
+    session
+}
+
+fn cell(picture: &loom_windows::Picture, left: f64, top: f64, wide: f64, high: f64) -> Vec<u32> {
+    (top as u32..(top + high) as u32)
+        .flat_map(|y| {
+            let row = (y * picture.width()) as usize;
+            picture.pixels()[row + left as usize..row + (left + wide) as usize].iter().copied()
+        })
+        .collect()
+}
+
+#[test]
+fn an_image_that_is_cut_away_leaves_the_ellipsis() {
+    const WIDE: f64 = 80.0;
+    const HIGH: f64 = 72.0;
+    let texts = [
+        ("leftToRight", "Settings and sounds of all chats "),
+        ("leftToRight", "Settings\nand sounds of all the chats "),
+        ("rightToLeft", "הגדרות התראות וצלילים של הצאטים "),
+        ("rightToLeft", "הגדרות\nהתראות וצלילים של הצאטים "),
+    ];
+    let mut wrong = Vec::new();
+    for (direction, text) in texts {
+        for limit in [1, 2] {
+            let letters: Vec<char> = text.chars().collect();
+            let between_words = |at: &usize| *at == 0 || letters[at - 1].is_whitespace();
+            let places: Vec<usize> = (0..=letters.len()).filter(|at| limit == 1 || between_words(at)).collect();
+            let last = places.len() - 1;
+            let with = |middle: &str| -> Vec<Vec<String>> {
+                let row: Vec<String> = places
+                    .iter()
+                    .map(|&at| {
+                        let [before, after] =
+                            [&letters[..at], &letters[at..]].map(|s| s.iter().collect::<String>().replace('\n', "\\n"));
+                        format!("Span(\"{before}\"); {middle}; Span(\" {after}\")")
+                    })
+                    .collect();
+                vec![row; CUTS.len()]
+            };
+            let image = with("Span(\"\").image(\"glyph-e003\").font(size: 8).color(\"#ff0000\")");
+            let letter = with("Span(\"W\")");
+            let mut sessions = [&image, &letter].map(|rows| cut_cells(direction, limit, WIDE, HIGH, rows));
+            for text_scale in [1.0, 1.5] {
+                let [drawn, plain] = sessions.each_mut().map(|session| {
+                    session.enlarge(text_scale).unwrap();
+                    session.update(NOW).unwrap();
+                    session.capture().unwrap()
+                });
+                for (row, cut) in CUTS.iter().enumerate() {
+                    let shown: Vec<bool> = (0..places.len())
+                        .map(|at| {
+                            let column = if direction == "leftToRight" { at } else { last - at };
+                            let [drawn, plain] = [&drawn, &plain]
+                                .map(|p| cell(p, column as f64 * WIDE, row as f64 * HIGH, WIDE, HIGH));
+                            let red = drawn.iter().any(|p| (p >> 16 & 0xff).saturating_sub(p >> 8 & 0xff) > 0x80);
+                            if !red && drawn != plain {
+                                wrong.push(format!(
+                                    "{text:?} {limit} {cut} at {text_scale}: without its image, place {at} isn't as with a letter"
+                                ));
+                            }
+                            red
+                        })
+                        .collect();
+                    let runs: Vec<bool> = shown.chunk_by(|a, b| a == b).map(|run| run[0]).collect();
+                    let expected: &[bool] = match *cut {
+                        "tail" => &[true, false],
+                        "middle" => &[true, false, true],
+                        _ => &[false, true],
+                    };
+                    if runs != expected {
+                        let marks: String = shown.iter().map(|&s| if s { 'x' } else { '.' }).collect();
+                        wrong.push(format!("{text:?} {limit} {cut} at {text_scale}: images at {marks}"));
+                    }
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+#[test]
+fn a_part_that_is_cut_away_leaves_no_mark() {
+    const WIDE: f64 = 110.0;
+    const HIGH: f64 = 72.0;
+    let texts = [
+        ("leftToRight", "Notifications and all ", "Chats", " of the sounds we have here"),
+        ("rightToLeft", "הגדרות התראות וצלילים ", "שלום", " של כל הצאטים שלך עכשיו"),
+    ];
+    let looks = [
+        ".link(\"https://a.b\")",
+        ".underline()",
+        ".strikethrough()",
+        ".spoiler()",
+        ".color(\"#ff0000\")",
+        ".font(size: 24)",
+    ];
+    let mut wrong = Vec::new();
+    for (direction, before, word, after) in texts {
+        for limit in [1, 2] {
+            let with = |look: &str| -> Vec<Vec<String>> {
+                let part = format!("Span(\"{word}\"){look}");
+                let long = format!("{before}{after}").repeat(limit);
+                [
+                    format!("Span(\"{long}\"); {part}"),
+                    format!("Span(\"{before}{before}\"); {part}; Span(\"{after}{after}\")"),
+                    format!("Span(\"\"); {part}; Span(\"{long}\")"),
+                ]
+                .map(|spans| vec![spans])
+                .to_vec()
+            };
+            let plain = cut_cells(direction, limit, WIDE, HIGH, &with("")).capture().unwrap();
+            for look in looks {
+                let mut session = cut_cells(direction, limit, WIDE, HIGH, &with(look));
+                let drawn = session.capture().unwrap();
+                for (row, cut) in CUTS.iter().enumerate() {
+                    let [drawn, plain] = [&drawn, &plain].map(|p| cell(p, 0.0, row as f64 * HIGH, WIDE, HIGH));
+                    if drawn != plain {
+                        wrong.push(format!("{word} {limit} {cut} {look} is still seen"));
+                    }
+                    let hit = (0..HIGH as u32).step_by(4).any(|y| {
+                        (0..WIDE as u32)
+                            .any(|x| session.text_at(&format!("{cut}0"), f64::from(x) + 0.5, f64::from(y)) == Some(1))
+                    });
+                    if hit {
+                        wrong.push(format!("{word} {limit} {cut} {look} is still hit"));
+                    }
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+#[test]
+fn a_link_is_hit_only_where_it_is_seen() {
+    const HIGH: f64 = 40.0;
+    let link = "Span(\"Chats\").link(\"https://a.b\").color(\"#ff0000\")";
+    let rows = [
+        format!("Span(\"Notifications \"); {link}"),
+        format!("Span(\"All \"); {link}; Span(\" and sounds\")"),
+        format!("Span(\"\"); {link}; Span(\" and notifications\")"),
+    ]
+    .map(|spans| vec![spans]);
+    let mut wrong = Vec::new();
+    let mut seen = [[false; 2]; 3];
+    for wide in (24..160).map(f64::from) {
+        let mut session = cut_cells("leftToRight", 1, wide, HIGH, &rows);
+        let picture = session.capture().unwrap();
+        for (row, cut) in CUTS.iter().enumerate() {
+            let is_seen = cell(&picture, 0.0, row as f64 * HIGH, wide, HIGH)
+                .iter()
+                .any(|p| (p >> 16 & 0xff).saturating_sub(p >> 8 & 0xff) > 0x80);
+            let is_hit = (0..wide as u32 * 2)
+                .any(|x| session.text_at(&format!("{cut}0"), f64::from(x) * 0.5, HIGH / 2.0) == Some(1));
+            seen[row][usize::from(is_seen)] = true;
+            if is_seen != is_hit {
+                wrong.push(format!("{cut} at {wide}: seen {is_seen}, hit {is_hit}"));
+            }
+        }
+    }
+    assert_eq!(seen, [[true; 2]; 3], "each is cut away at some widths only");
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}

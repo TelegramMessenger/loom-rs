@@ -344,6 +344,28 @@ fn the_ring_goes_around_what_has_focus() {
 }
 
 #[test]
+fn the_ring_goes_around_the_ellipsis_of_a_link() {
+    let pictures = [
+        "Span(\"Notifications and all Chats\").link(\"https://a.b\")",
+        "Span(\"Notifications and all \").link(\"https://a.b\"); Span(\"Chats\").link(\"https://a.b\").underline()",
+    ]
+    .map(|link| {
+        let page = format!(
+            "VStack {{ Text {{ {link}; Span(\" of the sounds we have here\") }}.lineLimit(1).truncation(.middle)\
+             .font(size: 16).frame(width: 120) }}.frame(width: 160, height: 60).background(\"#ffffff\")"
+        );
+        let mut typist = Typist::at(&page, 1.0);
+        let without = typist.session.capture().unwrap();
+        assert!(typist.session.enter(LOOM_FOCUS_FIRST, typist.time).unwrap());
+        typist.session.update(typist.time).unwrap();
+        let with = typist.session.capture().unwrap();
+        assert!(with.pixels() != without.pixels(), "no ring is drawn");
+        with
+    });
+    assert!(pictures[0].pixels() == pictures[1].pixels(), "the ring of a link of two runs is another one");
+}
+
+#[test]
 fn the_ring_stays_on_its_row_during_a_fling() {
     let mut typist = Typist::at(PAGE, 1.0);
     typist.session.enter(LOOM_FOCUS_FIRST, typist.time).unwrap();

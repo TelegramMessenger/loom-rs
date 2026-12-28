@@ -923,6 +923,10 @@ namespace loom
             FLOAT py = 0;
             DWRITE_HIT_TEST_METRICS hit{};
             winrt::check_hresult(layout->HitTestTextPosition(made.spans[i].start, FALSE, &px, &py, &hit));
+            if (hit.isTrimmed)
+            {
+                continue;
+            }
             if (glyph)
             {
                 auto mark = Glyph(bitmap->glyph, bitmap->family, bitmap->size, run.color);
@@ -1001,9 +1005,13 @@ namespace loom
             ++last;
         }
         uint32_t start = made.spans[run].start;
-        uint32_t length = made.spans[last - 1].start + made.spans[last - 1].length - start;
+        uint32_t until = start;
+        for (size_t i = run; i < last; ++i)
+        {
+            until = std::max(until, made.spans[i].start + made.spans[i].length);
+        }
         auto origin = Origin(made, text, size);
-        for (auto const& part : PartsOf(made.layout.get(), start, length, origin))
+        for (auto const& part : PartsOf(made.layout.get(), start, until - start, origin))
         {
             if (part.isTrimmed || part.width <= 0)
             {
@@ -1103,6 +1111,11 @@ namespace loom
                     cutSpans.clear();
                     for (auto const& span : spans)
                     {
+                        if (span.start >= from && span.start + span.length <= to)
+                        {
+                            cutSpans.push_back({ from, 0 });
+                            continue;
+                        }
                         uint32_t s = startOf(span.start);
                         uint32_t e = endOf(span.start + span.length);
                         cutSpans.push_back({ s, e > s ? e - s : 0 });
