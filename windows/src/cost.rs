@@ -489,6 +489,20 @@ mod run {
         LoomString { data: s.as_ptr().cast(), size: s.len() }
     }
 
+    const MESSAGES: [&str; 10] = [
+        "ok",
+        "On my way, five minutes",
+        "Did you see the new build? It opens twice as fast.",
+        "Привет! Встречаемся завтра в семь, как договаривались, у главного входа.",
+        "Sounds good 👍",
+        "I moved the meeting to Thursday, because half of the team is away tomorrow. Tell me if that is a problem.",
+        "First line\nSecond line, which is longer than the first\nThird",
+        "مرحبا، هل يمكنك إرسال الملف الجديد عندما تصل إلى المكتب؟ شكرا لك",
+        "The quick brown fox jumps over the lazy dog, and then it runs back across the field to where it started, \
+         so that it can jump over the dog once more. Nobody quite knows why it keeps doing this.",
+        "See you there!",
+    ];
+
     fn measuring(count: u64) -> Result<(), String> {
         let line = "Alice Johnson";
         let paragraph = "The quick brown fox jumps over the lazy dog, and then it runs back across the field to where it \
@@ -500,25 +514,31 @@ mod run {
         let forget = app.forget_text.ok_or("no forget_text")?;
         println!("| Text | A new text | The same text again |");
         println!("| --- | ---: | ---: |");
-        for (name, content, width) in
-            [("One line", line, f64::INFINITY), ("A paragraph, 300 points wide", paragraph, 300.0)]
-        {
-            let run = LoomRun {
-                text: string(content),
-                image: string(""),
-                image_size: LoomPoint { x: 0.0, y: 0.0 },
-                font: LoomFont { family: string(""), size: 15.0, weight: 400, flags: 0 },
-                color: 0xff000000,
-                flags: 0,
-            };
+        for (name, contents, width, max_lines) in [
+            ("One line", &[line][..], f64::INFINITY, 0),
+            ("A paragraph, 300 points wide", &[paragraph], 300.0, 0),
+            ("The messages of a chat, 300 points wide", &MESSAGES, 300.0, 0),
+            ("The same, cut after two lines", &MESSAGES, 300.0, 2),
+        ] {
+            let runs: Vec<LoomRun> = contents
+                .iter()
+                .map(|content| LoomRun {
+                    text: string(content),
+                    image: string(""),
+                    image_size: LoomPoint { x: 0.0, y: 0.0 },
+                    font: LoomFont { family: string(""), size: 15.0, weight: 400, flags: 0 },
+                    color: 0xff000000,
+                    flags: 0,
+                })
+                .collect();
             let mut text = LoomText {
                 layout: 0,
                 max_width: width,
-                runs: &run,
+                runs: runs.as_ptr(),
                 run_count: 1,
                 align: 0,
                 truncation: 0,
-                max_lines: 0,
+                max_lines,
                 line_height: 0.0,
                 bounds: LoomRect { x: 0.0, y: 0.0, width: 0.0, height: 0.0 },
                 right_to_left: false,
@@ -533,10 +553,12 @@ mod run {
                 let start = Instant::now();
                 for i in 0..count {
                     text.layout = 1 + i;
+                    text.runs = &runs[i as usize % runs.len()];
                     unsafe { measure(app.context, &text, &mut size) };
                 }
                 fresh.push(start.elapsed().as_secs_f64() / count as f64);
                 text.layout = 1;
+                text.runs = &runs[0];
                 let start = Instant::now();
                 for _ in 0..count {
                     unsafe { measure(app.context, &text, &mut size) };
