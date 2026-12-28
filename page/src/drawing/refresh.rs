@@ -36,7 +36,11 @@ impl Drawing {
         self.refreshed.clear();
         self.stamp += 1;
         let root = items.root();
-        let mut structure = everything || self.order.is_empty();
+        let is_new = root != NO_ITEM && self.slots.get(root as usize).is_none_or(|slot| slot.id != items.id(root));
+        let is_hidden = || self.slots.get(root as usize).is_some_and(|slot| slot.hidden);
+        let is_mostly_new = || !is_hidden() && 2 * items.changes().count() > items.len();
+        let walks_all = everything || is_new || self.order.is_empty() && is_mostly_new();
+        let mut structure = walks_all;
         self.rearranged |= items.rearranged();
         self.structure |= !items.removed().is_empty();
         if let Some(stops) = &mut self.row_stops {
@@ -45,7 +49,7 @@ impl Drawing {
             }
         }
         if root != NO_ITEM {
-            if everything || self.order.is_empty() {
+            if walks_all {
                 self.refresh(document, items, theme, root, true, &mut structure);
             } else {
                 let mut depths = mem::take(&mut self.depths);

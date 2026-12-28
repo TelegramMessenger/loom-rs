@@ -497,7 +497,7 @@ fn with_a_failed_row() -> Page {
 }
 
 #[test]
-#[should_panic(expected = "A11: 2 allocations with a failed row, 6 with a failed page")]
+#[should_panic(expected = "A11: 2 allocations with a failed row, 2 with a failed page")]
 fn an_update_with_nothing_to_do_allocates_nothing_after_a_failure() {
     let row = with_a_failed_row().idle().allocations;
     let mut page =
@@ -650,12 +650,7 @@ fn a_random_page_with_a_list_builds_about_what_it_shows() {
             page.set("rows", changed_at(&all, |id| id == 50 || id == 2000))
         };
         assert!(changed.prepared <= MANY && changed.read <= MANY, "changed: {changed:?}\n{tree}");
-        if tree.contains(".hidden()") {
-            continue;
-        }
-        let idle = page.idle();
-        assert_eq!((idle.prepared, idle.read, idle.measured, idle.texts), (0, 0, 0, 0), "{tree}");
-        assert_eq!(idle.allocations, 0, "{tree}");
+        assert_eq!(page.idle(), NOTHING, "{tree}");
     }
     assert!(looked_at >= rounds / 4, "only {looked_at} pages of {rounds} had a list that isn't known to build all");
 }
@@ -670,12 +665,26 @@ fn an_update_with_nothing_to_do_allocates_nothing_in_what_scrolls_sideways() {
 }
 
 #[test]
-#[should_panic(expected = "N4: 117 allocations")]
+fn a_hidden_page_that_changes_does_no_more_than_a_shown_one() {
+    let tree = |hidden: &str| {
+        let texts: String = (0..8).map(|k| format!("Text(\"\\(n + {k})\") ")).collect();
+        format!("VStack {{ {texts} }}.hidden({hidden})")
+    };
+    let described = |hidden: &str| {
+        let (mut page, _) = showing("state n = 1", &tree(hidden), in_state(1));
+        page.set("n", Value::Int(2));
+        let before = page.view.work().described;
+        page.set("n", Value::Int(3));
+        page.view.work().described - before
+    };
+    assert_eq!((described("n > 0"), described("n < 0")), (8, 8));
+}
+
+#[test]
 fn an_update_with_nothing_to_do_allocates_nothing_in_a_hidden_page() {
     let tree = "List { for r in rows key r.id { Text(r.title) } }.hidden(n == 1)";
     let (mut page, _) = showing("state n = 0", tree, in_state(ROWS));
     page.set("n", Value::Int(1));
     page.idle();
-    let Done { allocations, .. } = page.idle();
-    assert!(allocations == 0, "N4: {allocations} allocations");
+    assert_eq!(page.idle(), NOTHING);
 }
