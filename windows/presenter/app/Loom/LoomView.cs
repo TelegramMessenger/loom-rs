@@ -188,7 +188,13 @@ namespace Loom
             });
         }
 
-        private void Refresh() => LoomNative.loom_presenter_refresh(_presenter!.Handle);
+        private void Refresh()
+        {
+            if (_presenter != null)
+            {
+                LoomNative.loom_presenter_refresh(_presenter.Handle);
+            }
+        }
 
         internal static partial void Answer(LoomApp* app, LoomPresenterAssets* assets);
 

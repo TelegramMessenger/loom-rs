@@ -114,20 +114,21 @@ namespace Loom
 
             Ui(() =>
             {
-                _also = _window.Presenter.Close;
+                _also = () =>
+                {
+                    _window.Presenter.Close();
+                    _faults.Reads.Clear();
+                    _faulty.Boxes.Asked.Clear();
+                };
                 _faults.Faults.Add("value 8");
                 _faulty.Ask(8);
+                _faulty.Place("other");
+                _faulty.RowsRowChanged(2);
             });
             Thread.Sleep(300);
             Right("but it can close the page", Ui(() => !_faulty.IsOpen && _caught.Remove("value 8") && _caught.Count == 0), string.Join(", ", _caught));
-
-            Ui(() => { OpenFaults("now"); _also = _window.Presenter.Close; _faulty.Strike("now"); });
-            Thread.Sleep(300);
-            Right("and close the page at once after an event", Ui(() => !_faulty.IsOpen && _caught.Remove("now") && _caught.Count == 0), string.Join(", ", _caught));
-
-            Ui(() => { OpenFaults("now"); _faults.Hitting = _window.Presenter.Close; _faulty.Strike("now"); });
-            Thread.Sleep(300);
-            Right("an event may close its page and then throw", Ui(() => !_faulty.IsOpen && _caught.Remove("now") && _caught.Count == 0), string.Join(", ", _caught));
+            Right("which isn't asked for anything then", Ui(() => _faults.Reads.Count == 0 && _faulty.Boxes.Asked.All(x => x == "drop")),
+                Ui(() => $"rows {string.Join(", ", _faults.Reads)}, contents {string.Join(", ", _faulty.Boxes.Asked)}"));
 
             bool IsWhollyClosed() => !_faulty.IsOpen && _faulty.Presenter == null && _window.Presenter.View == null && !_faults.IsFollowed;
             string Thrown(Action act)
@@ -137,11 +138,30 @@ namespace Loom
                     act();
                     return "nothing";
                 }
-                catch (InvalidOperationException error)
+                catch (Exception error)
                 {
                     return error.Message;
                 }
             }
+
+            Ui(() => OpenFaults("end 2"));
+            Thread.Sleep(300);
+            Ui(() => { _faulty.Follow(2); _faulty.Place("box"); });
+            Thread.Sleep(300);
+            var within = Ui(() =>
+            {
+                _also = _window.Presenter.Close;
+                return Thrown(() => { _faulty.Follow(3); _faulty.Place("other"); _faulty.Place("box"); });
+            });
+            Right("a page may close inside a value that it is given", Ui(() => IsWhollyClosed() && _caught.Remove("end 2") && _caught.Count == 0) && within == "nothing", $"{within}; {string.Join(", ", _caught)}");
+
+            Ui(() => { OpenFaults("now"); _also = _window.Presenter.Close; _faulty.Strike("now"); });
+            Thread.Sleep(300);
+            Right("and close the page at once after an event", Ui(() => !_faulty.IsOpen && _caught.Remove("now") && _caught.Count == 0), string.Join(", ", _caught));
+
+            Ui(() => { OpenFaults("now"); _faults.Hitting = _window.Presenter.Close; _faulty.Strike("now"); });
+            Thread.Sleep(300);
+            Right("an event may close its page and then throw", Ui(() => !_faulty.IsOpen && _caught.Remove("now") && _caught.Count == 0), string.Join(", ", _caught));
 
             Ui(() => { OpenFaults("closing"); _faults.Hitting = _window.Presenter.Close; _faulty.Strike("next"); });
             Thread.Sleep(300);

@@ -223,6 +223,11 @@ namespace Loom
         private static void ReadRows(void* context, LoomCaller* caller, ulong list, ulong first, ulong count, LoomAnswer* answer)
         {
             var view = Of(caller);
+            if (view.IsClosing)
+            {
+                return;
+            }
+
             Exception fault;
             try
             {
@@ -241,6 +246,11 @@ namespace Loom
         private static LoomRowPlace RowWithKey(void* context, LoomCaller* caller, ulong list, LoomValue* key, ulong* row)
         {
             var view = Of(caller);
+            if (view.IsClosing)
+            {
+                return LoomRowPlace.Unknown;
+            }
+
             Exception fault;
             try
             {
@@ -277,6 +287,11 @@ namespace Loom
         private static void Call(void* context, LoomCaller* caller, uint function, LoomValue* arguments, nuint count, LoomAnswer* answer)
         {
             var view = Of(caller);
+            if (view.IsClosing)
+            {
+                return;
+            }
+
             Exception fault;
             try
             {
@@ -295,6 +310,11 @@ namespace Loom
         private static void Subscribe(void* context, LoomCaller* caller, ulong subscription, uint function, LoomValue* arguments, nuint count, LoomAnswer* answer)
         {
             var view = Of(caller);
+            if (view.IsClosing)
+            {
+                return;
+            }
+
             Exception fault;
             try
             {
@@ -349,6 +369,11 @@ namespace Loom
         private static nint Make(void* context, LoomItem* item)
         {
             var view = Of(context);
+            if (view.IsClosing)
+            {
+                return 0;
+            }
+
             Exception fault;
             try
             {
@@ -367,6 +392,11 @@ namespace Loom
         private static byte Change(void* context, LoomItem* item)
         {
             var view = Of(context);
+            if (view.IsClosing)
+            {
+                return 1;
+            }
+
             Exception fault;
             try
             {
@@ -403,6 +433,11 @@ namespace Loom
         private static void Playable(void* context, ulong item, byte playable)
         {
             var view = Of(context);
+            if (view.IsClosing)
+            {
+                return;
+            }
+
             Exception fault;
             try
             {
@@ -421,6 +456,11 @@ namespace Loom
         private static byte Measure(void* context, LoomCaller* caller, LoomMeasure* what, LoomTextSize* size)
         {
             var view = Of(caller);
+            if (view.IsClosing)
+            {
+                return 0;
+            }
+
             Exception fault;
             view._context.Measure(view);
             try
