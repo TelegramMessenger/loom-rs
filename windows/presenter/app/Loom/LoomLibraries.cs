@@ -45,7 +45,7 @@ namespace Loom
         private readonly HashSet<string> _late = new(StringComparer.Ordinal);
         private LoomImplementation[]? _all;
 
-        public void Implement(string name, LoomPureBody body, LoomArgument empty = default) => Change(name, x => (x.Pure, x.Empty) = (body, empty));
+        public void Implement(string name, LoomPureBody body) => Change(name, x => x.Pure = body);
 
         public void ImplementAction(string name, LoomCallBody body) => Change(name, x => x.Action = body);
 
@@ -120,8 +120,6 @@ namespace Loom
         public byte[] Name { get; }
 
         public LoomPureBody? Pure { get; set; }
-
-        public LoomArgument Empty { get; set; }
 
         public LoomCallBody? Action { get; set; }
 

@@ -378,9 +378,9 @@ With `Handled` set, the page goes on:
 | What threw | What the page has |
 | --- | --- |
 | The method of an event, or an `action` | The events after it still come |
-| The property of a row in a long list | That row is empty until it changes or is read again; the others are there |
-| A `pure` function | `nil`, or what `Implement` got as `empty:` |
-| A `source` | The value it pushed before it threw, if any, and no later one, until its arguments change |
+| The property of a row in a long list | That row is left out until it changes or is read again, and `PageFault` comes too. The others stay. |
+| A `pure` function | What asked for it stops, as after [a mistake of the page](#when-the-page-makes-a-mistake), and `PageFault` comes too |
+| A `source` | The same for the page, until the arguments change. A value that it pushed before it threw doesn't count. |
 | The cancel of a source | The source has ended |
 | `LoomView.Localize` | The key, until `LocaleChanged()` |
 | `LoomView.Formatter` | `nil`, until `LocaleChanged()`; 0 for `time.tzOffset()` |
@@ -412,15 +412,17 @@ A row or a page comes back by itself when something that it reads changes. `Loom
 LoomView.PageFault += (sender, args) => Log.Warning($"{args.File}:{args.Line} in {args.Component}: {args.Message}");
 ```
 
-- `sender` is the page's `LoomView`. `args.Kind` is `Index`, `Number`, `Recursion` or `Steps`, or `Engine` for a mistake in Loom's engine, which stops the page for good, and `args.Component` is empty when the mistake isn't in a component.
-- `args.Message` is the same text for every fault of its kind. `args.Details` is such as `index 7, 3 items`, or `index a text, 3 items` for an index that isn't a number. The number can be one of the page's, so leave it out of a report that leaves the device. `args.ToString()` leaves it out too.
+- `sender` is the page's `LoomView`, and `args.Page` is the name of the compiled page, such as `Faults.loomp`. `args.Component` is empty when the mistake isn't in a component.
+- `args.Kind` is `Index`, `Number`, `Recursion` or `Steps`. It is `App` for an exception in the app's own code, which `UnhandledException` has heard of too, and `Engine` for a mistake in Loom's engine.
+- `args.Stops` says what stopped: `Action`, the rest of an action; `Boundary`, a row or the page, until something that it reads changes; `Port`, the page for good; `Root`, every page of the window for good.
+- `args.Message` is the same text for every fault of its kind. `args.Details` is such as `index 7, 3 items`, or `index a text, 3 items` for an index that isn't a number, and for `App` the exception's message. It can quote what a user wrote, so it stays on the device: leave it out of a report that leaves it. `args.ToString()` leaves it out too.
 - For a loop, `args.Line` is that of the loop that last went round, which can have ended since.
 - A row or a page tells its first mistake once, and again if it has come back and stops again. With several mistakes it tells the next one when the first is repaired. An action tells each kind once for each line, until the page is reloaded or opened again.
 - The event comes in the middle of what the page is doing. As in [the other handler](#when-the-apps-code-throws), you may close a page in it, but not open one: post that.
 - An exception in the handler goes to `LoomView.UnhandledException` if anybody subscribes to that, and to the debugger's output otherwise. It never ends the app.
 - With no subscriber, the mistake is written to the debugger's output in a Debug build.
 
-This needs a compiled file that says where such mistakes can be. The compiler writes one for a page of the new language, but not for one of the old. Without it an index outside its list gives `nil`, the page goes on, and nothing is told.
+This needs a compiled file that says where such mistakes can be. The compiler writes one for a page of the new language, but not for one of the old. Without it an index outside its list gives `nil`, the page goes on, and nothing is told. An exception in the app's code stops the same part with or without such a file, and is told.
 
 ## While you develop
 

@@ -97,7 +97,7 @@ namespace Loom.Generator
             switch (function.Kind)
             {
                 case FunctionKind.Value:
-                    return New(result.Full, takes, $"libraries.Implement({path}, arguments => {Give(result, $"{called}({string.Join(", ", given)})", "found")}{(Defaults.Empty(function.Result) is { } empty ? $", {empty}" : string.Empty)});");
+                    return New(result.Full, takes, $"libraries.Implement({path}, arguments => {Give(result, $"{called}({string.Join(", ", given)})", "found")});");
                 case FunctionKind.Action:
                     return New("void", takes, $"libraries.ImplementAction({path}, (arguments, call) => {called}({string.Join(", ", given)}));");
                 case FunctionKind.Source:

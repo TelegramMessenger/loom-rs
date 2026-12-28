@@ -13,11 +13,13 @@ state followed = 1
 state live = 0 from faults.live(followed)
 state amount = 1.5
 state content = "box"
+state indexed = false
 state picture = "first"
 state waited = ""
 state caught = "nothing"
 state still = false from motion.reduced()
 
+on index(on) { indexed = on }
 on strike(how) { struck = how; emit("hit", struck) }
 on delay() { emit("later") }
 on hang() { waited = await faults.wait() }
@@ -26,6 +28,7 @@ on trying(text) { try { waited = await faults.fetch(text) } catch error { caught
 on run(text) { faults.run(text) }
 on ask(of) { asked = of }
 on follow(of) { followed = of }
+on work(of) { struck = "half"; waited = "\(faults.value(of) ?? "none")"; struck = "whole" }
 on count(to) { amount = to }
 on place(name) { content = name }
 on draw(name) { picture = name }
@@ -37,6 +40,7 @@ VStack(spacing: 4, alignment: .leading) {
     Text("value \(faults.value(asked) ?? "none")")
     Text("live \(live)")
     Text("caught \(caught)")
+    Text("struck \(struck)")
     Text("amount \(format.number(amount) ?? "none")")
     Text(l10n("InAppSounds"))
     HStack(spacing: 8) {
@@ -45,6 +49,10 @@ VStack(spacing: 4, alignment: .leading) {
         Image(picture).frame(width: 40, height: 40)
     }
     ScrollView {
-        List { for row in rows key row.id { Text("row \(row.title)").frame(height: 30) } }
+        if indexed {
+            List { for row, i in rows key i { Text("row \(row.title)").frame(height: 30) } }
+        } else {
+            List { for row in rows key row.id { Text("row \(row.title)").frame(height: 30) } }
+        }
     }.frame(width: 300, height: 300)
 }.padding(16)

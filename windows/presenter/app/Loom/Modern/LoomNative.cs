@@ -69,6 +69,14 @@ namespace Loom
 
         [LibraryImport(Library)]
         [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+        public static partial void loom_answer_failed(LoomAnswer* answer, LoomString message);
+
+        [LibraryImport(Library)]
+        [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+        public static partial void loom_answer_row_failed(LoomAnswer* answer, ulong index, LoomString message);
+
+        [LibraryImport(Library)]
+        [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
         public static partial LoomStatus loom_port_set(nint context, ulong port, double now, LoomString name, LoomValue* value);
 
         [LibraryImport(Library)]

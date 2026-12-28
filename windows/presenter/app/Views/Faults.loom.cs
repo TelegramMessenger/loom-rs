@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using Microsoft.UI.Xaml.Controls;
 
 namespace Loom.Views
@@ -17,7 +18,19 @@ namespace Loom.Views
             {
                 model.Reads.Add(Id);
                 model.Try($"row {Id}");
-                return $"{Id}";
+                return $"{Id}{model.Suffix}";
+            }
+        }
+    }
+
+    public sealed class FaultRows(FaultsViewModel model, IEnumerable<FaultRow> rows) : ObservableCollection<FaultRow>(rows)
+    {
+        public new int Count
+        {
+            get
+            {
+                model.Try("count");
+                return base.Count;
             }
         }
     }
@@ -28,16 +41,18 @@ namespace Loom.Views
 
         public FaultsViewModel()
         {
-            Rows = new(Enumerable.Range(1, 6).Select(x => new FaultRow(this, x)));
+            Rows = new(this, Enumerable.Range(1, 6).Select(x => new FaultRow(this, x)));
         }
 
         public event PropertyChangedEventHandler PropertyChanged;
 
         public HashSet<string> Faults { get; } = new();
 
-        public ObservableCollection<FaultRow> Rows { get; }
+        public FaultRows Rows { get; }
 
         public List<int> Reads { get; } = new();
+
+        public string Suffix { get; set; } = "";
 
         public bool IsFollowed => PropertyChanged != null;
 
@@ -52,14 +67,20 @@ namespace Loom.Views
 
         public Action Hitting { get; set; }
 
+        public Action Failing { get; set; }
+
         public Action Measuring { get; set; }
 
         public Action Changing { get; set; }
 
+        [MethodImpl(MethodImplOptions.NoInlining)]
         public void Try(string what)
         {
             if (Faults.Contains(what))
             {
+                var failing = Failing;
+                Failing = null;
+                failing?.Invoke();
                 throw new InvalidOperationException(what);
             }
         }
@@ -87,10 +108,13 @@ namespace Loom.Views
     {
         public List<string> Asked { get; } = new();
 
+        public ulong Measured { get; private set; }
+
         public nint Make(LoomView view, LoomItem* item)
         {
             var name = item->Content->Name.ToString();
             Asked.Add($"make {name}");
+            Measured = name == "measured" ? item->Id : Measured;
             model.Try($"make {name}");
             return LoomView.ToNative(new Border());
         }

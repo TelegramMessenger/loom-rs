@@ -713,22 +713,20 @@ namespace Loom
 
         private void AnswerCall(uint function, LoomValue* arguments, nuint count, LoomAnswer* answer)
         {
-            var called = function < (uint)_context.Functions.Length ? _context.Functions[function] : null;
-            if (called?.Pure == null)
+            var body = function < (uint)_context.Functions.Length ? _context.Functions[function].Pure : null;
+            if (body == null)
             {
                 return;
             }
 
             var mark = _arena.Mark();
-            var found = called.Empty;
             try
             {
-                found = called.Pure(new LoomArguments(arguments, count, _arena, this));
+                var value = body(new LoomArguments(arguments, count, _arena, this)).Write(_arena);
+                LoomNative.loom_answer(answer, &value);
             }
             finally
             {
-                var value = found.Write(_arena);
-                LoomNative.loom_answer(answer, &value);
                 _arena.Rewind(mark);
             }
         }
@@ -960,18 +958,16 @@ namespace Loom
             }
         }
 
+        private ulong Rows(ulong list, ulong first, ulong count) =>
+            RowCount(list) is >= 0 and var rows ? Math.Min(count, (ulong)rows - Math.Min(first, (ulong)rows)) : count;
+
         private void AnswerRows(ulong list, ulong first, ulong count, LoomAnswer* answer)
         {
             var mark = _arena.Mark();
             try
             {
                 _asked++;
-                if (RowCount(list) is >= 0 and var rows)
-                {
-                    count = Math.Min(count, (ulong)rows - Math.Min(first, (ulong)rows));
-                }
-
-                var value = OnRows(list, first, count);
+                var value = OnRows(list, first, Rows(list, first, count));
                 LoomNative.loom_answer(answer, &value);
             }
             finally

@@ -6,15 +6,13 @@ namespace Loom.Generator
 {
     internal sealed class Defaults(IReadOnlyDictionary<string, Shape> types)
     {
-        private const string None = "default(global::Loom.LoomArgument)";
-
         public string Argument(LoomType loom, object value)
         {
             var shape = loom.Kind == LoomKind.Declared && types.TryGetValue(loom.Key, out var found) ? found : null;
             switch (value)
             {
                 case null:
-                    return None;
+                    return "default(global::Loom.LoomArgument)";
                 case bool or long or double:
                     return $"(global::Loom.LoomArgument){Number(value)}";
                 case string when loom.Kind == LoomKind.Double:
@@ -42,8 +40,6 @@ namespace Loom.Generator
             }
         }
 
-        public string Empty(LoomType loom) => Empty(loom, []);
-
         public string Code(Fit fit, object value) => (fit.Kind, value) switch
         {
             (FitKind.Nullable or FitKind.Maybe, null) => "null",
@@ -63,58 +59,6 @@ namespace Loom.Generator
         };
 
         public static bool IsConstant(Fit fit) => fit.Kind is FitKind.Bool or FitKind.Int or FitKind.Double or FitKind.String or FitKind.Enum || fit.Kind == FitKind.Nullable && IsConstant(fit.Inner);
-
-        private string Empty(LoomType loom, HashSet<string> within)
-        {
-            switch (loom.Kind)
-            {
-                case LoomKind.Bool:
-                    return Argument(loom, false);
-                case LoomKind.Int:
-                    return Argument(loom, 0L);
-                case LoomKind.Double:
-                    return Argument(loom, 0d);
-                case LoomKind.Date:
-                    return "(global::Loom.LoomArgument)global::System.DateTimeOffset.UnixEpoch";
-                case LoomKind.String when loom.Name == "string":
-                    return Argument(loom, string.Empty);
-                case LoomKind.List:
-                    return "global::Loom.LoomArgument.List()";
-                case LoomKind.Dictionary:
-                    return "global::Loom.LoomArgument.Record()";
-                case LoomKind.Declared when types.TryGetValue(loom.Key, out var shape) && within.Add(loom.Key):
-                    var empty = shape.Cases == null ? Record(shape.Fields.Select(x => (x.Name, Empty(x.Type, within) ?? None))) : EmptyCase(shape, within);
-                    within.Remove(loom.Key);
-                    return empty;
-                default:
-                    return null;
-            }
-        }
-
-        private string EmptyCase(Shape shape, HashSet<string> within)
-        {
-            var one = shape.Cases.FirstOrDefault(x => x.Type == null) ?? shape.Cases.FirstOrDefault(x => HasEmpty(x.Type, within)) ?? shape.Cases[0];
-            return one.Type == null
-                ? $"(global::Loom.LoomArgument){CSharp.Literal(one.Name)}"
-                : $"global::Loom.LoomArgument.Case({CSharp.Literal(shape.Name)}, {CSharp.Literal(one.Name)}, {Empty(one.Type, within) ?? None})";
-        }
-
-        private bool HasEmpty(LoomType loom, HashSet<string> within)
-        {
-            if (loom.Kind != LoomKind.Declared || !types.TryGetValue(loom.Key, out var shape))
-            {
-                return true;
-            }
-
-            if (!within.Add(loom.Key))
-            {
-                return false;
-            }
-
-            var has = shape.Cases?.Any(x => x.Type == null || HasEmpty(x.Type, within)) ?? shape.Fields.All(x => HasEmpty(x.Type, within));
-            within.Remove(loom.Key);
-            return has;
-        }
 
         private string Case(Shape shape, string name, object holds)
         {

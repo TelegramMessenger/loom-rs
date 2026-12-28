@@ -20,6 +20,10 @@ namespace Loom
     {
         public LoomFaultKind Kind { get; } = fault.Kind;
 
+        public LoomFaultStops Stops { get; } = fault.Stops;
+
+        public string Page { get; } = fault.Page.ToString();
+
         public string Component { get; } = fault.Component.ToString();
 
         public string File { get; } = fault.At.File.ToString();
@@ -79,6 +83,25 @@ namespace Loom
             }
         }
 
+        private void Refuse(LoomAnswer* answer, Exception error)
+        {
+            var mark = _arena.Mark();
+            LoomNative.loom_answer_failed(answer, _arena.String(Words(error)));
+            _arena.Rewind(mark);
+        }
+
+        private static string Words(Exception error)
+        {
+            try
+            {
+                return error.Message ?? "";
+            }
+            catch (Exception)
+            {
+                return error.GetType().Name;
+            }
+        }
+
         private static void Tell(LoomView? view, LoomPageFaultEventArgs fault)
         {
             if (PageFault == null)
@@ -119,6 +142,17 @@ namespace Loom
         {
             var errors = new List<Exception>();
             var mark = _arena.Mark();
+            try
+            {
+                count = Rows(list, first, count);
+            }
+            catch (Exception)
+            {
+                Refuse(answer, error);
+                Report(this, error);
+                return;
+            }
+
             var rows = _arena.Values((int)count);
             for (ulong i = 0; i < count; i++)
             {
@@ -133,6 +167,7 @@ namespace Loom
                 }
                 catch (Exception again)
                 {
+                    LoomNative.loom_answer_row_failed(answer, i, _arena.String(Words(again)));
                     errors.Add(again);
                 }
             }
@@ -303,6 +338,7 @@ namespace Loom
                 fault = error;
             }
 
+            view.Refuse(answer, fault);
             Report(view, fault);
         }
 
@@ -326,6 +362,7 @@ namespace Loom
                 fault = error;
             }
 
+            view.Refuse(answer, fault);
             Report(view, fault);
         }
 

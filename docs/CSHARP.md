@@ -54,20 +54,9 @@ An `extern library people` becomes the interface `IPeople`, in the app's root na
 
 ## When the app's code throws
 
-An exception in a function of the app goes to `LoomView.UnhandledException`, as in [pages of the old language](../manual/how-to/embed-from-csharp.md#when-the-apps-code-throws). The page goes on only if a handler sets `Handled`. An `extern func` then gives the empty value of its type:
+An exception in a function of the app goes to `LoomView.UnhandledException`, as in [pages of the old language](../manual/how-to/embed-from-csharp.md#when-the-apps-code-throws). The app goes on only if a handler sets `Handled`.
 
-| Type | What the page gets |
-| --- | --- |
-| `bool`, `int`, `number`, `length`, `string` | `false`, 0, 0, 0, `""` |
-| `date` | The start of 1970 |
-| `[T]`, `[string: T]` | An empty one |
-| `T?` | `nil` |
-| an `enum` | The first case that holds nothing. If every case holds something, the first one, with the empty value of that. |
-| a `type` | One with every field empty, also a field with a default |
-| `color`, `font`, `image` | Nothing: a text keeps its own color and font, and the image is empty. A border with a width is still drawn, in the default color, and a shadow with a radius is black. |
-| `paint` | Nothing: no fill and no background |
-| `material` | Nothing: the color after `else:` shows |
-| `curve` | Nothing: the change comes at once, without an animation |
+An `extern func` or an `extern source` that throws then stops what asked for it, like a mistake of the page's own: the rest of an action, a row, or the page. A row or a page comes back when something that it reads changes. `LoomView.PageFault` says where it was, with the exception's message in `Details`: [when the page makes a mistake](../manual/how-to/embed-from-csharp.md#when-the-page-makes-a-mistake).
 
 An exception of an `extern async func` goes to the page's `catch` instead, which gets its message. If the page has no `try` around the call, its action ends there, and the exception goes to `LoomView.UnhandledException` too. A call that the page has cancelled reports nothing.
 

@@ -362,6 +362,14 @@ namespace Loom
         Engine
     }
 
+    public enum LoomFaultStops : uint
+    {
+        Action,
+        Boundary,
+        Port,
+        Root
+    }
+
     [StructLayout(LayoutKind.Sequential)]
     public struct LoomSource
     {
@@ -373,7 +381,7 @@ namespace Loom
     public struct LoomFault
     {
         public LoomFaultKind Kind;
-        public uint Stops;
+        public LoomFaultStops Stops;
         public ulong Root;
         public ulong Port;
         public ulong Tag;
