@@ -66,7 +66,7 @@ struct Writer<'a> {
     is_deep: bool,
     constants: Vec<Option<Value>>,
     lets: HashMap<LocalId, follows::Follower<'a>>,
-    known_functions: HashMap<(FunctionId, Vec<LocalId>), i32>,
+    known_functions: HashMap<(FunctionId, Vec<LocalId>, bool), i32>,
     open_functions: Vec<i32>,
     page_s_names: Scope<'a>,
     depth: usize,

@@ -528,14 +528,11 @@ impl<'a> Writer<'a> {
 
     fn wrap(&mut self, view: &'a BuiltIn, scope: &Scope<'a>) -> Result<()> {
         let gap = |this: &mut Self, name: &str| match given(&view.given, name) {
-            Some(gap) => this.value(gap, scope),
+            Some(gap) => this.size(gap, scope),
             None => Ok(PropValue::Constant(Value::Int(0))),
         };
-        self.faults.are_off = true;
-        let gaps = [gap(self, "spacing"), gap(self, "rowSpacing")];
-        self.faults.are_off = false;
-        let [spacing, row_spacing] = gaps;
-        if spacing? != row_spacing? {
+        let (spacing, row_spacing) = (gap(self, "spacing")?, gap(self, "rowSpacing")?);
+        if !self.are_equal(&spacing, &row_spacing) {
             return Err(later(view.place, "A Wrap whose rows stand further apart than its views"));
         }
         let Some(side) = given(&view.given, "alignment") else { return Ok(()) };

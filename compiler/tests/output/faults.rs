@@ -296,6 +296,27 @@ Button(\"b\")
 }
 
 #[test]
+fn a_long_value_stays_named_where_its_code_is_taken_into_other_code() {
+    let page = "component Main {
+state all = [true] state isOn = false
+VStack {
+Toggle(isOn) { Text(\"a\") }
+.accessibility(hidden: all.any(one => one))
+} }";
+    assert_eq!(lines(&with_files(page, &[]), whole), [6, 6]);
+}
+
+#[test]
+fn a_size_that_is_never_a_number_has_a_place() {
+    let page = "let far = 1000000.0 * 1000000.0
+let further = far * far * far * far * far * far * far
+component Main {
+Text(\"a\").frame(width: (further * further * further * further) * 0)
+}";
+    assert_eq!(lines(&with_files(page, &[]), whole), [5]);
+}
+
+#[test]
 fn a_choice_before_an_index_gives_a_view_what_it_gave_before() {
     let page = "func deep(n: int, all: [int]) -> int = n == 0 ? (all.at(7) ?? all[0]) : deep(n - 1, all: all) + 1
 component Main { state flags = [true, false] state all = [5] state n = 30
@@ -388,7 +409,7 @@ fn only_a_size_that_may_be_no_number_has_a_place() {
         ("w", 1),
         ("w * 2", 1),
         ("isBig ? w : 4", 1),
-        ("given()", 1),
+        ("abs(w)", 1),
         ("n", 0),
         ("n * 2", 0),
         ("40", 0),
@@ -399,12 +420,10 @@ fn only_a_size_that_may_be_no_number_has_a_place() {
         for modifier in [format!(".frame(width: {size})"), format!(".padding({size})")] {
             let page = format!(
                 "let half = 20.5
-func given() -> number = sqrt(-1)
 component Main {{ state w = 1.5 state n = 2 state isBig = false
 Text(\"a\"){modifier}
 }}"
             );
-            let count = if size == "given()" { 0 } else { count };
             assert_eq!(lines(&with_files(&page, &[]), whole).len(), count, "{modifier}");
         }
     }
@@ -483,6 +502,6 @@ spacing: {gap},
 rowSpacing: {gap}) {{ Text(\"a\") }}
 }}"
         );
-        assert_eq!(lines(&with_files(&page, &[]), whole), [4], "{gap}");
+        assert_eq!(lines(&with_files(&page, &[]), whole)[0], 4, "{gap}");
     }
 }

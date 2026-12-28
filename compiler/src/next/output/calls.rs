@@ -224,7 +224,8 @@ impl<'a> Writer<'a> {
     }
 
     fn applied(&mut self, id: FunctionId, passed: Vec<LocalId>) -> Result<i32> {
-        if let Some(&index) = self.known_functions.get(&(id, passed.clone())) {
+        let known = (id, passed.clone(), self.faults.are_off);
+        if let Some(&index) = self.known_functions.get(&known) {
             return Ok(index);
         }
         let function = self.page.function(id);
@@ -233,7 +234,7 @@ impl<'a> Writer<'a> {
         };
         let index = self.exprs.len() as i32;
         self.exprs.push(Code::new(vec![Instr::Push(Value::Null)]));
-        self.known_functions.insert((id, passed.clone()), index);
+        self.known_functions.insert(known, index);
         self.open_functions.push(index);
         let was_deep = std::mem::replace(&mut self.is_deep, self.kinds.is_deep(id));
         let mut scope = if function.of.is_some() { self.page_s_names.clone() } else { Scope::empty() };

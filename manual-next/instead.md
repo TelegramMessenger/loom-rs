@@ -26,7 +26,7 @@ Some things have another way:
 
 **Don't build a page on these two:**
 
-- **An index outside a list:** ask with `at()` or `count()` first. It can [stop the action, the row or the whole page](reference/language/files.md#mistakes-while-a-page-runs). A `let row = rows[n]` can count where it stands, also when only an `if` after it reads `row`: write `rows.at(n)` there.
+- **An index outside a list:** ask with `at()` or `count()` first. It can [stop the action, the row or the whole page](reference/language/files.md#mistakes-while-a-page-runs). A `let row = rows[n]` can count where it stands, also when only an `if` after it reads `row`. A parameter `Line(next: rows[n])` can count as soon as an action of `Line` that waits starts. Write `rows.at(n)` in both.
 - **A division by zero,** with `/` or `%`: compare with 0 first. It gives `nil`, or an empty text where a text shows it, and nothing tells you.
 
 ## Above the page

@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet};
 
 use super::actions::each_value;
 use super::checked::{
-    Awaited, Called, Expr, ExprKind, Function, FunctionBody, FunctionId, LocalId, Page, Statement, Target,
+    Awaited, Called, ConstantId, Expr, ExprKind, Function, FunctionBody, FunctionId, LocalId, Page, Statement, Target,
 };
 use super::measure::each_part;
 
@@ -16,6 +16,7 @@ pub(super) struct Kinds {
 #[derive(Clone, Default)]
 pub(super) struct Found {
     calls: Vec<usize>,
+    constants: Vec<ConstantId>,
     pub reads: Vec<LocalId>,
 }
 
@@ -61,11 +62,20 @@ impl Kinds {
     fn find_deep(&mut self, page: &Page, mut found: Vec<Found>) {
         let lets = page.components.iter().flat_map(|component| &component.lets);
         let lets: HashMap<LocalId, Found> = lets.map(|one| (one.local, Found::in_value(&one.value))).collect();
+        let constants: Vec<Found> = page.constants.iter().map(|one| Found::in_value(&one.value)).collect();
         for found in &mut found {
-            let mut seen = HashSet::new();
-            while let Some(read) = found.reads.pop() {
-                if let Some(inside) = lets.get(&read).filter(|_| seen.insert(read)) {
+            let (mut seen, mut known) = (HashSet::new(), HashSet::new());
+            loop {
+                let inside = if let Some(read) = found.reads.pop() {
+                    lets.get(&read).filter(|_| seen.insert(read))
+                } else if let Some(constant) = found.constants.pop() {
+                    known.insert(constant.0).then_some(&constants[constant.0 as usize])
+                } else {
+                    break;
+                };
+                if let Some(inside) = inside {
                     found.calls.extend(&inside.calls);
+                    found.constants.extend(&inside.constants);
                     found.reads.extend(&inside.reads);
                 }
             }
@@ -143,6 +153,7 @@ impl Found {
     pub fn add(&mut self, e: &Expr) {
         match &e.kind {
             ExprKind::Call { what: Called::Function(id), .. } => self.calls.push(id.0 as usize),
+            ExprKind::Constant(id) => self.constants.push(*id),
             ExprKind::Local(local) | ExprKind::Call { what: Called::Local(local), .. } => self.reads.push(*local),
             _ => {}
         }

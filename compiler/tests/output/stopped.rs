@@ -822,10 +822,13 @@ fn a_function_is_worked_out_or_named_at_every_depth() {
         func mixed(n: int) -> number = n == 0 ? mix(1.0, 3.0, 0.5) : 1 + mixed(n - 1)
         func valued(n: int) -> int = n == 0 ? [\"a\": n].values().sum() : 1 + valued(n - 1)
         func here(n: int) -> int = n == 0 ? twice(n * 3 + 1) : 1 + here(n - 1)
-        func twice(n: int) -> int = n * n + n * n + n * n + n * n";
+        func twice(n: int) -> int = n * n + n * n + n * n + n * n
+        func spoken(n: int) -> int = [n, n + 1].map(i => l10n(\"k\") == \"z\" ? n * 9 : i * 2 + n * 3 + i * n).sum()
+        let ready = spoken(4)
+        func constant(n: int) -> int = n == 0 ? ready : 1 + constant(n - 1)";
     let of_the_page = "let step: (int) => int = n => final(n) + n
         func through(n: int) -> int = n == 0 ? step(n) : 1 + through(n - 1)";
-    for name in ["plain", "looped", "mixed", "valued", "here", "through"] {
+    for name in ["plain", "looped", "mixed", "valued", "here", "through", "constant"] {
         let source = format!("{functions} component Main {{ state n = 0 {of_the_page} Text(\"\\({name}(n))\") }}");
         let (mut page, app) = opened(&source);
         let first: f64 = texts(&page)[0].parse().unwrap();
@@ -860,4 +863,55 @@ fn a_let_that_is_read_twice_counts_where_it_stands() {
     };
     assert_eq!(shown("", "rows[n]"), (vec!["up".into()], 0));
     assert_eq!(shown("let row = rows[n]", "row"), (vec![], 1));
+}
+
+#[test]
+fn a_parameter_that_an_action_reads_after_a_wait_counts_when_the_action_starts() {
+    let told = |next: &str| {
+        let source = format!(
+            "type Row {{ id: int, n: int }}
+            component Main {{ state rows = [Row(id: 1, n: 5)]
+                VStack {{ for r, i in rows key r.id {{ Line(next: {next}, hasNext: i + 1 < rows.count()) }} }}
+            }}
+            component Line(next: Row?, hasNext: bool) {{
+                Text(\"Go\").onTap {{ say(\"start\"); await pick(); if hasNext {{ save(next?.n ?? 0) }}; say(\"end\") }}
+            }}"
+        );
+        let (mut page, app) = opened(&source);
+        page.click("Go");
+        (app.told().len(), page.did().contains("start"))
+    };
+    assert_eq!(told("rows[i + 1]"), (1, false));
+    assert_eq!(told("rows.at(i + 1)"), (0, true));
+}
+
+#[test]
+fn a_row_s_action_goes_on_after_a_wait_when_the_key_of_another_row_fails() {
+    for key in ["names[r.at]", "r.name ?? names[r.at]", "r.isNamed ? \"b\" : named(names, r.at)"] {
+        let source = format!(
+            "type Row {{ name: string?, isNamed: bool, at: int }}
+            func named(names: [string], at: int) -> string {{
+                let one = names[at]
+                return one + one + names[at] + one + one + names[at] + one
+            }}
+            component Main {{
+                state names = [\"a\"]
+                state all = [false, false]
+                state rows = [Row(isNamed: false, at: 1), Row(isNamed: false, at: 0)]
+                VStack {{
+                    Text(\"\\(all[1])\")
+                    for r, i in rows key {key} {{ Line($all[i]) }}
+                }}
+            }}
+            component Line($isOn: bool) {{ Text(\"Go\").onTap {{ await pick(); isOn = true; say(\"end\") }} }}"
+        );
+        let (mut page, app) = opened(&source);
+        assert_eq!(texts(&page), ["false", "Go"], "{key}");
+        assert_eq!(app.told().len(), 1, "{key}");
+        page.click("Go");
+        page.answer(Ok(Value::Int(1)));
+        assert_eq!(texts(&page), ["true", "Go"], "{key}");
+        assert_eq!(app.told(), [""; 0], "{key}");
+        assert!(page.did().contains("end"), "{key}");
+    }
 }

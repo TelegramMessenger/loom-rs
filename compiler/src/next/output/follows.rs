@@ -439,11 +439,13 @@ impl<'a> Writer<'a> {
         inside.bind(each.item, Bound::Local(base));
         each.index.iter().for_each(|index| inside.bind(*index, Bound::Local(base + 1)));
         let mut is_it = Vec::new();
-        for scope in [&inside, &now] {
-            each.key.iter().try_for_each(|key| self.emit(key, scope, &mut is_it))?;
-        }
+        let were_off = std::mem::replace(&mut self.faults.are_off, true);
+        let keys = [&inside, &now].into_iter();
+        let mut written = keys.flat_map(|scope| each.key.iter().map(move |key| (key, scope)));
+        let written = written.try_for_each(|(key, scope)| self.emit(key, scope, &mut is_it));
+        self.faults.are_off = were_off;
+        written?;
         is_it.push(Instr::Binary(BinaryOp::Eq));
-        self.faults.silence(&mut is_it);
         let is_it = self.kept(is_it);
         code.push(self.long(Instr::Each(op, is_it, base as u8), each.place));
         Ok(())

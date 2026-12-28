@@ -205,7 +205,7 @@ Most mistakes stop the compiler. These show only while the page runs. What they 
 | A loop that runs out of steps | The action ends there, and the app is told | The same |
 | A function that calls itself more than 32 deep | It gives `nil`, and nothing tells you | It stops |
 | A value that takes more than 4,000,000 steps | It is `nil`, and nothing tells you | It stops |
-| A size that isn't a number, as `sqrt(-1)` in `.frame`, `.padding` or `spacing:` | The view has no such size, and nothing tells you | It stops |
+| A size that isn't a number (NaN), such as one that the app gives, in `.frame`, `.padding` or `spacing:` | The view has no such size, and nothing tells you | It stops |
 | The app's own code, when the app says that it failed | The function gives an empty value | It stops |
 
 **What stops in a port** is the smallest part around the mistake:

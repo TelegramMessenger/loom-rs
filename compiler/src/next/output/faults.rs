@@ -148,10 +148,6 @@ impl Faults {
         }
     }
 
-    pub fn silence(&self, code: &mut [Instr]) {
-        code.iter_mut().filter(|instr| is_mark(instr)).for_each(|mark| *mark = self.beneath(mark).clone());
-    }
-
     pub fn unmarked(&mut self, expr: i32, mut code: Vec<Instr>) -> Vec<Instr> {
         self.forget(expr);
         if let Some(Instr::LocalIndex(MARK, mark)) = code.last()
@@ -164,9 +160,7 @@ impl Faults {
         for (at, instr) in code.iter_mut().enumerate() {
             if let Instr::LocalIndex(MARK, index) = *instr {
                 let mark = &self.marks[index as usize];
-                if mark.kind != Marked::RunsLong {
-                    marks.push((at as u32, index));
-                }
+                marks.push((at as u32, index));
                 if mark.kind != Marked::CanFail {
                     long.get_or_insert(mark.spot);
                 }
@@ -199,7 +193,10 @@ impl Faults {
         };
         for (&expr, marks) in &self.marked {
             for &(at, mark) in marks {
-                add(FaultCode::Index { expr, at }, self.marks[mark as usize].spot);
+                let Mark { spot, kind, .. } = self.marks[mark as usize];
+                if kind != Marked::RunsLong {
+                    add(FaultCode::Index { expr, at }, spot);
+                }
             }
         }
         let mut whole = self.long.clone();
@@ -240,6 +237,7 @@ fn unmark(ops: &mut [ActionOp], count: &mut u32, add: &mut impl FnMut(u32, i32))
 }
 
 struct Trial<'a> {
+    marks: &'a [Mark],
     marked: &'a BTreeMap<i32, Vec<(u32, i32)>>,
     failed: bool,
 }
@@ -279,7 +277,8 @@ impl Host for Trial<'_> {
 
     fn fault_place(&mut self, expr: usize, at: usize) -> Option<u32> {
         let marks = self.marked.get(&(expr as i32))?;
-        marks.iter().any(|mark| mark.0 == at as u32).then_some(0)
+        let mut here = marks.iter().filter(|mark| mark.0 == at as u32);
+        here.any(|mark| self.marks[mark.1 as usize].kind != Marked::RunsLong).then_some(0)
     }
 
     fn failed(&mut self, _: u32, _: Failure) -> bool {
@@ -293,7 +292,7 @@ impl<'a> Writer<'a> {
         let at = self.exprs.len();
         let code = self.faults.unmarked(at as i32, code.to_vec());
         self.exprs.push(Code::new(code));
-        let mut host = Trial { marked: &self.faults.marked, failed: false };
+        let mut host = Trial { marks: &self.faults.marks, marked: &self.faults.marked, failed: false };
         let (mut work, mut stack) = (0, Vec::new());
         let limit = vm::STEP_LIMIT;
         let value = vm::eval_allowing(&self.exprs[at], &[], &[], &self.exprs, &mut work, &mut stack, limit, &mut host);
@@ -356,10 +355,32 @@ impl<'a> Writer<'a> {
 
     pub(super) fn size(&mut self, e: &'a Expr, scope: &Scope<'a>) -> Result<PropValue> {
         let mut code = self.code(e, scope)?;
-        if self.folded(&code).is_none() && !self.is_surely_a_number(e, scope, &mut { MOST_LOOKED_AT }) {
-            code.push(self.marked(Instr::Push(Value::Null), Marked::Size, e.place));
+        let is_sure = match self.folded(&code) {
+            Some(value) => !matches!(value, Value::Double(number) if number.is_nan()),
+            None => self.is_surely_a_number(e, scope, &mut { MOST_LOOKED_AT }),
+        };
+        let mark = (!is_sure).then(|| self.marked(Instr::Push(Value::Null), Marked::Size, e.place));
+        let Some(mark) = mark.filter(is_mark) else { return Ok(self.settled(code)) };
+        code.push(mark);
+        Ok(PropValue::Expr(self.intern(code)))
+    }
+
+    pub(super) fn are_equal(&self, a: &PropValue, b: &PropValue) -> bool {
+        match (a, b) {
+            (PropValue::Expr(a), PropValue::Expr(b)) => self.is_the_same(*a, *b),
+            _ => a == b,
         }
-        Ok(self.settled(code))
+    }
+
+    fn is_the_same(&self, a: i32, b: i32) -> bool {
+        let [one, other] = [a, b].map(|expr| &self.exprs[expr as usize].code);
+        let is_the_same = |(one, other): (&Instr, &Instr)| match (one, other) {
+            (Instr::Each(op, a, base), Instr::Each(other, b, at)) => {
+                op == other && base == at && self.is_the_same(*a, *b)
+            }
+            _ => one == other,
+        };
+        a == b || one.len() == other.len() && one.iter().zip(other).all(is_the_same)
     }
 
     fn is_surely_a_number(&self, e: &'a Expr, scope: &Scope<'a>, looks: &mut usize) -> bool {
