@@ -851,6 +851,10 @@ impl<S: Sheet> Handle<S> {
         self.view.fly(flight);
     }
 
+    pub fn hide(&mut self) {
+        self.view.hide();
+    }
+
     pub fn forget_flights(&mut self) {
         self.view.forget_flights();
     }

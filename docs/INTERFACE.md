@@ -27,7 +27,7 @@ A context is a pointer. Roots and ports are numbers that are never used again: a
 
 The app gives each port a `tag`, a number of its own. It comes back with every callback and event about the port, so the app finds its object for the page without a table.
 
-**A port that is hidden**, with `loom_port_show`, keeps its states and its last items. Its timers and animations stop, and its sources go on. It is for an element that has left the window and may come back.
+**A port that is hidden**, with `loom_port_show`, keeps its states and its last items. Its timers and animations stop, and its sources go on. It is for an element that has left the window and may come back. Whatever the first update after it is shown again changes is there at once, a scroll too. Only an item that [flies in from another port](#from-one-port-to-another) still moves, key frames that repeat for ever start, and an animation that was under way when the port was hidden goes on if its time isn't over and it still ends at the same place.
 
 ## One update
 

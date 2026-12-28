@@ -63,6 +63,7 @@ struct Extra {
     relifted: Vec<u32>,
     on_screen: Option<OnScreen>,
     places_before: Vec<(u32, f64)>,
+    at_once: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

@@ -202,7 +202,9 @@ impl View {
         self.aim(true);
         self.load_more(None);
         self.place_drag();
-        let plays = mem::take(&mut self.plays);
+        let at_once = self.drawing.as_ref().is_some_and(|d| d.2.moves_at_once());
+        let given = mem::take(&mut self.plays);
+        let plays = if at_once { Plays::Nothing } else { given };
         let recolors = mem::take(&mut self.recolors);
         let plays_all = plays == Plays::Everything;
         self.animated = mem::take(&mut self.animation);
@@ -258,6 +260,7 @@ impl View {
                 curve: curve.as_deref(),
                 structural,
                 plays,
+                at_once,
                 recolors,
                 pressing,
                 appear: *restated && plays_all,
@@ -269,6 +272,7 @@ impl View {
             });
             layout.end_scrolls();
             layout.forget_places_before();
+            layout.move_as_asked();
             row_edits.clear();
             if let Some(d) = drag.as_deref_mut() {
                 d.landed();
@@ -284,7 +288,7 @@ impl View {
             }
         }
         self.settle_row_stops();
-        self.settle_focus();
+        self.settle_focus(at_once);
         self.speak();
         self.recheck();
     }
@@ -328,9 +332,9 @@ impl View {
         self.relayout = false;
         let View { drawing, document, items, machine, retheme, remeasure, reword, renew, .. } = self;
         let View { pointing, plays, drag, clock, .. } = self;
-        let is_still = *plays != Plays::Everything;
         if let Some(drawing) = drawing {
             let (drawing, theme, layout) = &mut **drawing;
+            let is_still = *plays != Plays::Everything || layout.moves_at_once();
             layout.edit_rows(&row_edits[known..]);
             if again {
                 drawing.again(document, items, theme, false);
@@ -385,7 +389,8 @@ impl View {
                 items.window(&mut cx, &w, row_edits);
             }
             drawing.again(document, items, theme, false);
-            drawing.part_texts(items, layout, *plays != Plays::Everything);
+            let is_still = *plays != Plays::Everything || layout.moves_at_once();
+            drawing.part_texts(items, layout, is_still);
             layout.again(&mut Env { document, items, drawing, host: machine.host() });
         }
     }

@@ -865,7 +865,7 @@ impl View {
         Some(Spot { item: e.item, id: e.id, part: WHOLE })
     }
 
-    pub(super) fn settle_focus(&mut self) {
+    pub(super) fn settle_focus(&mut self, at_once: bool) {
         if self.focus.is_idle() && self.lists.is_empty() {
             return;
         }
@@ -908,7 +908,7 @@ impl View {
                 if let Some(spot) = self.named(&name).and_then(|e| self.stop_in(e, WHOLE)) {
                     self.lists.stop_waiting();
                     self.set_focus(Some(spot));
-                    self.show(spot, true);
+                    self.show(spot, !at_once);
                     self.send_keyboard(spot.id, args);
                 }
             }

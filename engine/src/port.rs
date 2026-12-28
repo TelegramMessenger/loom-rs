@@ -438,6 +438,9 @@ impl Port {
     pub fn show(&mut self, shown: bool) -> bool {
         let is_new = core::mem::replace(&mut self.is_shown, shown) != shown;
         self.arrives |= is_new && shown;
+        if is_new && !shown && !self.arrives {
+            self.handle.hide();
+        }
         is_new
     }
 

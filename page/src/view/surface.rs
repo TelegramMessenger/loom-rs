@@ -7,6 +7,12 @@ use crate::look::Theme;
 use crate::motion::Plays;
 
 impl View {
+    pub fn hide(&mut self) {
+        if let Some(drawing) = &mut self.drawing {
+            drawing.2.move_at_once();
+        }
+    }
+
     pub fn size_changed(&mut self, id: u64) {
         self.sized.push(id);
     }

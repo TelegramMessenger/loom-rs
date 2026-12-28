@@ -182,6 +182,7 @@ impl Layout {
     }
 
     pub(super) fn go(&mut self, k: usize, to: f64, motion: Motion) {
+        let motion = if self.moves_at_once() { Motion::Jump } else { motion };
         let n = &self.nodes[self.scrolls[k].item as usize];
         let pins = self.shapes[n.shape as usize].bottom && n.kind == NodeKind::Scroll;
         let s = &mut self.scrolls[k];

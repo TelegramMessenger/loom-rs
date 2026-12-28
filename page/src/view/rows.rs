@@ -225,6 +225,7 @@ impl View {
             let mut unbuilt: Vec<Unbuilt> = Vec::new();
             let mut looked: Vec<(Rc<str>, Value, Option<Found>)> = Vec::new();
             for (place, aim, animated) in requests.drain(..) {
+                let animated = animated && !layout.moves_at_once();
                 let id = match place {
                     Place::Named(id) => id,
                     Place::Row(id, key) => {

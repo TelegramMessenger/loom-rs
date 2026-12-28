@@ -2771,6 +2771,222 @@ fn nothing_flies_from_a_port_that_is_shown_again_while_another_is_laid_out() {
     window.close();
 }
 
+const LEFT: &str = "title \"Left\"\nimport scroll\nMETA\nstate on = false\non turn() { on = !on }\n\
+on glide() { withAnimation(1) { on = !on } }\non down() { scroll.toOffset(\"list\", 200.0, true) }\n\
+on up() { scroll.toOffset(\"list\", 0.0, true) }\n\
+VStack(alignment: .leading, spacing: 0) {\n    \
+Rect().background(on ? \"#ff0000\" : \"#0000ff\").frame(width: on ? 40 : 10, height: 5).animation(1).id(\"own\")\n    \
+if on { Rect().frame(width: 5, height: 5).transition(.fade).animation(1).id(\"new\") }\n    \
+else { Rect().frame(width: 5, height: 9).transition(.fade).animation(1).id(\"old\") }\n    \
+Text(on ? \"after\" : \"before\").contentTransition(.fade).animation(1).id(\"text\")\n    \
+ScrollView { Rect().frame(width: 5, height: 900) }.id(\"list\").frame(height: 30)\n}\n";
+
+impl Window<'_> {
+    fn scrolls(&self) -> Vec<(f64, bool)> {
+        let mut scrolls = Vec::new();
+        while let Some(event) = self.event() {
+            if event.kind == LOOM_EVENT_SCROLL {
+                scrolls.push((event.to, event.duration > 0.0));
+            }
+            unsafe { loom_event_free(self.context, event) };
+        }
+        scrolls
+    }
+}
+
+fn assert_at_once(seen: &Seen, port: LoomPort, now: f64, about: &str) {
+    assert_eq!(animated(seen, port), [], "{about}");
+    assert!(seen.port(port).moving_until < now, "{about}");
+    let names: Vec<_> = seen.items(port).into_iter().map(|i| string(i.name)).collect();
+    assert!(names.iter().any(|n| n == "new") && !names.iter().any(|n| n == "old"), "{about}: {names:?}");
+    assert_eq!(seen.words(port), ["after"], "{about}");
+    let [own] = seen.named(port, "own")[..] else { panic!("no single rectangle, {about}") };
+    assert_eq!(unsafe { (*own.style).background }, 0xffff_0000, "{about}");
+}
+
+#[test]
+fn what_changed_in_a_hidden_port_is_there_at_once_when_it_is_shown() {
+    for meta in ["", "meta structuralAnimation = 1"] {
+        for action in ["turn", "glide"] {
+            for when in ["before it is hidden", "while it is hidden", "and is measured", "after it is shown"] {
+                let about = format!("{action} {when} {meta}");
+                let app = App::default();
+                let window = Window::open(&app);
+                let port = window.port(&LEFT.replace("META", meta), 1);
+                window.update(1.0).free();
+                let changes = || window.send(port, 2.0, action);
+                if when.starts_with("before") {
+                    changes();
+                }
+                window.show(port, false);
+                if !when.starts_with("before") && !when.starts_with("after") {
+                    changes();
+                    window.send(port, 2.0, "down");
+                }
+                if when.ends_with("measured") {
+                    window.measure(port, 2.0);
+                }
+                window.update(2.1).free();
+                window.show(port, true);
+                if when.starts_with("after") {
+                    changes();
+                    window.send(port, 2.0, "down");
+                }
+                let seen = window.update(2.2);
+                assert_at_once(&seen, port, 2.2, &about);
+                seen.free();
+                let is_sent = !when.starts_with("before");
+                assert_eq!(window.scrolls(), vec![(200.0, false); usize::from(is_sent)], "{about}");
+                let seen = window.update(2.3);
+                assert_at_once(&seen, port, 2.3, &about);
+                seen.free();
+
+                window.send(port, 3.0, action);
+                window.send(port, 3.0, if is_sent { "up" } else { "down" });
+                let seen = window.update(3.0);
+                assert_eq!(window.scrolls(), [(if is_sent { 0.0 } else { 200.0 }, true)], "{about}");
+                let moving: Vec<_> = animated(&seen, port).into_iter().map(|a| a.0).collect();
+                assert!(["own", "old", "new"].iter().all(|n| moving.iter().any(|m| m == n)), "{about}: {moving:?}");
+                seen.free();
+                window.close();
+            }
+        }
+    }
+}
+
+#[test]
+fn a_list_or_a_pager_that_moved_in_a_hidden_port_jumps_when_it_is_shown() {
+    let list = "title \"Far\"\nimport ui\nstate word = \"\"\non go() { ui.focus(\"word\") }\n\
+                ScrollView { VStack(spacing: 0) {\n    Rect().frame(width: 5, height: 900)\n    \
+                TextField($word).id(\"word\").frame(width: 50, height: 20)\n} }.frame(height: 90)\n";
+    let pager = "title \"Pages\"\nstate page = 0\non go() { page = 1 }\n\
+                 Pager(selection: $page) { Text(\"a\"); Text(\"b\") }.frame(width: 200, height: 90)\n";
+    for (source, is_hidden) in [(list, true), (list, false), (pager, true), (pager, false)] {
+        let app = App::default();
+        let window = Window::open(&app);
+        let port = window.port(source, 1);
+        window.update(1.0).free();
+        window.scrolls();
+        if is_hidden {
+            window.show(port, false);
+        }
+        window.send(port, 2.0, "go");
+        window.show(port, true);
+        window.update(2.0).free();
+        window.update(2.1).free();
+        let scrolls = window.scrolls();
+        assert!(scrolls.len() == 1 && scrolls[0].0 > 0.0 && scrolls[0].1 != is_hidden, "{scrolls:?} {source}");
+        window.close();
+    }
+}
+
+#[test]
+fn an_animation_that_a_hidden_port_was_playing_ends_at_what_changed_since() {
+    let app = App::default();
+    let window = Window::open(&app);
+    let port = window.port(&LEFT.replace("META", ""), 1);
+    window.send(port, 1.0, "turn");
+    window.update(1.0).free();
+    window.send(port, 2.0, "turn");
+    let seen = window.update(2.0);
+    assert_eq!(seen.port(port).moving_until, 3.0);
+    seen.free();
+    window.show(port, false);
+    window.send(port, 2.2, "turn");
+    window.show(port, true);
+    let seen = window.update(2.3);
+    let moving: Vec<_> = seen.items(port).into_iter().filter(|i| i.animation_count > 0).collect();
+    let [exit] = moving[..] else { panic!("only what began to leave goes on") };
+    assert_eq!((string(exit.name), exit.flags & LOOM_IS_LEAVING != 0), ("new".to_owned(), true));
+    assert_eq!((seen.words(port), seen.named(port, "new").len()), (vec!["after".to_owned()], 2));
+    assert_eq!(unsafe { (*seen.named(port, "own")[0].style).background }, 0xffff_0000);
+    seen.free();
+    window.close();
+}
+
+const SHAKES: &str = "title \"Shakes\"\nstate on = false\nstate far = 5\non turn() { on = !on; far += 1 }\n\
+VStack(spacing: 0) {\n    Rect().frame(width: 9, height: 9).keyframes(x: [0, far, 0], duration: 1).id(\"bump\")\n    \
+if on {\n        Rect().frame(width: 9, height: 9).keyframes(x: [0, 9, 0], duration: 1).id(\"shake\")\n        \
+Rect().frame(width: 9, height: 9).keyframes(x: [0, 9, 0], duration: 1, repeat: true).id(\"drift\")\n    }\n}\n";
+
+#[test]
+fn only_key_frames_that_repeat_start_when_a_port_is_shown_again() {
+    let app = App::default();
+    let window = Window::open(&app);
+    let port = window.port(SHAKES, 1);
+    window.show(port, false);
+    window.show(port, true);
+    let playing = |now: f64| {
+        let seen = window.update(now);
+        let names: Vec<_> = animated(&seen, port).into_iter().map(|a| a.0).collect();
+        seen.free();
+        names
+    };
+    assert_eq!(playing(1.0), ["bump"], "a page that opens plays its key frames");
+    window.show(port, false);
+    window.send(port, 3.0, "turn");
+    window.show(port, true);
+    assert_eq!(playing(3.0), ["drift"]);
+    assert_eq!(playing(3.1), ["drift"]);
+    window.send(port, 4.0, "turn");
+    assert_eq!(playing(4.0), ["bump"]);
+    window.send(port, 6.0, "turn");
+    assert_eq!(playing(6.0), ["bump", "shake", "drift"]);
+    window.show(port, false);
+    window.show(port, true);
+    assert_eq!(playing(6.5), ["bump", "shake", "drift"], "those under way go on");
+    window.close();
+}
+
+#[test]
+fn an_item_that_was_given_away_leaves_no_exit_in_a_port_that_is_hidden_and_shown_before_its_turn() {
+    let app = App::default();
+    let window = Window::open(&app);
+    let source = TILE.replace(".id(\"photo\")", ".transition(.fade).animation(1).id(\"photo\")");
+    let (holds, tiles) = (window.port(HOLDS, 1), window.port(&matched(true, &source), 2));
+    let viewer = window.port(&matched(false, VIEWER), 3);
+    window.put(tiles, 300.0, 200.0);
+    window.put(viewer, 100.0, 50.0);
+    window.update(1.0).free();
+    window.send(tiles, 2.0, "turn");
+    window.send(viewer, 2.0, "turn");
+    asks_again(&window, holds);
+    let context = window.context;
+    window.measuring(once(move || {
+        for shown in [false, true] {
+            assert_eq!(unsafe { loom_port_show(context, tiles, shown) }, LOOM_OK, "{}", error());
+        }
+    }));
+    let seen = window.update(2.0);
+    assert!(seen.named(tiles, "photo").is_empty() && seen.flight(viewer, VIEWER_AT).is_some());
+    seen.free();
+    window.close();
+}
+
+#[test]
+fn an_item_flies_into_a_port_that_is_shown_again_while_the_rest_changes_at_once() {
+    for (list, action) in [(VIEWER, "turn"), (TILE, "glide")] {
+        let app = App::default();
+        let window = Window::open(&app);
+        let changing = "VStack(alignment: .leading, spacing: 0) {\n    \
+                        Rect().frame(width: on ? 30 : 10, height: 5).animation(1).id(\"own\")";
+        let list = matched(false, &list.replace("VStack(alignment: .leading, spacing: 0) {", changing));
+        let (list, page) = (window.port(&list, 1), window.port(&matched(true, VIEWER), 2));
+        window.put(list, 0.0, 0.0);
+        window.put(page, 100.0, 50.0);
+        window.update(1.0).free();
+        window.show(list, false);
+        window.send(list, 2.0, action);
+        window.show(page, false);
+        window.show(list, true);
+        let seen = window.update(2.0);
+        assert_eq!(animated(&seen, list), [("photo".to_owned(), LOOM_PROPERTY_FRAME)], "{action}");
+        assert_eq!(seen.port(list).flying_until, 3.0);
+        seen.free();
+        window.close();
+    }
+}
+
 #[test]
 fn an_item_never_flies_to_another_root() {
     let app = App::default();

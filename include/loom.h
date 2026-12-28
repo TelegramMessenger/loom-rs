@@ -1165,6 +1165,9 @@ LoomStatus loom_port_resize(LoomContext* context, LoomPort port, double width, d
 LoomStatus loom_port_measure(LoomContext* context, LoomPort port, double now, double utc, LoomPoint* size);
 // Whether the port can be seen; a new one can. A hidden one keeps its states and its last items. Its timers and animations
 // stop, and its sources go on. When it is shown again, the next update runs what was due meanwhile, a repeating timer once.
+// Whatever that update changes is there at once, without an animation. Only an item with `matchedGeometry` still flies in
+// from another port, key frames that repeat for ever start, and an animation that was under way when the port was hidden
+// goes on if its time isn't over and it still ends at the same place.
 // Hiding it can ask `port_at`, and so can loom_port_free.
 LoomStatus loom_port_show(LoomContext* context, LoomPort port, bool shown);
 

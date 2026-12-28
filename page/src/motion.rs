@@ -135,6 +135,7 @@ pub struct Changes<'a> {
     pub curve: Option<&'a Curve>,
     pub structural: f64,
     pub plays: Plays,
+    pub at_once: bool,
     pub recolors: bool,
     pub pressing: bool,
     pub appear: bool,
@@ -533,6 +534,7 @@ impl Animations {
                 c.layout.frame(item),
                 c.layout.turned(item),
             )
+            && !(c.at_once && restart && timing.times.is_finite())
         {
             for p in planned {
                 self.made += 1;
@@ -894,7 +896,7 @@ impl Animations {
                         touched = true;
                     }
                     (None, Some(i)) => {
-                        if rehosted && property == FRAME || to.iter().any(|v| v.is_nan()) {
+                        if c.at_once || rehosted && property == FRAME || to.iter().any(|v| v.is_nan()) {
                             self.runs[i].dead = true;
                         } else {
                             self.made += 1;

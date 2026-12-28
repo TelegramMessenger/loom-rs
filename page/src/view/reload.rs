@@ -43,6 +43,9 @@ impl View {
         }
         if let Some(drawing) = &mut self.drawing {
             view.set_theme(mem::take(&mut drawing.1));
+            if drawing.2.moves_at_once() {
+                view.hide();
+            }
             view.relayout = true;
         }
         if let Some((width, height, scale)) = self.size {

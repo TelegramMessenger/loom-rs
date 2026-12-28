@@ -58,6 +58,20 @@ impl Layout {
         !self.scrolls.is_empty()
     }
 
+    pub fn move_at_once(&mut self) {
+        self.extra.get_or_insert_default().at_once = true;
+    }
+
+    pub fn moves_at_once(&self) -> bool {
+        self.extra.as_ref().is_some_and(|e| e.at_once)
+    }
+
+    pub fn move_as_asked(&mut self) {
+        if let Some(extra) = &mut self.extra {
+            extra.at_once = false;
+        }
+    }
+
     pub fn note_places_before(&mut self) {
         let mut places = mem::take(&mut self.extra.get_or_insert_default().places_before);
         places.clear();
