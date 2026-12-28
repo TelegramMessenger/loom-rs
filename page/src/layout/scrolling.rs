@@ -168,18 +168,15 @@ impl Layout {
 
     pub(super) fn reveal(&mut self, env: &mut Env, k: usize, opened: bool) {
         let e = self.scrolls[k].item;
-        let id = match env.items.value_of(env.document, e, PropKey::Text) {
-            Some(Value::String(s)) => s,
-            _ => Rc::from(""),
-        };
+        let named = env.items.value_of(env.document, e, PropKey::Text);
         let s = &mut self.scrolls[k];
         let content = s.content.w;
-        if id.is_empty() {
+        let Some(Value::String(id)) = named.filter(|id| id.as_str() != Some("")) else {
             if s.revealed.as_ref().is_some_and(|(r, _)| !r.is_empty()) {
-                s.revealed = Some((id, content));
+                s.revealed = Some((Rc::from(""), content));
             }
             return;
-        }
+        };
         if s.revealed.as_ref().is_some_and(|(r, w)| *r == id && *w == content) {
             return;
         }

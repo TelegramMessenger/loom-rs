@@ -655,19 +655,18 @@ fn a_random_page_with_a_list_builds_about_what_it_shows() {
         }
         let idle = page.idle();
         assert_eq!((idle.prepared, idle.read, idle.measured, idle.texts), (0, 0, 0, 0), "{tree}");
-        assert!(idle.allocations == 0 || tree.contains("horizontal"), "{idle:?}\n{tree}");
+        assert_eq!(idle.allocations, 0, "{tree}");
     }
     assert!(looked_at >= rounds / 4, "only {looked_at} pages of {rounds} had a list that isn't known to build all");
 }
 
 #[test]
-#[should_panic(expected = "N3: 1 allocations in a horizontal list, 1 in a scroll view")]
 fn an_update_with_nothing_to_do_allocates_nothing_in_what_scrolls_sideways() {
     let tree = "List(.horizontal) { for r in rows key r.id { Text(r.title) } }";
     let list = showing("", tree, in_state(3000)).0.idle().allocations;
     let source = "component Main { ScrollView(.horizontal) { Text(\"wide\").frame(width: 900) } }";
     let view = Page::open(converted(source), &[]).idle().allocations;
-    assert!(list == 0 && view == 0, "N3: {list} allocations in a horizontal list, {view} in a scroll view");
+    assert_eq!((list, view), (0, 0));
 }
 
 #[test]
