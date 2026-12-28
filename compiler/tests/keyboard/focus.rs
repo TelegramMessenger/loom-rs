@@ -644,3 +644,19 @@ fn a_disabled_item_keeps_focus_only_while_it_could_have_it() {
     set(&mut page, "one");
     assert_eq!(page.focus(), "z");
 }
+
+#[test]
+#[should_panic(expected = "Tab passes it\n  left: [\"on\", \"off\"]")]
+fn tab_passes_a_view_that_is_not_focusable_and_a_press_on_it_leaves_the_keyboard() {
+    let source = r#"component Page {
+    VStack {
+        Button("On").onTap { }.id("on")
+        Button("Off").onTap { }.focusable(false).id("off")
+    }
+}"#;
+    let mut page = Page::open(source, SIZE);
+    page.key("tab");
+    let flags = click(&mut page, "off");
+    assert_eq!((flags & FOCUSES, page.focus()), (0, "on".into()), "a press leaves the keyboard where it was");
+    assert_eq!(around(&mut page), ["on"], "Tab passes it");
+}

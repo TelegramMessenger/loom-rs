@@ -3,6 +3,7 @@ use std::rc::Rc;
 use loom_page::drawing::Content;
 use loom_page::keys::{Key, Taken};
 use loom_page::layout::Motion;
+use loom_page::pointer::SHIFT;
 use loom_page::view::{Event, To, WHOLE};
 use loom_page::{LongList, Value};
 
@@ -56,6 +57,43 @@ fn a_field_s_keys_go_to_its_handlers_and_the_rest_to_the_field() {
     }
     assert_eq!(page.get("log"), log);
     assert!(page.took().is_empty());
+}
+
+#[test]
+fn a_return_in_a_field_is_left_to_the_app_which_says_when_it_sends() {
+    let source = r#"component Page {
+    state log: [string] = []
+    state draft = ""
+
+    VStack {
+        TextField($draft, placeholder: "Message")
+            .lineLimit(5)
+            .id("draft")
+            .onSubmit {
+                log.append(draft)
+                draft = ""
+            }
+    }
+    .onKey("Escape") { log.append("escape") }
+}"#;
+    let mut page = Page::open(source, (400.0, 600.0));
+    let field = page.id("draft");
+    let mut press = |modifiers, repeats, sends| {
+        let key = Key { name: "return", modifiers, field, down: true, repeats, sends };
+        page.view.key(&key).unwrap()
+    };
+    assert_eq!(press(0, false, true), Taken::Unused, "one that sends");
+    assert_eq!(press(0, true, true), Taken::Unused, "held down");
+    assert_eq!(press(SHIFT, false, false), Taken::Unused, "one with Shift");
+    page.update();
+    assert_eq!(page.get("log"), "[]", "no key runs anything by itself");
+    page.view.changed(field, Value::string("two\nlines"), false).unwrap();
+    page.update();
+    assert_eq!((page.get("log"), page.get("draft")), ("[]".into(), r#""two\u{a}lines""#.into()), "Shift adds a line");
+    page.view.changed(field, Value::string("two\nlines"), true).unwrap();
+    page.update();
+    assert_eq!((page.get("log"), page.get("draft")), (r#"["two\u{a}lines"]"#.into(), r#""""#.into()));
+    assert!(page.press_with("escape", field, true, false), "the page hears the field's other keys");
 }
 
 #[test]
