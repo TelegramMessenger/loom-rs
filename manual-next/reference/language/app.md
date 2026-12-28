@@ -213,4 +213,5 @@ component Page {
 - **What a component is given reads what is around its place** in the component: its `content` and its slots.
 - **A component's own `let`, `state` and `func` read what is around the component.** A function or a `let` of a file reads what is around the place that uses it.
 - **A page sets only values that a file declares.** The others come from the user and the system. For two of them there is a modifier: [`.disabled`](input.md#disabled) and [`.direction`](layout.md#direction).
+- **`env.enabled` follows the `.disabled` that counts.** One that you write on a component replaces the one on the view it shows, so after `.disabled(false)` it is `true` inside.
 - **`env.rightToLeft` is the direction of the whole page**, also inside a `.direction`.

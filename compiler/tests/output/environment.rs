@@ -409,3 +409,29 @@ fn only_a_page_that_reads_a_declared_value_has_its_type() {
     assert!(types("environment gap: number = 4 component Main { Text(\"\\(env.gap)\") }"));
     assert!(!types("environment gap: number = 4 component Main { Text(\"\\(env.dark)\") }"));
 }
+
+#[test]
+fn a_view_turned_on_from_outside_reads_that_it_is_on() {
+    let on = "component On { Text(env.enabled ? \"on\" : \"off\") }";
+    let page = |parts: &str, body: &str| {
+        let main = format!("component Main {{ state no = false state yes = true {body} }}");
+        whole(&format!("{on} {parts} {main}")).texts()
+    };
+    let part = "component Part(busy: bool = true) { VStack { On() }.disabled(busy) }";
+    assert_eq!(page(part, "VStack { Part() Part().disabled(false) Part().disabled(no) }"), ["off", "on", "on"]);
+    assert_eq!(page(part, "VStack { Part(false) Part(false).disabled(yes) }"), ["on", "off"]);
+    assert_eq!(page(part, "VStack { Part().disabled(false) Part(false) }.disabled()"), ["off", "off"]);
+    let through = format!("{part} component Through {{ Part() }} component Own {{ Part(false).disabled() }}");
+    assert_eq!(page(&through, "VStack { Through() Through().disabled(false) }"), ["off", "on"]);
+    assert_eq!(page(&through, "VStack { Own() Own().disabled(false) }"), ["off", "on"]);
+    let deeper = "component Part { VStack { HStack { On() }.disabled() On() }.disabled() }";
+    assert_eq!(page(deeper, "Part().disabled(false)"), ["off", "on"]);
+    let either =
+        "component Part(wide: bool) { if wide { VStack { On() }.disabled() } else { HStack { On() }.disabled() } }";
+    assert_eq!(
+        page(either, "VStack { Part(true).disabled(false) Part(false).disabled(no) Part(false) }"),
+        ["on", "on", "off"]
+    );
+    let slotted = "component Part { VStack { content }.disabled() }";
+    assert_eq!(page(slotted, "VStack { Part { On() } Part { On() }.disabled(false) }"), ["off", "on"]);
+}

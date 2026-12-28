@@ -2,8 +2,8 @@ use std::collections::HashMap;
 
 use super::checked::{
     Action, Awaited, BinaryOp, Block, Called, Component, Condition, EnvironmentName, Expr, ExprKind, Function,
-    FunctionBody, FunctionId, Let, Local, LocalId, LocalKind, Modifier, Page, Parameter, Slot, Type, UnaryOp, Value,
-    View,
+    FunctionBody, FunctionId, Let, Local, LocalId, LocalKind, Modifier, Page, Parameter, Slot, Type, UnaryOp, Use,
+    Value, View,
 };
 use crate::next::check::walk::{Id, Walk};
 use crate::next::place::Place;
@@ -32,6 +32,9 @@ struct Surroundings {
     defaults: Vec<Vec<Option<Expr>>>,
     locals: Vec<Local>,
     is_read: Vec<bool>,
+    replaced: Vec<Option<LocalId>>,
+    is_replaced: Option<LocalId>,
+    at_the_root: Vec<Place>,
 }
 
 pub(super) fn with_values_handed_down(page: &Page) -> Option<Page> {
@@ -52,11 +55,18 @@ pub(super) fn with_values_handed_down(page: &Page) -> Option<Page> {
             .collect(),
         locals: std::mem::take(&mut page.locals),
         is_read: Vec::new(),
+        replaced: Vec::new(),
+        is_replaced: None,
+        at_the_root: Vec::new(),
     };
     handed.is_read = vec![true; handed.locals.len()];
     handed.functions_of_constants(&mut page);
     let around: Vec<Around> =
         (0..page.components.len()).map(|id| handed.around(id != page.opened.0 as usize)).collect();
+    let has_enabled = handed.names.iter().any(|known| known.name == ENABLED);
+    handed.replaced = (0..page.components.len())
+        .map(|id| (has_enabled && id != page.opened.0 as usize).then(|| handed.bool()))
+        .collect();
     for id in 0..page.functions.len() {
         let function = &mut page.functions[id];
         match function.of {
@@ -64,7 +74,8 @@ pub(super) fn with_values_handed_down(page: &Page) -> Option<Page> {
             None => handed.function(id as u32, function),
         }
     }
-    for (component, around) in page.components.iter_mut().zip(&around) {
+    for (id, (component, around)) in page.components.iter_mut().zip(&around).enumerate() {
+        handed.is_replaced = handed.replaced[id];
         handed.component(component, around);
     }
     page.locals = handed.locals;
@@ -149,6 +160,10 @@ impl Surroundings {
 
     fn given(&mut self, at: usize) -> LocalId {
         self.local(self.names[at].ty.clone(), LocalKind::Parameter, Place::default())
+    }
+
+    fn bool(&mut self) -> LocalId {
+        self.local(Type::Bool, LocalKind::Parameter, Place::default())
     }
 
     fn needs(&self, part: Part) -> &[usize] {
@@ -257,10 +272,15 @@ impl Surroundings {
 
     fn component(&mut self, component: &mut Component, around: &Around) {
         let mut views = std::mem::take(&mut component.views);
+        self.at_the_root.clear();
+        if self.is_replaced.is_some() {
+            turned_off_at_the_root(&views, &mut self.at_the_root);
+        }
         self.walk(around, |walk| walk.component(component));
         self.views(&mut views, around, component.slots.len());
         component.views = views;
         component.parameters.splice(0..0, parameters(around));
+        component.parameters.splice(0..0, parameters(&self.is_replaced.map(Some).into_iter().collect()));
         component.slots.push(Slot { name: String::new(), gives: Vec::new(), needed: false });
         let types: Vec<Type> = self.names.iter().map(|name| name.ty.clone()).collect();
         component.slots.iter_mut().for_each(|slot| drop(slot.gives.splice(0..0, types.iter().cloned())));
@@ -294,12 +314,14 @@ impl Surroundings {
             View::Component(used) => {
                 used.given.iter_mut().flatten().for_each(|value| self.walk(around, |walk| walk.value(value)));
                 used.heard.iter_mut().for_each(|heard| self.action(&mut heard.action, around));
+                let is_replaced = self.is_replaced_in(used);
                 let new = self.changed(&mut used.modifiers, around);
                 self.modifiers(&mut used.modifiers, around, &new, content);
                 let mut given: Vec<Option<Value>> =
                     self.all_read(around, used.place).into_iter().map(|value| Some(Value::Expr(value))).collect();
                 new.into_iter().for_each(|(at, value)| given[at] = Some(Value::Expr(value)));
                 used.given.splice(0..0, given);
+                used.given.splice(0..0, is_replaced.map(|value| Some(Value::Expr(value))));
                 let views = std::mem::take(&mut used.content);
                 used.slots.push((!views.is_empty()).then_some(Block { names: Vec::new(), views }));
                 for block in used.slots.iter_mut().flatten() {
@@ -341,6 +363,16 @@ impl Surroundings {
         Vec::new()
     }
 
+    fn is_replaced_in(&self, used: &Use) -> Option<Expr> {
+        self.replaced[used.component.0 as usize]?;
+        let kind = match self.is_replaced.filter(|_| self.at_the_root.contains(&used.place)) {
+            _ if used.modifiers.iter().any(|modifier| turns_off(modifier).is_some()) => ExprKind::Bool(true),
+            Some(outer) => ExprKind::Local(outer),
+            None => ExprKind::Bool(false),
+        };
+        Some(Expr { kind, ty: Type::Bool, place: used.place })
+    }
+
     fn action(&mut self, action: &mut Action, around: &Around) {
         self.walk(around, |walk| walk.statements(&mut action.body));
     }
@@ -364,7 +396,11 @@ impl Surroundings {
                         _ => is(ExprKind::Bool(true)),
                     };
                     self.walk(around, |walk| walk.expr(&mut off));
-                    let on = is(ExprKind::Unary(UnaryOp::Not, Box::new(off)));
+                    let mut on = is(ExprKind::Unary(UnaryOp::Not, Box::new(off)));
+                    if let Some(replaced) = self.is_replaced.filter(|_| self.at_the_root.contains(place)) {
+                        let replaced = is(ExprKind::Local(replaced));
+                        on = is(ExprKind::Binary(BinaryOp::Or, Box::new(replaced), Box::new(on)));
+                    }
                     let outside = self.read(at, around, *place);
                     new.push((at, is(ExprKind::Binary(BinaryOp::And, Box::new(outside), Box::new(on)))));
                 }
@@ -412,6 +448,34 @@ impl Surroundings {
         self.views(&mut block.views, &inside, content);
         let lets = self.read_ones(lets);
         block.views.splice(0..0, lets.into_iter().map(View::Let));
+    }
+}
+
+fn turns_off(modifier: &Modifier) -> Option<Place> {
+    match modifier {
+        Modifier::BuiltIn { name: "disabled", place, .. } => Some(*place),
+        _ => None,
+    }
+}
+
+fn turned_off_at_the_root(views: &[View], found: &mut Vec<Place>) {
+    let mut views = views.iter().filter(|view| !matches!(view, View::Let(_)));
+    let (Some(root), None) = (views.next(), views.next()) else { return };
+    match root {
+        View::BuiltIn(view) => found.extend(view.modifiers.iter().filter_map(turns_off)),
+        View::Component(used) => {
+            found.push(used.place);
+            found.extend(used.modifiers.iter().filter_map(turns_off));
+        }
+        View::If(branch) => {
+            turned_off_at_the_root(&branch.then, found);
+            turned_off_at_the_root(&branch.otherwise, found);
+        }
+        View::Switch(switch) => {
+            let bodies = switch.cases.iter().map(|case| &case.body).chain(&switch.otherwise);
+            bodies.for_each(|views| turned_off_at_the_root(views, found));
+        }
+        _ => {}
     }
 }
 
