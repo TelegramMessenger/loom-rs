@@ -247,6 +247,7 @@ fn new_pages_compile_with_their_shared_file() {
     assert_eq!(status, LOOM_BAD_PAGE, "the page needs its shared file: {said}");
     let (status, said) = compile_all(page, "component Row(title) {\n    Text(title)\n}\n", &[], None);
     assert_eq!(status, LOOM_BAD_PAGE, "the shared file has to be converted too: {said}");
+    assert!(said.contains("the app's shared file isn't"), "{said}");
     let plain = "// converted\ncomponent Page { Text(\"x\") }\n";
     let (status, said) = compile_all(plain, "// converted\ncomponent (", &[], None);
     assert_eq!(status, LOOM_BAD_PAGE);

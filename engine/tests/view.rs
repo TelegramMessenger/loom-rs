@@ -1345,7 +1345,7 @@ component Page {
         Rectangle().frame(width: 40, height: 40)
             .keyframes(scale: [1, 1.2, 1], opacity: [1, 0.5], duration: 0.4, repeat: 2, reverses: true, restart: shakes)
             .id("shake")
-        Rectangle().frame(width: 40, height: 40).keyframes(x: [0, 10], y: [0, -5, 0], duration: 1).id("pair")
+        Rectangle().frame(width: 40, height: 40).keyframes(x: [0, 10], y: [0, -5, 0], duration: 1, curve: .easeIn).id("pair")
         Rectangle().frame(width: 40, height: 40).offset(y: lifted)
             .keyframes(x: [0, 10, 0], duration: 1, repeat: .forever).id("drift")
     }.justify(.center)
@@ -1376,7 +1376,7 @@ unsafe extern "C" fn line(_: *mut c_void, _: *const LoomText, size: *mut LoomTex
 
 #[test]
 fn key_frames_and_changed_texts_play() {
-    for (page, x_curve) in [(compiled(SWAPS), LOOM_CURVE_LINEAR), (old_compiled(OLD_SWAPS), LOOM_CURVE_BEZIER)] {
+    for (page, y_curve) in [(compiled(SWAPS), LOOM_CURVE_BEZIER), (old_compiled(OLD_SWAPS), LOOM_CURVE_LINEAR)] {
         let woken = Cell::new(0);
         let app = LoomApp { measure_text: Some(line), ..app(&woken, &[]) };
         let mut view = ptr::null_mut();
@@ -1405,12 +1405,12 @@ fn key_frames_and_changed_texts_play() {
             let x = pair.iter().find(|a| a.components == 0b1).unwrap();
             let y = pair.iter().find(|a| a.components == 0b10).unwrap();
             assert_eq!(keys(x).iter().map(|k| k.value[0]).collect::<Vec<_>>(), [0.0, 10.0]);
-            assert_eq!(keys(x)[0].curve.kind, x_curve, "on its own curve");
+            assert_eq!(keys(x)[0].curve.kind, LOOM_CURVE_BEZIER, "on its own curve");
             assert_eq!(
                 keys(y).iter().map(|k| (k.at, k.value[1])).collect::<Vec<_>>(),
                 [(0.0, 0.0), (0.5, -5.0), (1.0, 0.0)]
             );
-            assert_eq!(keys(y)[0].curve.kind, LOOM_CURVE_LINEAR);
+            assert_eq!(keys(y)[0].curve.kind, y_curve);
 
             let still = update(view, 1.5);
             assert!(
@@ -1543,8 +1543,8 @@ fn a_wait_counts_from_the_input() {
 
 const CLOCK: &str = r#"
 component Page {
-    event t(time: date)
-    state now = time.now() from time.now(every: 1)
+    event t(time: date?)
+    state now: date? = nil from time.now(every: 1)
     public func look() { emit t(now) }
 
     Text("x")

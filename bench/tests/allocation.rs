@@ -54,6 +54,9 @@ component Page {
         if p.x + p.y > x { Spacer() }
         if n > 5 ? x < 3.0 : on { Spacer() }
         if p.z == nil { Spacer() }
+        if x * n > p.x { Spacer() }
+        if n < x { Spacer() }
+        if x + n >= n * p.y { Spacer() }
         if rocks.count(r => r.x > x) > 3 { Spacer() }
         if rocks.any(r => (p.x - r.x) * (p.x - r.x) + (p.y - r.y) * (p.y - r.y) < 16) { Spacer() }
         if rocks.sum(r => r.y) > 10 { Spacer() }
@@ -68,7 +71,10 @@ fn numbers_bools_and_null_allocate_nothing() {
     let document = compiled(PAGE);
     let program = Program::prepare(&document.exprs);
     let mut machine = Machine::new(&program);
-    let slots: Vec<Value> = document.state.iter().map(|s| s.initial.clone()).collect();
+    let mut slots: Vec<Value> = document.state.iter().map(|s| s.initial.clone()).collect();
+    let place = document.state.iter().position(|s| &*s.name == "p").unwrap();
+    let without_z = [("x", Value::Double(1.5)), ("y", Value::Int(2))];
+    slots[place] = Value::Record(Record::from_pairs(without_z.into_iter().map(|(k, v)| (Rc::from(k), v))));
     let mut checked = 0;
     for index in 0..document.exprs.len() {
         let mut work = 0;
