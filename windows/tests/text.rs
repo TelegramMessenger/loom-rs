@@ -39,10 +39,20 @@ fn truncated_texts_fit_their_line() {
     }
 }
 
+fn open(page: &str, width: f64, height: f64, scale: f64) -> Session {
+    Session::open(&format!("// converted\n{page}"), width, height, scale).unwrap()
+}
+
 #[test]
 fn forgotten_texts_are_freed() {
-    let page = "title \"Texts\"\nstate n = 0\n\nVStack(spacing: 2) {\n    for i in range(40) key i {\n        Text(\"Row \\(i) of \\(n)\")\n    }\n}\n";
-    let mut session = Session::open(page, 360.0, 640.0, 1.5).unwrap();
+    let page = r#"component Page(n: number = 0) {
+    VStack(spacing: 2) {
+        for i in range(40) {
+            Text("Row \(i) of \(n)")
+        }
+    }
+}"#;
+    let mut session = open(page, 360.0, 640.0, 1.5);
     let mut now = NOW;
     session.update(now).unwrap();
     let first = session.text_count();
@@ -92,9 +102,10 @@ fn fonts_come_from_files() {
     for (name, icon, part) in [("bell", "\u{e001}", 0.391), ("picture", "\u{e003}", 1.0)] {
         for scale in [1.0, 1.5] {
             let page = format!(
-                "title \"Icons\"\n\nHStack(spacing: 8) {{ Text(\"{icon}\").font(.icon).color(\"#ff0000\"); Text(\"Icon\") }}\n"
+                r#"extern font icon
+component Page {{ HStack(spacing: 8) {{ Text("{icon}").font(.icon).foreground(#ff0000); Text("Icon") }} }}"#
             );
-            let mut session = Session::open(&page, 200.0, 60.0, scale).unwrap();
+            let mut session = open(&page, 200.0, 60.0, scale);
             session.update(NOW).unwrap();
             let drawn = session.capture().unwrap();
             assert!(compare_near(&drawn, &session.reference().unwrap(), TOLERANCE).is_none(), "the reference differs");
@@ -113,10 +124,15 @@ fn fonts_come_from_files() {
 #[test]
 fn images_draw_the_apps_glyphs() {
     use_fonts(&root().join("tests/fonts"), &["icons.ttf"]).unwrap();
-    let page = "title \"Glyphs\"\n\nHStack(spacing: 8) {\n    Image(\"glyph-e003\").foreground(\"#ff0000\")\n    \
-                Image(\"glyph-e003\").frame(width: 48, height: 30).foreground(\"#ff0000\")\n    Image(\"glyph-e001\")\n}\n";
+    let page = r#"component Page {
+    HStack(spacing: 8) {
+        Image("glyph-e003").foreground(#ff0000)
+        Image("glyph-e003").frame(width: 48, height: 30).foreground(#ff0000)
+        Image("glyph-e001")
+    }
+}"#;
     for scale in [1.0, 1.5] {
-        let mut session = Session::open(page, 200.0, 60.0, scale).unwrap();
+        let mut session = open(page, 200.0, 60.0, scale);
         session.update(NOW).unwrap();
         let drawn = session.capture().unwrap();
         assert!(compare_near(&drawn, &session.reference().unwrap(), TOLERANCE).is_none(), "the reference differs");
@@ -134,7 +150,7 @@ fn images_draw_the_apps_glyphs() {
 }
 
 fn soft_edge(page: &str, scale: f64) -> f64 {
-    let mut session = Session::open(page, 120.0, 120.0, scale).unwrap();
+    let mut session = open(page, 120.0, 120.0, scale);
     session.update(NOW).unwrap();
     let drawn = session.capture().unwrap();
     assert!(compare_near(&drawn, &session.reference().unwrap(), TOLERANCE).is_none(), "the reference differs");
@@ -158,9 +174,9 @@ fn soft_edge(page: &str, scale: f64) -> f64 {
 fn glyphs_are_drawn_at_the_size_they_are_shown() {
     use_fonts(&root().join("tests/fonts"), &["icons.ttf"]).unwrap();
     for scale in [1.0, 1.5] {
-        let own = soft_edge("title \"Glyph\"\n\nHStack { Image(\"glyph-e001\").foreground(\"#ff0000\") }\n", scale);
+        let own = soft_edge(r#"component Page { HStack { Image("glyph-e001").foreground(#ff0000) } }"#, scale);
         let larger = soft_edge(
-            "title \"Glyph\"\n\nHStack { Image(\"glyph-e001\").frame(width: 48, height: 48).foreground(\"#ff0000\") }\n",
+            r#"component Page { HStack { Image("glyph-e001").frame(width: 48, height: 48).foreground(#ff0000) } }"#,
             scale,
         );
         assert!(
@@ -168,8 +184,10 @@ fn glyphs_are_drawn_at_the_size_they_are_shown() {
             "at {scale} the glyph at 48 has {larger} soft pixels to a full one, and at its own size {own}"
         );
     }
-    let page = "title \"Glyph\"\n\nstate side = 24\n\nHStack { Image(\"glyph-e001\").frame(width: side, height: side).foreground(\"#ff0000\") }\n";
-    let mut session = Session::open(page, 120.0, 120.0, 1.5).unwrap();
+    let page = r#"component Page(side: number = 24) {
+    HStack { Image("glyph-e001").frame(width: side, height: side).foreground(#ff0000) }
+}"#;
+    let mut session = open(page, 120.0, 120.0, 1.5);
     session.update(NOW).unwrap();
     session.set("side", &number(48.0)).unwrap();
     session.update(NOW).unwrap();
@@ -179,9 +197,14 @@ fn glyphs_are_drawn_at_the_size_they_are_shown() {
 #[test]
 fn texts_draw_the_apps_glyphs_in_their_lines() {
     use_fonts(&root().join("tests/fonts"), &["icons.ttf"]).unwrap();
-    let page = "title \"Line\"\n\nText {\n    Span(\"a \").color(\"#000000\")\n    Span(\"\").image(\"glyph-e003\")\n}.font(size: 24).color(\"#ff0000\")\n";
+    let page = r#"component Page {
+    Text {
+        Span("a ").foreground(#000000)
+        Span(image: "glyph-e003")
+    }.font(size: 24).foreground(#ff0000)
+}"#;
     for scale in [1.0, 1.5] {
-        let mut session = Session::open(page, 120.0, 60.0, scale).unwrap();
+        let mut session = open(page, 120.0, 60.0, scale);
         session.update(NOW).unwrap();
         let drawn = session.capture().unwrap();
         assert!(compare_near(&drawn, &session.reference().unwrap(), TOLERANCE).is_none(), "the reference differs");
@@ -220,11 +243,15 @@ fn larger_text_follows_the_system() {
 
 #[test]
 fn a_page_changes_with_the_text_size() {
-    let page = "title \"Sizes\"\n\nVStack(spacing: 4) {\n    Text(\"Notifications and Sounds\")\n    \
-        Text(\"A longer text that needs a second line when it grows\").fontSize(12)\n    \
-        Button(\"Reset\") { }\n}\n";
+    let page = r#"component Page {
+    VStack(spacing: 4, alignment: .center) {
+        Text("Notifications and Sounds")
+        Text("A longer text that needs a second line when it grows").font(size: 12)
+        Button("Reset").onTap { }
+    }.justify(.center)
+}"#;
     for scale in [1.0, 1.5] {
-        let mut session = Session::open(page, 260.0, 200.0, scale).unwrap();
+        let mut session = open(page, 260.0, 200.0, scale);
         session.update(NOW).unwrap();
         let before = session.capture().unwrap();
         session.enlarge(1.5).unwrap();
@@ -253,13 +280,20 @@ fn runs_across(session: &Session, name: &str, y: f64, from: f64, to: f64) -> Vec
 
 #[test]
 fn points_find_the_run_under_them() {
-    let page = "title \"Links\"\n\nVStack(spacing: 8) {\n    \
-        Text { Span(\"go to \"); Span(\"site\").link(\"https://a.b\"); Span(\" now\") }.id(\"line\")\n    \
-        Text { Span(\"first \"); Span(\"second\").link(\"https://c.d\") }.frame(width: 60).id(\"wrapped\")\n    \
-        Text { Span(\"padded \"); Span(\"link\").link(\"https://e.f\") }.padding(10).textAlign(.center).frame(width: 200).id(\"centred\")\n    \
-        Text { Span(\"שלום \"); Span(\"עולם\").link(\"https://g.h\") }.id(\"backwards\")\n}\n";
+    let page = r#"component Page {
+    VStack(spacing: 8, alignment: .center) {
+        Text { Span("go to "); Span("site").link("https://a.b"); Span(" now") }.id("line")
+        Text { Span("first "); Span("second").link("https://c.d") }.frame(width: 60).id("wrapped")
+        Text { Span("padded "); Span("link").link("https://e.f") }
+            .padding(10)
+            .textAlign(.center)
+            .frame(width: 200)
+            .id("centred")
+        Text { Span("שלום "); Span("עולם").link("https://g.h") }.id("backwards")
+    }
+}"#;
     for scale in [1.0, 1.5] {
-        let mut session = Session::open(page, 360.0, 640.0, scale).unwrap();
+        let mut session = open(page, 360.0, 640.0, scale);
         session.update(NOW).unwrap();
         assert_eq!(runs_across(&session, "line", 8.0, 0.5, 200.0), [Some(0), Some(1), Some(2), None], "along one line");
         assert_eq!(session.text_at("line", 4.0, -2.0), None, "above the line");
@@ -292,11 +326,19 @@ fn every_line_goes_to_the_side_of_its_text() {
         for (align, side) in [("leading", start), ("trailing", end), ("center", 'c'), ("natural", 'n')] {
             for (text, own) in texts {
                 let source = format!(
-                    "Text(\"{text}\").font(size: 16).lineHeight(points: {LINE}).foreground(\"#000000\").textAlign(.{align})\
-                    .frame(width: {WIDE}, height: {}).background(\"#ffffff\").layoutDirection(.{direction})",
+                    r#"component Page {{
+    Text("{text}")
+        .font(size: 16)
+        .lineHeight({LINE})
+        .foreground(#000000)
+        .textAlign(.{align})
+        .frame(width: {WIDE}, height: {})
+        .background(#ffffff)
+        .direction(.{direction})
+}}"#,
                     2.0 * LINE
                 );
-                let mut session = Session::open(&source, WIDE, 2.0 * LINE, 1.0).unwrap();
+                let mut session = open(&source, WIDE, 2.0 * LINE, 1.0);
                 session.update(NOW).unwrap();
                 let picture = session.capture().unwrap();
                 let expected = match (side, own) {
@@ -332,12 +374,19 @@ fn wrapped_lines_stand_where_a_short_line_does() {
         for direction in ["leftToRight", "rightToLeft"] {
             for align in ["leading", "trailing", "center"] {
                 let source = format!(
-                    "VStack(spacing: 0) {{\n    Text(\"{word}\").textAlign(.{align}).fillWidth()\n    \
-                    Text(\"{word} {word} {word} {word} {word} {word}\").textAlign(.{align}).fillWidth()\n}}\
-                    .foreground(\"#000000\").padding(20).frame(width: 200, height: 160, alignment: .top)\
-                    .background(\"#ffffff\").layoutDirection(.{direction})"
+                    r#"component Page {{
+    VStack {{
+        Text("{word}").textAlign(.{align}).fillWidth()
+        Text("{word} {word} {word} {word} {word} {word}").textAlign(.{align}).fillWidth()
+    }}
+    .foreground(#000000)
+    .padding(20)
+    .frame(width: 200, height: 160)
+    .background(#ffffff)
+    .direction(.{direction})
+}}"#
                 );
-                let mut session = Session::open(&source, 200.0, 160.0, 2.0).unwrap();
+                let mut session = open(&source, 200.0, 160.0, 2.0);
                 session.update(NOW).unwrap();
                 let picture = session.capture().unwrap();
                 let rows: Vec<u32> =
@@ -362,11 +411,14 @@ fn wrapped_lines_stand_where_a_short_line_does() {
 
 #[test]
 fn a_text_without_letters_reads_in_its_parts_direction() {
-    let page = "VStack(spacing: 8, alignment: .leading) {\n    \
-        Text { Span(\"123\"); Span(\"!\") }.id(\"left\")\n    \
-        Text { Span(\"123\"); Span(\"!\") }.layoutDirection(.rightToLeft).id(\"right\")\n    \
-        Text { Span(\"abc\"); Span(\"!\") }.layoutDirection(.rightToLeft).id(\"latin\")\n}\n";
-    let mut session = Session::open(page, 360.0, 200.0, 1.0).unwrap();
+    let page = r#"component Page {
+    VStack(spacing: 8) {
+        Text { Span("123"); Span("!") }.id("left")
+        Text { Span("123"); Span("!") }.direction(.rightToLeft).id("right")
+        Text { Span("abc"); Span("!") }.direction(.rightToLeft).id("latin")
+    }
+}"#;
+    let mut session = open(page, 360.0, 200.0, 1.0);
     session.update(NOW).unwrap();
     assert_eq!(runs_across(&session, "left", 8.0, 0.5, 100.0), [Some(0), Some(1), None]);
     assert_eq!(runs_across(&session, "right", 8.0, 0.5, 100.0), [Some(1), Some(0), None]);
@@ -383,8 +435,8 @@ fn an_emoji_says_nothing_about_the_direction_of_its_text() {
         ("bold", "Span(\"𝐀𝐛\"); Span(\"!\")", "rightToLeft", false),
     ];
     for (name, spans, direction, backwards) in texts {
-        let page = format!("VStack {{ Text {{ {spans} }}.layoutDirection(.{direction}).id(\"text\") }}\n");
-        let mut session = Session::open(&page, 360.0, 200.0, 1.0).unwrap();
+        let page = format!("component Page {{ VStack {{ Text {{ {spans} }}.direction(.{direction}).id(\"text\") }} }}");
+        let mut session = open(&page, 360.0, 200.0, 1.0);
         session.update(NOW).unwrap();
         let runs: Vec<u32> = runs_across(&session, "text", 8.0, 0.5, 100.0).into_iter().flatten().collect();
         assert_eq!(runs, if backwards { [1, 0] } else { [0, 1] }, "{name}");
@@ -393,10 +445,13 @@ fn an_emoji_says_nothing_about_the_direction_of_its_text() {
 
 #[test]
 fn a_text_turns_with_its_part() {
-    let page = "state turned = false\n\
-        Text(\"one two three four five six\\nseven\").textAlign(.trailing).frame(width: 120, height: 100)\
-        .layoutDirection(turned ? .rightToLeft : .leftToRight)\n";
-    let mut session = Session::open(page, 120.0, 100.0, 1.0).unwrap();
+    let page = r#"component Page(turned: bool = false) {
+    Text("one two three four five six\nseven")
+        .textAlign(.trailing)
+        .frame(width: 120, height: 100)
+        .direction(turned ? .rightToLeft : .leftToRight)
+}"#;
+    let mut session = open(page, 120.0, 100.0, 1.0);
     session.update(NOW).unwrap();
     let before = session.capture().unwrap();
     let turned = LoomValue { kind: LOOM_VALUE_BOOL, as_: LoomValueAs { boolean: true } };
@@ -470,11 +525,20 @@ fn a_text_says_where_its_last_line_ends() {
             let limit = if whole.max_lines > 0 { format!(".lineLimit({})", whole.max_lines) } else { String::new() };
             let truncation = ["end", "middle", "start"][whole.truncation as usize];
             let source = format!(
-                "Text(\"{}\").truncation(.{truncation}).font(size: 16).lineHeight(points: 24).foreground(\"#000000\").textAlign(.{align}){limit}\
-                 .frame(width: {WIDE}, height: {HIGH}).background(\"#ffffff\").layoutDirection(.{direction})",
+                r#"component Page {{
+    Text("{}")
+        .truncation(.{truncation})
+        .font(size: 16)
+        .lineHeight(24)
+        .foreground(#000000)
+        .textAlign(.{align}){limit}
+        .frame(width: {WIDE}, height: {HIGH})
+        .background(#ffffff)
+        .direction(.{direction})
+}}"#,
                 text.replace('\n', "\\n")
             );
-            let mut session = Session::open(&source, WIDE, HIGH, SCALE).unwrap();
+            let mut session = open(&source, WIDE, HIGH, SCALE);
             session.enlarge(text_scale).unwrap();
             session.update(NOW).unwrap();
             let line = size.height / f64::from(size.lines);
@@ -550,7 +614,7 @@ fn a_line_limit_holds_wherever_the_text_stands() {
     for (name, direction, text) in texts {
         for limit in [1, 2] {
             let mut pictures = |container: &str| {
-                let cells: String = ["tail", "middle", "head"]
+                let cells: String = ["end", "middle", "start"]
                     .map(|cut| {
                         format!(
                             "    {container} {{ Text(\"{text}\").lineLimit({limit}).truncation(.{cut}).font(size: 16)\
@@ -559,9 +623,9 @@ fn a_line_limit_holds_wherever_the_text_stands() {
                     })
                     .concat();
                 let page = format!(
-                    "VStack(spacing: 0) {{\n{cells}}}.foreground(\"#000000\").background(\"#ffffff\").layoutDirection(.{direction})"
+                    "component Page {{ VStack {{\n{cells}}}.foreground(#000000).background(#ffffff).direction(.{direction}) }}"
                 );
-                let mut session = Session::open(&page, WIDE, 3.0 * CELL, 1.0).unwrap();
+                let mut session = open(&page, WIDE, 3.0 * CELL, 1.0);
                 [1.0, 1.5].map(|text_scale| {
                     session.enlarge(text_scale).unwrap();
                     session.update(NOW).unwrap();
@@ -600,12 +664,18 @@ fn a_line_limit_holds_wherever_the_text_stands() {
 fn a_title_of_several_lines_shows_its_whole_first_line() {
     let words = ["הדר הדר הדר", "הגדרות", "וצלילים של", "שלום עולם", "התראות", "כל הצאטים"];
     let mut sessions = ["", "\\nx"].map(|below| {
-        let titles = words.map(|word| format!("\"{word}{below}\"")).join(", ");
+        let titles: String =
+            (0..).zip(words).map(|(i, word)| format!("Option({i}) {{ Text(\"{word}{below}\") }}\n")).collect();
         let page = format!(
-            "VStack {{ Segments(titles: [{titles}], selected: 0).frame(width: 780) }}.frame(width: 800, height: 50)\
-             .background(\"#ffffff\").layoutDirection(.rightToLeft)"
+            r"component Page {{
+    VStack(alignment: .center) {{ Segments(0) {{ {titles} }}.frame(width: 780) }}
+        .justify(.center)
+        .frame(width: 800, height: 50)
+        .background(#ffffff)
+        .direction(.rightToLeft)
+}}"
         );
-        let mut session = Session::open(&page, 800.0, 50.0, 1.0).unwrap();
+        let mut session = open(&page, 800.0, 50.0, 1.0);
         session.set_controls(Controls::default()).unwrap();
         session.update(NOW).unwrap();
         session
@@ -626,7 +696,7 @@ fn a_title_of_several_lines_shows_its_whole_first_line() {
     assert!(wrong.is_empty(), "a first line is cut at {wrong:?}");
 }
 
-const CUTS: [&str; 3] = ["tail", "middle", "head"];
+const CUTS: [&str; 3] = ["end", "middle", "start"];
 
 fn cut_cells(direction: &str, limit: usize, wide: f64, high: f64, rows: &[Vec<String>]) -> Session {
     use_fonts(&root().join("tests/fonts"), &["icons.ttf"]).unwrap();
@@ -639,20 +709,19 @@ fn cut_cells(direction: &str, limit: usize, wide: f64, high: f64, rows: &[Vec<St
                 .enumerate()
                 .map(|(i, spans)| {
                     format!(
-                        "Text {{ {spans} }}.lineLimit({limit}).truncation(.{cut}).font(size: 16).lineHeight(points: 24)\
+                        "Text {{ {spans} }}.lineLimit({limit}).truncation(.{cut}).font(size: 16).lineHeight(24)\
                          .frame(width: {wide}, height: {high}).id(\"{cut}{i}\")\n"
                     )
                 })
                 .collect();
-            format!("HStack(spacing: 0) {{\n{cells}}}\n")
+            format!("HStack {{\n{cells}}}\n")
         })
         .collect();
     let page = format!(
-        "title \"Cut\"\n\nVStack(spacing: 0) {{\n{rows_of_cells}}}.foreground(\"#000000\").background(\"#ffffff\")\
-         .layoutDirection(.{direction})\n"
+        "component Page {{ VStack {{\n{rows_of_cells}}}.foreground(#000000).background(#ffffff).direction(.{direction}) }}"
     );
     let columns = rows.iter().map(Vec::len).max().unwrap() as f64;
-    let mut session = Session::open(&page, wide * columns, high * rows.len() as f64, 1.0).unwrap();
+    let mut session = open(&page, wide * columns, high * rows.len() as f64, 1.0);
     session.update(NOW).unwrap();
     session
 }
@@ -694,7 +763,7 @@ fn an_image_that_is_cut_away_leaves_the_ellipsis() {
                     .collect();
                 vec![row; CUTS.len()]
             };
-            let image = with("Span(\"\").image(\"glyph-e003\").font(size: 8).color(\"#ff0000\")");
+            let image = with("Span(image: \"glyph-e003\").font(size: 8).foreground(#ff0000)");
             let letter = with("Span(\"W\")");
             let mut sessions = [&image, &letter].map(|rows| cut_cells(direction, limit, WIDE, HIGH, rows));
             for text_scale in [1.0, 1.5] {
@@ -720,7 +789,7 @@ fn an_image_that_is_cut_away_leaves_the_ellipsis() {
                         .collect();
                     let runs: Vec<bool> = shown.chunk_by(|a, b| a == b).map(|run| run[0]).collect();
                     let expected: &[bool] = match *cut {
-                        "tail" => &[true, false],
+                        "end" => &[true, false],
                         "middle" => &[true, false, true],
                         _ => &[false, true],
                     };
@@ -748,7 +817,7 @@ fn a_part_that_is_cut_away_leaves_no_mark() {
         ".underline()",
         ".strikethrough()",
         ".spoiler()",
-        ".color(\"#ff0000\")",
+        ".foreground(#ff0000)",
         ".font(size: 24)",
     ];
     let mut wrong = Vec::new();
@@ -791,7 +860,7 @@ fn a_part_that_is_cut_away_leaves_no_mark() {
 #[test]
 fn a_link_is_hit_only_where_it_is_seen() {
     const HIGH: f64 = 40.0;
-    let link = "Span(\"Chats\").link(\"https://a.b\").color(\"#ff0000\")";
+    let link = "Span(\"Chats\").link(\"https://a.b\").foreground(#ff0000)";
     let rows = [
         format!("Span(\"Notifications \"); {link}"),
         format!("Span(\"All \"); {link}; Span(\" and sounds\")"),

@@ -30,7 +30,11 @@ fn pages(folder: &str) -> Vec<PathBuf> {
     pages
 }
 
-fn open(source: &str, width: f64, height: f64, scale: f64) -> Result<Session, String> {
+fn open(page: &str, width: f64, height: f64, scale: f64) -> Result<Session, String> {
+    open_source(&format!("// converted\n{page}"), width, height, scale)
+}
+
+fn open_source(source: &str, width: f64, height: f64, scale: f64) -> Result<Session, String> {
     loom_windows::image_folder(&root().join("tests/drawing/images"));
     Session::open(source, width, height, scale)
 }
@@ -98,7 +102,7 @@ fn draw_prepared_pages(folder: &str, suffix: &str, compare: Compare, tolerance: 
         let tolerance = if has_a_cut { CUT_EDGE_TOLERANCE } else { tolerance };
         for scale in SCALES {
             let name = format!("{stem}{suffix}@{scale}");
-            let mut session = open(&source, WIDTH, HEIGHT, scale).unwrap_or_else(|e| panic!("{name}: {e}"));
+            let mut session = open_source(&source, WIDTH, HEIGHT, scale).unwrap_or_else(|e| panic!("{name}: {e}"));
             prepare(&mut session);
             check_with(&mut session, &name, compare, tolerance, &mut failures);
             session.check_against_fresh().unwrap_or_else(|e| panic!("{name}: {e}"));
@@ -122,41 +126,76 @@ fn shadows_around_views_that_show_what_is_behind_match_the_reference_within_8() 
     draw_pages("hollow", compare_near, edge_tolerance(HOLLOW_TOLERANCE));
 }
 
-#[test]
-fn a_dashed_border_leaves_gaps_from_where_its_phase_says() {
-    let source = r##"ZStack(alignment: .topLeading) {
-    Rect().fill("#ffffff").frame(width: 100, height: 40)
-    Rect().frame(width: 100, height: 40).border("#000000", width: 4).dash(DASH)
-}
-"##;
-    for (dash, starts) in [("[10, 6]", [2, 18, 34, 50]), (r#"["pattern": [10, 6], "phase": 5]"#, [13, 29, 45, 61])] {
-        let mut session = open(&source.replace("DASH", dash), 100.0, 40.0, 1.0).unwrap();
-        for (picture, name) in [(session.capture().unwrap(), "compositor"), (session.reference().unwrap(), "reference")]
-        {
-            let dark = |x: usize| picture.pixels()[2 * picture.width() as usize + x].to_le_bytes()[0] < 128;
-            for start in starts {
-                assert!(dark(start + 1) && dark(start + 8), "the {name} draws no dash of {dash} at {start}");
-                assert!(!dark(start + 11) && !dark(start + 14), "the {name} leaves no gap of {dash} after {start}");
-            }
+fn leaves_gaps(mut session: Session, starts: [usize; 4]) {
+    for (picture, name) in [(session.capture().unwrap(), "compositor"), (session.reference().unwrap(), "reference")] {
+        let dark = |x: usize| picture.pixels()[2 * picture.width() as usize + x].to_le_bytes()[0] < 128;
+        for start in starts {
+            assert!(dark(start + 1) && dark(start + 8), "the {name} draws no dash at {start}");
+            assert!(!dark(start + 11) && !dark(start + 14), "the {name} leaves no gap after {start}");
         }
     }
 }
 
 #[test]
-fn dashes_start_after_the_top_left_corner_from_right_to_left_too() {
-    let source = r##"Rect().frame(width: 100, height: 40).fill("#eeeeee").cornerRadius(CORNERS).border("#5c6bc0", width: 4).dash(["pattern": [10, 6], "phase": 5]).layoutDirection(.DIRECTION)"##;
-    let page = |corners: &str, direction: &str| source.replace("CORNERS", corners).replace("DIRECTION", direction);
+fn a_dashed_border_leaves_gaps() {
+    let page = "component Page {
+    ZStack(alignment: .topLeading) {
+        Rectangle().fill(#ffffff).frame(width: 100, height: 40)
+        Rectangle().frame(width: 100, height: 40).stroke(#000000, width: 4, dash: [10, 6])
+    }
+}";
+    leaves_gaps(open(page, 100.0, 40.0, 1.0).unwrap(), [2, 18, 34, 50]);
+}
+
+#[test]
+fn the_dashes_of_an_old_page_start_where_their_phase_says() {
+    let source = r##"ZStack(alignment: .topLeading) {
+    Rect().fill("#ffffff").frame(width: 100, height: 40)
+    Rect().frame(width: 100, height: 40).border("#000000", width: 4).dash(["pattern": [10, 6], "phase": 5])
+}
+"##;
+    leaves_gaps(open_source(source, 100.0, 40.0, 1.0).unwrap(), [13, 29, 45, 61]);
+}
+
+fn dashes_from_right_to_left(name: &str, page: impl Fn(&str, &str, f64) -> Session) {
     let mut failures = Vec::new();
     for scale in SCALES {
         let corners = "topLeading: 16, topTrailing: 4, bottomLeading: 10, bottomTrailing: 0";
-        let mut right_to_left = open(&page(corners, "rightToLeft"), 100.0, 40.0, scale).unwrap();
-        let name = format!("dashes-right-to-left@{scale}");
+        let mut right_to_left = page(corners, "rightToLeft", scale);
+        let name = format!("{name}@{scale}");
         check_with(&mut right_to_left, &name, compare_near, edge_tolerance(TOLERANCE), &mut failures);
         let swapped = "topLeading: 4, topTrailing: 16, bottomLeading: 0, bottomTrailing: 10";
-        let mut left_to_right = open(&page(swapped, "leftToRight"), 100.0, 40.0, scale).unwrap();
+        let mut left_to_right = page(swapped, "leftToRight", scale);
         assert!(right_to_left.capture().unwrap().pixels() == left_to_right.capture().unwrap().pixels(), "{name}");
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn dashes_start_after_the_top_left_corner_from_right_to_left_too() {
+    dashes_from_right_to_left("dashes-right-to-left", |corners, direction, scale| {
+        let page = format!(
+            "component Page {{
+    Rectangle()
+        .frame(width: 100, height: 40)
+        .fill(#eeeeee)
+        .cornerRadius({corners})
+        .stroke(#5c6bc0, width: 4, dash: [10, 6])
+        .direction(.{direction})
+}}"
+        );
+        open(&page, 100.0, 40.0, scale).unwrap()
+    });
+}
+
+#[test]
+fn dashes_with_a_phase_on_an_old_page_do_so_too() {
+    dashes_from_right_to_left("old-dashes-right-to-left", |corners, direction, scale| {
+        let source = format!(
+            r##"Rect().frame(width: 100, height: 40).fill("#eeeeee").cornerRadius({corners}).border("#5c6bc0", width: 4).dash(["pattern": [10, 6], "phase": 5]).layoutDirection(.{direction})"##
+        );
+        open_source(&source, 100.0, 40.0, scale).unwrap()
+    });
 }
 
 #[test]
@@ -190,15 +229,30 @@ fn materials_off_draw_their_fallback_within_a_pixel() {
 
 #[test]
 fn a_moving_shadow_stays_out_from_under_its_material() {
-    let source = r##"state on = false
-ZStack(alignment: .topLeading) {
-    VStack(spacing: 0) { for n in range(14) key n { Rect().frame(width: 320, height: 16).fill(n % 2 == 0 ? "#e53935" : "#ffffff") } }
-    VStack(spacing: 28, alignment: .leading) {
-        Rect().frame(width: on ? 240 : 120, height: 52).background(.glass).cornerRadius(on ? 4 : 24).shadow(radius: on ? 16 : 4, y: on ? 8 : 2).animation(duration: 1, curve: "linear")
-        Rect().frame(width: 120, height: 52).background(.glass).cornerRadius(topLeading: on ? 24 : 0, topTrailing: 4, bottomLeading: 4, bottomTrailing: 4).shadow(radius: on ? 3 : 16, opacity: 0.5).animation(duration: 1, curve: "linear")
-    }.padding(20)
-}.padding(8)
-"##;
+    let source = "extern color glass
+component Page(on: bool = false) {
+    ZStack(alignment: .topLeading) {
+        VStack {
+            for n in range(14) {
+                Rectangle().frame(width: 320, height: 16).fill(n % 2 == 0 ? #e53935 : #ffffff)
+            }
+        }
+        VStack(spacing: 28) {
+            Rectangle()
+                .frame(width: on ? 240 : 120, height: 52)
+                .fill(.glass)
+                .cornerRadius(on ? 4 : 24)
+                .shadow(.black.opacity(0.18), radius: on ? 16 : 4, y: on ? 8 : 2)
+                .animation(.linear(1), for: .all)
+            Rectangle()
+                .frame(width: 120, height: 52)
+                .fill(.glass)
+                .cornerRadius(topLeading: on ? 24 : 0, topTrailing: 4, bottomLeading: 4, bottomTrailing: 4)
+                .shadow(.black.opacity(0.5), radius: on ? 3 : 16, y: (on ? 3 : 16) / 3)
+                .animation(.linear(1), for: .all)
+        }.padding(20)
+    }.padding(8)
+}";
     let mut failures = Vec::new();
     for scale in [1.0, 1.5] {
         let mut session = open(source, WIDTH, HEIGHT, scale).unwrap();
@@ -231,7 +285,8 @@ fn animations_play_as_the_reference_draws_them_at_each_moment() {
         let source = fs::read_to_string(&page).unwrap();
         let stem = page.file_stem().unwrap().to_string_lossy().into_owned();
         for scale in [1.0, 1.5] {
-            let mut session = open(&source, WIDTH, HEIGHT, scale).unwrap_or_else(|e| panic!("{stem}@{scale}: {e}"));
+            let mut session =
+                open_source(&source, WIDTH, HEIGHT, scale).unwrap_or_else(|e| panic!("{stem}@{scale}: {e}"));
             session.update(NOW).unwrap();
             session.set("on", &boolean(true)).unwrap();
             session.update(NOW + 1.0).unwrap();
@@ -265,7 +320,7 @@ fn turned_and_blurred_items_match_the_reference() {
     ];
     let mut failures = Vec::new();
     for scale in SCALES {
-        let mut session = open(&source, WIDTH, HEIGHT, scale).unwrap();
+        let mut session = open_source(&source, WIDTH, HEIGHT, scale).unwrap();
         assert_eq!(session.item_count(), 7);
         for (index, restyle) in &turns {
             session.restyle(*index, restyle).unwrap();
@@ -281,7 +336,7 @@ fn mirrored_items_match_the_reference_and_their_own_mirror() {
     let source = fs::read_to_string(root().join("tests/drawing/edges/mirrored.loom")).unwrap();
     let mut failures = Vec::new();
     for scale in SCALES {
-        let mut session = open(&source, WIDTH, HEIGHT, scale).unwrap();
+        let mut session = open_source(&source, WIDTH, HEIGHT, scale).unwrap();
         assert_eq!(session.item_count(), 6);
         let before = session.capture().unwrap();
         session.restyle(1, &Restyle { mirrored: true, ..Restyle::default() }).unwrap();
@@ -326,7 +381,7 @@ fn fuzzed_changes_leave_the_tree_a_fresh_renderer_builds() {
     let mut random = Random(0x9e37_79b9_7f4a_7c15);
     let mut failures = Vec::new();
     for scale in [1.0, 1.5] {
-        let mut session = open(&source, WIDTH, HEIGHT, scale).unwrap();
+        let mut session = open_source(&source, WIDTH, HEIGHT, scale).unwrap();
         for step in 0..300 {
             let (name, value) = match random.below(5) {
                 0 => ("a", boolean(random.below(2) == 1)),
@@ -377,7 +432,7 @@ fn fuzzed_changes_to_moving_texts_from_right_to_left_leave_the_tree_a_fresh_rend
 fn fuzz_moving_items(source: &str, mut look: impl FnMut(&mut Session, &str)) {
     let mut random = Random(0x2545_f491_4f6c_dd1d);
     for scale in [1.0, 1.5] {
-        let mut session = open(source, WIDTH, HEIGHT, scale).unwrap();
+        let mut session = open_source(source, WIDTH, HEIGHT, scale).unwrap();
         let mut now = NOW;
         for step in 0..200 {
             let (name, value) = match random.below(5) {
@@ -411,7 +466,7 @@ fn changes_draw_what_a_new_view_draws() {
     ];
     let mut failures = Vec::new();
     for scale in SCALES {
-        let mut session = open(&source, WIDTH, HEIGHT, scale).unwrap();
+        let mut session = open_source(&source, WIDTH, HEIGHT, scale).unwrap();
         for (k, (name, value)) in steps.iter().enumerate() {
             session.set(name, value).unwrap();
             session.update(NOW + k as f64 + 1.0).unwrap();
@@ -424,7 +479,7 @@ fn changes_draw_what_a_new_view_draws() {
 #[test]
 fn a_closed_view_frees_its_visuals_and_brushes() {
     let source = fs::read_to_string(root().join("tests/drawing/pages/rectangles.loom")).unwrap();
-    let mut session = open(&source, WIDTH, HEIGHT, 1.0).unwrap();
+    let mut session = open_source(&source, WIDTH, HEIGHT, 1.0).unwrap();
     let visuals = session.visual_count();
     let brushes = session.brush_count();
     assert!(visuals > 10 && brushes > 5, "{visuals} visuals and {brushes} brushes");
@@ -437,7 +492,7 @@ fn a_closed_view_frees_its_visuals_and_brushes() {
 #[test]
 fn groups_that_draw_nothing_get_no_visual() {
     let source = fs::read_to_string(root().join("tests/drawing/pages/rectangles.loom")).unwrap();
-    let session = open(&source, WIDTH, HEIGHT, 1.0).unwrap();
+    let session = open_source(&source, WIDTH, HEIGHT, 1.0).unwrap();
     let items = session.item_count();
     let visuals = session.visual_count();
     assert!(visuals + 3 <= items, "{visuals} visuals for {items} items");
@@ -445,23 +500,20 @@ fn groups_that_draw_nothing_get_no_visual() {
 
 #[test]
 fn each_image_is_one_surface_whatever_its_fit_and_tint() {
-    let source = r##"
-title "Shared"
-VStack {
-    HStack {
-        Image("photo").frame(width: 30, height: 30)
-        Image("photo").frame(width: 30, height: 30).contentMode("fill")
-        Image("photo").frame(width: 40, height: 20).contentMode("fill")
-        Image("icon").foreground("#e53935")
-        Image("icon").foreground("#1e88e5")
-        Image("icon").foreground("#e53935")
+    let source = "extern image glass, icon, photo
+component Page(gone: bool = false) {
+    HStack(spacing: 8) {
+        Image(.photo).frame(width: 30, height: 30)
+        Image(.photo).frame(width: 30, height: 30).fit(.cover)
+        Image(.photo).frame(width: 40, height: 20).fit(.cover)
+        Image(.icon).foreground(#e53935)
+        Image(.icon).foreground(#1e88e5)
+        Image(.icon).foreground(#e53935)
     }
     if !gone {
-        Image("glass")
+        Image(.glass)
     }
-}
-state gone = false
-"##;
+}";
     let mut session = open(source, WIDTH, HEIGHT, 1.0).unwrap();
     assert_eq!(session.surface_count(), 3);
     let brushes = session.brush_count();
@@ -485,7 +537,7 @@ fn texts_in_color_surfaces_match_the_reference_within_a_pixel() {
 #[test]
 fn natural_texts_go_to_the_side_they_start_from() {
     let draw = |text: &str, align: &str| {
-        let source = format!("Text(\"{text}\").textAlign(.{align}).frame(width: 200, height: 60)");
+        let source = format!("component Page {{ Text(\"{text}\").textAlign(.{align}).frame(width: 200, height: 60) }}");
         open(&source, 200.0, 60.0, 1.0).unwrap().capture().unwrap()
     };
     for (text, side) in [("English", "leading"), ("12:30", "leading"), ("עברית", "trailing"), ("12 עברית", "trailing")]
@@ -504,7 +556,12 @@ fn natural_texts_go_to_the_side_they_start_from() {
 
 #[test]
 fn a_color_fading_in_from_clear_is_never_darker_than_itself() {
-    let page = "state on = false\nZStack {\n    Rect().fill(\"#ffffff\").frame(width: 100, height: 100)\n    Rect().frame(width: 50, height: 50).background(on ? \"#336699\" : .clear).colorAnimation(duration: 1)\n}\n";
+    let page = "component Page(on: bool = false) {
+    ZStack {
+        Rectangle().fill(#ffffff).frame(width: 100, height: 100)
+        Rectangle().frame(width: 50, height: 50).fill(on ? #336699 : .clear).animation(.easeInOut(1), for: .color)
+    }
+}";
     let mut session = open(page, 100.0, 100.0, 1.0).unwrap();
     session.update(NOW).unwrap();
     session.set("on", &boolean(true)).unwrap();
@@ -523,7 +580,17 @@ fn a_color_fading_in_from_clear_is_never_darker_than_itself() {
 fn a_leaving_item_stays_gone_between_the_end_of_its_animation_and_the_next_update() {
     let page = |on: bool| {
         format!(
-            "state on = {on}\nZStack {{\n    Rect().fill(\"#ffffff\").frame(width: 100, height: 100)\n    if !on {{\n        Rect().fill(\"#ff0000\").frame(width: 50, height: 50).transition(\"slideTopFade@20/0.2/easeOut|slideTopFade@20/0.2/easeOut\")\n    }}\n}}\n"
+            "component Page(on: bool = {on}) {{
+    ZStack {{
+        Rectangle().fill(#ffffff).frame(width: 100, height: 100)
+        if !on {{
+            Rectangle()
+                .fill(#ff0000)
+                .frame(width: 50, height: 50)
+                .transition(.slide(.top, by: 20) + .fade, .easeOut(0.2))
+        }}
+    }}
+}}"
         )
     };
     let mut gone = open(&page(true), 100.0, 100.0, 1.0).unwrap();
@@ -540,19 +607,26 @@ fn a_leaving_item_stays_gone_between_the_end_of_its_animation_and_the_next_updat
     assert!(compare_near(&reference, &empty, TOLERANCE).is_none(), "the reference shows the item again");
 }
 
-const REORDERED: &str = r##"state rows = range(40)
-ScrollView {
-    VStack(spacing: 0) {
-        for r in rows key r {
-            HStack {
-                Rect().fill(r % 2 == 0 ? "#3366cc" : "#cc6633").frame(width: 40, height: 40)
-                Text("row \(r)")
-                Spacer()
-            }.frame(height: 60).padding(h: 10, v: 0)
-        }.onMove { rows.move(from: from, to: to) }
-    }.background("#ffffff")
-}.background("#eeeeee")
-"##;
+const REORDERED: &str = r#"component Page {
+    state rows = range(40)
+    func move(key: int, next: int?) {
+        rows.move(
+            from: rows.findIndex(r => r == key),
+            before: next == nil ? rows.count() : rows.findIndex(r => r == next)
+        )
+    }
+    ScrollView {
+        VStack(alignment: .center) {
+            for r in rows {
+                HStack(spacing: 8) {
+                    Rectangle().fill(r % 2 == 0 ? #3366cc : #cc6633).frame(width: 40, height: 40)
+                    Text("row \(r)")
+                    Spacer()
+                }.frame(height: 60).padding(h: 10, v: 0)
+            }.onMove { e => move(e.key, e.before) }
+        }.background(#ffffff)
+    }.background(#eeeeee)
+}"#;
 
 fn press(session: &mut Session, action: u32, y: f64, time: f64) {
     use loom_engine::ffi::{LOOM_BUTTON_LEFT, LOOM_POINTER_MOUSE, LoomPoint, LoomPointer};
@@ -587,11 +661,11 @@ struct Reordered {
 fn reordered() -> [Reordered; 4] {
     let still = REORDERED.replace("range(40)", "range(8)").replace("ScrollView {", "VStack {");
     let headed = REORDERED.replace(
-        "        for r in rows",
-        "        Rect().fill(\"#33aa55\").frame(width: 300, height: 100).sticky()\n        for r in rows",
+        "            for r in rows",
+        "            Rectangle().fill(#33aa55).frame(width: 300, height: 100).sticky()\n            for r in rows",
     );
     let translucent =
-        REORDERED.replace(".padding(h: 10, v: 0)", ".padding(h: 10, v: 0).background(\"#1e88e540\").cornerRadius(8)");
+        REORDERED.replace(".padding(h: 10, v: 0)", ".padding(h: 10, v: 0).background(#1e88e540).cornerRadius(8)");
     [
         Reordered { name: "lifted", source: REORDERED.to_string(), from: 90.0, to: 155.0, scrolls: true },
         Reordered { name: "lifted-still", source: still, from: 90.0, to: 155.0, scrolls: false },
@@ -642,18 +716,33 @@ fn a_lifted_row_is_drawn_where_the_reference_draws_it() {
 #[test]
 fn a_lifted_row_takes_its_material_and_shadow_along() {
     use loom_engine::ffi::{LOOM_POINTER_DOWN, LOOM_POINTER_MOVE, LOOM_POINTER_UP};
-    let source = r##"state rows = range(12)
-ZStack(alignment: .topLeading) {
-    VStack(spacing: 0) { for n in range(30) key n { Rect().frame(width: 320, height: 16).fill(n % 2 == 0 ? "#e58880" : "#ffffff") } }
-    ScrollView {
-        VStack(spacing: 12) {
-            for r in rows key r {
-                Rect().frame(width: 200, height: 48).background(r == 2 ? "#f0c040" : .glass).cornerRadius(r % 3 * 8)
-            }.onMove { rows.move(from: from, to: to) }
-        }.padding(20)
+    let source = "extern color glass
+component Page {
+    state rows = range(12)
+    func move(key: int, next: int?) {
+        rows.move(
+            from: rows.findIndex(r => r == key),
+            before: next == nil ? rows.count() : rows.findIndex(r => r == next)
+        )
     }
-}
-"##;
+    ZStack(alignment: .topLeading) {
+        VStack {
+            for n in range(30) {
+                Rectangle().frame(width: 320, height: 16).fill(n % 2 == 0 ? #e58880 : #ffffff)
+            }
+        }
+        ScrollView {
+            VStack(spacing: 12, alignment: .center) {
+                for r in rows {
+                    Rectangle()
+                        .frame(width: 200, height: 48)
+                        .fill(r == 2 ? #f0c040 : .glass)
+                        .cornerRadius(r % 3 * 8)
+                }.onMove { e => move(e.key, e.before) }
+            }.padding(20)
+        }
+    }
+}";
     let mut failures = Vec::new();
     for scale in [1.0, 1.5] {
         let mut session = open(source, WIDTH, HEIGHT, scale).unwrap();
@@ -685,38 +774,44 @@ ZStack(alignment: .topLeading) {
 #[test]
 fn only_a_size_or_corners_that_move_animate_the_path_around_a_shadow() {
     let animations = |width: &str, look: &str| {
-        path_animations_of(&format!(".frame(width: {width}, height: 40).background(\"#ffffff80\").shadow(6){look}"))
+        path_animations_of(&format!(
+            ".frame(width: {width}, height: 40).fill(#ffffff80).shadow(.black.opacity(0.18), radius: 6, y: 2){look}"
+        ))
     };
     assert_eq!(animations("on ? 60 : 110", ".cornerRadius(8)"), 1);
     assert_eq!(animations("60", ".cornerRadius(on ? 20 : 4)"), 1);
-    assert_eq!(animations("60", ".cornerRadius(8).border(\"#80808040\", width: on ? 4 : 1)"), 0);
+    assert_eq!(animations("60", ".cornerRadius(8).border(#80808040, on ? 4 : 1)"), 0);
     assert_eq!(animations("60", ".cornerRadius(8).opacity(on ? 0.5 : 1)"), 0);
     assert_eq!(animations("60", ".cornerRadius(8)"), 0);
 }
 
 #[test]
 fn a_shadow_lies_only_outside_its_view() {
-    const SHADOW: &str = ".shadow(radius: 12, y: 4, opacity: 0.5)";
+    const SHADOW: &str = ".shadow(.black.opacity(0.5), radius: 12, y: 4)";
     let mut failures = Vec::new();
     for (look, is_opaque) in [
         ("", false),
-        (".background(\"#ffffff80\")", false),
-        (".background(\"#ffffff80\").cornerRadius(topLeading: 16, bottomTrailing: 4)", false),
-        (".background(\"#ffffff\").cornerRadius(8).border(\"#80808060\", width: 3, background: .inner)", false),
-        (".gradient(colors: [\"#1e88e5\", \"#1e88e500\"])", false),
-        (".background(.glass).cornerRadius(8).border(\"#80808060\", width: 3, background: .inner)", false),
-        (".gradient(colors: [\"#1e88e5\", \"#43a047\"]).cornerRadius(8)", true),
-        (".background(\"#ffffff\").cornerRadius(8).border(\"#808080\", width: 3, background: .inner)", true),
-        (".background(\"#ffffff\")", true),
+        (".background(#ffffff80)", false),
+        (".background(#ffffff80).cornerRadius(topLeading: 16, bottomTrailing: 4)", false),
+        (".background(#ffffff).cornerRadius(8).border(#80808060, 3, background: .inner)", false),
+        (".background(.linear([#1e88e5, #1e88e500]))", false),
+        (".background(.glass).cornerRadius(8).border(#80808060, 3, background: .inner)", false),
+        (".background(.linear([#1e88e5, #43a047])).cornerRadius(8)", true),
+        (".background(#ffffff).cornerRadius(8).border(#808080, 3, background: .inner)", true),
+        (".background(#ffffff)", true),
     ] {
         for scale in [1.0, 1.25, 1.5] {
             let mut sessions = [SHADOW, ""].map(|shadow| {
                 let source = format!(
-                    r##"ZStack(alignment: .topLeading) {{
-    Rect().fill("#f3c040").frame(width: 200, height: 120)
-    VStack {{ HStack {{ Text("Text") }}.frame(width: 120, height: 48){look}{shadow} }}.padding(leading: 40, top: 32)
-}}
-"##
+                    r#"extern color glass
+component Page {{
+    ZStack(alignment: .topLeading) {{
+        Rectangle().fill(#f3c040).frame(width: 200, height: 120)
+        VStack {{
+            HStack {{ Text("Text") }}.justify(.center).frame(width: 120, height: 48){look}{shadow}
+        }}.padding(leading: 40, top: 32)
+    }}
+}}"#
                 );
                 let mut session = open(&source, 200.0, 120.0, scale).unwrap_or_else(|e| panic!("{look}: {e}"));
                 session.set_materials(&[FROST]).unwrap();
@@ -763,7 +858,7 @@ fn a_lifted_row_keeps_its_own_colors() {
         ("", 1.5),
         (".cornerRadius(8)", 1.0),
         (".cornerRadius(topLeading: 16, bottomTrailing: 4)", 1.5),
-        (".cornerRadius(8).clip().border(\"#80808060\", width: 3, background: .inner)", 1.25),
+        (".cornerRadius(8).clip().border(#80808060, 3, background: .inner)", 1.25),
     ];
     const MOVED: f64 = 12.0;
     let apart = |a: [u8; 4], b: [u8; 4]| a.iter().zip(b).map(|(a, b)| a.abs_diff(b)).max().unwrap();
@@ -771,24 +866,35 @@ fn a_lifted_row_keeps_its_own_colors() {
         |picture: &Picture, x: usize, y: usize| picture.pixels()[y * picture.width() as usize + x].to_le_bytes();
     let mut failures = Vec::new();
     for (page, row, direction) in [
-        ("#f3f3f3", "\"#ffffffb3\"", "leftToRight"),
-        ("#f3f3f3", "\"#ffffffb3\"", "rightToLeft"),
-        ("#202020", "\"#ffffff0d\"", "leftToRight"),
+        ("#f3f3f3", "#ffffffb3", "leftToRight"),
+        ("#f3f3f3", "#ffffffb3", "rightToLeft"),
+        ("#202020", "#ffffff0d", "leftToRight"),
         ("#f3f3f3", ".glass", "leftToRight"),
     ] {
         for (shape, scale) in SHAPES {
             let name = format!("{row}{shape} on {page} at {scale}, {direction}");
             let source = format!(
-                r##"state rows = range(3)
-ZStack(alignment: .topLeading) {{
-    Rect().fill("{page}").frame(width: 360, height: 640)
-    VStack(spacing: 40) {{
-        for r in rows key r {{
-            HStack {{ Rect().fill("#3366cc").frame(width: 24, height: 24); Spacer() }}.padding(h: 12).frame(width: 240, height: 48).background({row}){shape}
-        }}.onMove {{ rows.move(from: from, to: to) }}
-    }}.padding(h: 60).padding(top: 40).layoutDirection(.{direction})
-}}
-"##
+                "extern color glass
+component Page {{
+    state rows = range(3)
+    func move(key: int, next: int?) {{
+        rows.move(
+            from: rows.findIndex(r => r == key),
+            before: next == nil ? rows.count() : rows.findIndex(r => r == next)
+        )
+    }}
+    ZStack(alignment: .topLeading) {{
+        Rectangle().fill({page}).frame(width: 360, height: 640)
+        VStack(spacing: 40) {{
+            for r in rows {{
+                HStack {{ Rectangle().fill(#3366cc).frame(width: 24, height: 24); Spacer() }}
+                    .padding(h: 12)
+                    .frame(width: 240, height: 48)
+                    .background({row}){shape}
+            }}.onMove {{ e => move(e.key, e.before) }}
+        }}.padding(h: 60, top: 40).direction(.{direction})
+    }}
+}}"
             );
             let mut session = open(&source, WIDTH, HEIGHT, scale).unwrap_or_else(|e| panic!("{name}: {e}"));
             session.set_materials(&[FROST]).unwrap();
@@ -846,9 +952,12 @@ ZStack(alignment: .topLeading) {{
 
 fn path_animations_of(view: &str) -> usize {
     let source = format!(
-        r##"state on = false
-HStack(spacing: 0) {{ Rect().frame(width: on ? 60 : 20, height: 10); Rect(){view}.animation(duration: 1) }}.frame(width: 300, height: 100, alignment: .leading)
-"##
+        "component Page(on: bool = false) {{
+    HStack {{
+        Rectangle().frame(width: on ? 60 : 20, height: 10)
+        Rectangle(){view}.animation(.easeOut(1), for: .all)
+    }}.frame(width: 300, height: 100)
+}}"
     );
     let mut session = open(&source, 300.0, 100.0, 1.5).unwrap_or_else(|e| panic!("{view}: {e}"));
     session.update(NOW).unwrap();
@@ -859,23 +968,34 @@ HStack(spacing: 0) {{ Rect().frame(width: on ? 60 : 20, height: 10); Rect(){view
 
 #[test]
 fn a_view_that_moves_without_changing_its_size_animates_no_path() {
-    let dashed = ".cornerRadius(8).border(\"#808080\", width: 2).dash([4, 2])";
+    let dashed = ".cornerRadius(8).stroke(#808080, width: 2, dash: [4, 2])";
     assert_eq!(path_animations_of(&format!(".frame(width: 60, height: 40){dashed}")), 0);
     assert_eq!(path_animations_of(&format!(".frame(width: on ? 60 : 110, height: 40){dashed}")), 1);
 }
 
 fn list_of_rows(list: &str, row: &str) -> String {
     format!(
-        r##"state rows = range(4)
-ZStack(alignment: .topLeading) {{
-    Rect().fill("#f3f3f3").frame(width: 360, height: 640)
-    VStack {{ VStack(spacing: 4) {{
-        for r in rows key r {{
-            HStack {{ Rect().fill("#3366cc").frame(width: 24, height: 24); Spacer() }}.padding(h: 12).frame(width: 240, height: 48){row}
-        }}.onMove {{ rows.move(from: from, to: to) }}
-    }}{list} }}.padding(h: 60).padding(top: 40)
-}}
-"##
+        "component Page {{
+    state rows = range(4)
+    func move(key: int, next: int?) {{
+        rows.move(
+            from: rows.findIndex(r => r == key),
+            before: next == nil ? rows.count() : rows.findIndex(r => r == next)
+        )
+    }}
+    ZStack(alignment: .topLeading) {{
+        Rectangle().fill(#f3f3f3).frame(width: 360, height: 640)
+        VStack {{
+            VStack(spacing: 4) {{
+                for r in rows {{
+                    HStack {{ Rectangle().fill(#3366cc).frame(width: 24, height: 24); Spacer() }}
+                        .padding(h: 12)
+                        .frame(width: 240, height: 48){row}
+                }}.onMove {{ e => move(e.key, e.before) }}
+            }}{list}
+        }}.padding(h: 60, top: 40)
+    }}
+}}"
     )
 }
 
@@ -884,10 +1004,10 @@ fn a_lift_animates_no_path() {
     use loom_engine::ffi::{LOOM_POINTER_DOWN, LOOM_POINTER_MOVE};
     let mut failures = Vec::new();
     for (list, row) in [
-        (".background(\"#ffffff\").cornerRadius(12).clip()", ""),
-        (".background(\"#ffffff80\").cornerRadius(12).clip()", ""),
-        (".cornerRadius(12).clip()", ".background(\"#ffffff80\")"),
-        ("", ".background(\"#ffffff80\").cornerRadius(8).border(\"#80808040\", width: 1, background: .inner)"),
+        (".background(#ffffff).cornerRadius(12).clip()", ""),
+        (".background(#ffffff80).cornerRadius(12).clip()", ""),
+        (".cornerRadius(12).clip()", ".background(#ffffff80)"),
+        ("", ".background(#ffffff80).cornerRadius(8).border(#80808040, 1, background: .inner)"),
     ] {
         let name = format!("row{row} in list{list}");
         let mut session = open(&list_of_rows(list, row), WIDTH, HEIGHT, 1.5).unwrap_or_else(|e| panic!("{name}: {e}"));
@@ -920,9 +1040,9 @@ fn only_a_row_that_shows_what_is_behind_it_costs_a_visual_for_the_cut() {
         session.visual_count() - still
     };
     let pin = 1;
-    assert_eq!(visuals_of_a_lift(".background(\"#ffffff\").cornerRadius(8)"), pin);
-    assert_eq!(visuals_of_a_lift(".gradient(colors: [\"#ffffff\", \"#1e88e5\"]).cornerRadius(8)"), pin);
-    assert_eq!(visuals_of_a_lift(".background(\"#ffffff80\").cornerRadius(8)"), pin + 1);
+    assert_eq!(visuals_of_a_lift(".background(#ffffff).cornerRadius(8)"), pin);
+    assert_eq!(visuals_of_a_lift(".background(.linear([#ffffff, #1e88e5])).cornerRadius(8)"), pin);
+    assert_eq!(visuals_of_a_lift(".background(#ffffff80).cornerRadius(8)"), pin + 1);
 }
 
 fn darkness(session: &mut Session, at: (f64, f64), scale: f64) -> [i32; 2] {
@@ -933,55 +1053,104 @@ fn darkness(session: &mut Session, at: (f64, f64), scale: f64) -> [i32; 2] {
     [session.capture().unwrap(), session.reference().unwrap()].map(pixel)
 }
 
+const BELOW: (f64, f64) = (100.0, 81.0);
+
+fn fade_out(session: &mut Session, name: &str, scale: f64, failures: &mut Vec<String>) {
+    let inside = (100.0, 74.0);
+    session.update(NOW).unwrap();
+    let (mut last, still) = (darkness(session, BELOW, scale), darkness(session, inside, scale));
+    session.set("on", &boolean(true)).unwrap();
+    session.update(NOW + 1.0).unwrap();
+    for moment in [0.25, 0.5, 0.75] {
+        session.seek(NOW + 1.0 + moment).unwrap();
+        session.check_against_fresh().unwrap_or_else(|e| panic!("{name}, {moment}: {e}"));
+        check_with(session, name, compare_near, edge_tolerance(4), failures);
+        let now = darkness(session, BELOW, scale);
+        if (0..2).any(|k| now[k] >= last[k] || now[k] == 0) {
+            failures.push(format!("{name}, {moment}: the shadow went from {last:?} to {now:?}"));
+        }
+        let within = darkness(session, inside, scale);
+        if (0..2).any(|k| within[k].abs_diff(still[k]) > 1) {
+            failures.push(format!("{name}, {moment}: the inside went from {still:?} to {within:?}"));
+        }
+        last = now;
+    }
+}
+
+fn is_gone(session: &mut Session, name: &str, scale: f64) {
+    session.update(NOW + 2.0).unwrap();
+    session.seek(NOW + 2.0).unwrap();
+    assert_eq!(session.next(), f64::INFINITY, "{name}");
+    assert_eq!(darkness(session, BELOW, scale), [0, 0], "{name}");
+    session.check_against_fresh().unwrap_or_else(|e| panic!("{name}, faded: {e}"));
+}
+
+fn leaves_no_visual(mut session: Session, mut plain: Session, name: &str, scale: f64, failures: &mut Vec<String>) {
+    fade_out(&mut session, name, scale, failures);
+    assert_eq!(session.next(), NOW + 2.0, "{name}");
+    is_gone(&mut session, name, scale);
+    plain.update(NOW).unwrap();
+    assert_eq!(session.visual_count(), plain.visual_count(), "{name}: a visual stays");
+}
+
+fn page_with_a_shadow(look: &str, shadow: &str) -> String {
+    format!(
+        r#"component Page(on: bool = false) {{
+    ZStack(alignment: .topLeading) {{
+        Rectangle().fill(#ffffff).frame(width: 200, height: 120)
+        VStack {{
+            HStack {{ Text("Text") }}
+                .justify(.center)
+                .frame(width: 120, height: 48){look}
+                .cornerRadius(8){shadow}
+                .animation(.linear(1), for: .all)
+        }}.padding(leading: 40, top: 32)
+    }}
+}}"#
+    )
+}
+
+const SHADED_LOOKS: [&str; 3] = ["", ".background(#e5393540)", ".background(#e53935)"];
+
 #[test]
-fn a_shadow_fades_out_and_leaves_no_visual() {
+fn a_shadow_whose_radius_goes_to_0_is_not_seen_any_more() {
+    let mut failures = Vec::new();
+    for (kind, look) in SHADED_LOOKS.into_iter().enumerate() {
+        for scale in [1.0, 1.25, 1.5] {
+            let name = format!("shrinking shadow {kind}@{scale}");
+            let shadow = ".shadow(.black.opacity(0.18), radius: on ? 0 : 12, y: (on ? 0 : 12) / 3)";
+            let mut session = open(&page_with_a_shadow(look, shadow), 200.0, 120.0, scale).unwrap();
+            fade_out(&mut session, &name, scale, &mut failures);
+            is_gone(&mut session, &name, scale);
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn a_shadow_of_an_old_page_fades_out_and_leaves_no_visual() {
     const LOOKS: [&str; 3] = ["", ".background(\"#e5393540\")", ".background(\"#e53935\")"];
     let mut failures = Vec::new();
     for (kind, look) in LOOKS.into_iter().enumerate() {
         for (way, shadow) in
-            ["on ? 0 : 12", "color: \"#000000\", radius: 12, y: 4, opacity: on ? 0 : 0.25"].into_iter().enumerate()
+            [".shadow(on ? 0 : 12)", ".shadow(color: \"#000000\", radius: 12, y: 4, opacity: on ? 0 : 0.25)"]
+                .into_iter()
+                .enumerate()
         {
             for scale in [1.0, 1.25, 1.5] {
-                let name = format!("fading shadow {kind}.{way}@{scale}");
-                let source = format!(
-                    r##"state on = false
+                let name = format!("old fading shadow {kind}.{way}@{scale}");
+                let [session, plain] = [shadow, ""].map(|shadow| {
+                    let source = format!(
+                        r##"state on = false
 ZStack(alignment: .topLeading) {{
     Rect().fill("#ffffff").frame(width: 200, height: 120)
-    VStack {{ HStack {{ Text("Text") }}.frame(width: 120, height: 48){look}.cornerRadius(8).shadow({shadow}).animation(duration: 1, curve: "linear") }}.padding(leading: 40, top: 32)
+    VStack {{ HStack {{ Text("Text") }}.frame(width: 120, height: 48){look}.cornerRadius(8){shadow}.animation(duration: 1, curve: "linear") }}.padding(leading: 40, top: 32)
 }}
 "##
-                );
-                let mut session = open(&source, 200.0, 120.0, scale).unwrap_or_else(|e| panic!("{name}: {e}"));
-                session.update(NOW).unwrap();
-                let (below, inside) = ((100.0, 81.0), (100.0, 74.0));
-                let (full, still) = (darkness(&mut session, below, scale), darkness(&mut session, inside, scale));
-                session.set("on", &boolean(true)).unwrap();
-                session.update(NOW + 1.0).unwrap();
-                let mut last = full;
-                for moment in [0.25, 0.5, 0.75] {
-                    session.seek(NOW + 1.0 + moment).unwrap();
-                    session.check_against_fresh().unwrap_or_else(|e| panic!("{name}, {moment}: {e}"));
-                    check_with(&mut session, &name, compare_near, edge_tolerance(4), &mut failures);
-                    let now = darkness(&mut session, below, scale);
-                    if (0..2).any(|k| now[k] >= last[k] || now[k] == 0) {
-                        failures.push(format!("{name}, {moment}: the shadow went from {last:?} to {now:?}"));
-                    }
-                    let within = darkness(&mut session, inside, scale);
-                    if (0..2).any(|k| within[k].abs_diff(still[k]) > 1) {
-                        failures.push(format!("{name}, {moment}: the inside went from {still:?} to {within:?}"));
-                    }
-                    last = now;
-                }
-                assert_eq!(session.next(), NOW + 2.0, "{name}");
-                session.update(NOW + 2.0).unwrap();
-                session.seek(NOW + 2.0).unwrap();
-                assert_eq!(session.next(), f64::INFINITY, "{name}");
-                assert_eq!(darkness(&mut session, below, scale), [0, 0], "{name}");
-                session.check_against_fresh().unwrap_or_else(|e| panic!("{name}, faded: {e}"));
-                let left = session.visual_count();
-                let mut plain = open(&source.replace(&format!(".shadow({shadow})"), ""), 200.0, 120.0, scale).unwrap();
-                plain.update(NOW).unwrap();
-                assert_eq!(left, plain.visual_count(), "{name}: a visual stays");
+                    );
+                    open_source(&source, 200.0, 120.0, scale).unwrap()
+                });
+                leaves_no_visual(session, plain, &name, scale, &mut failures);
             }
         }
     }
@@ -991,7 +1160,7 @@ ZStack(alignment: .topLeading) {{
 #[test]
 fn the_drop_of_a_row_that_keeps_its_corners_animates_no_path() {
     use loom_engine::ffi::{LOOM_POINTER_DOWN, LOOM_POINTER_MOVE, LOOM_POINTER_UP};
-    for row in ["", ".background(\"#ffffff80\")", ".background(\"#ffffff80\").cornerRadius(8)"] {
+    for row in ["", ".background(#ffffff80)", ".background(#ffffff80).cornerRadius(8)"] {
         let mut session = open(&list_of_rows("", row), WIDTH, HEIGHT, 1.5).unwrap_or_else(|e| panic!("{row}: {e}"));
         session.update(NOW).unwrap();
         press(&mut session, LOOM_POINTER_DOWN, 64.0, NOW + 0.1);
@@ -1015,16 +1184,23 @@ fn the_shadow_of_a_dropped_row_fades_while_it_lands() {
         for scale in [1.0, 1.25, 1.5] {
             let name = format!("landing row {}@{scale}", &row[1..]);
             let source = format!(
-                r##"state rows = range(3)
-ZStack(alignment: .topLeading) {{
-    Rect().fill("#ffffff").frame(width: 360, height: 640)
-    VStack(spacing: 40) {{
-        for r in rows key r {{
-            HStack {{ Spacer() }}.frame(width: 240, height: 48).background("{row}").cornerRadius(8)
-        }}.onMove {{ rows.move(from: from, to: to) }}
-    }}.padding(h: 60).padding(top: 40)
-}}
-"##
+                "component Page {{
+    state rows = range(3)
+    func move(key: int, next: int?) {{
+        rows.move(
+            from: rows.findIndex(r => r == key),
+            before: next == nil ? rows.count() : rows.findIndex(r => r == next)
+        )
+    }}
+    ZStack(alignment: .topLeading) {{
+        Rectangle().fill(#ffffff).frame(width: 360, height: 640)
+        VStack(spacing: 40) {{
+            for r in rows {{
+                HStack {{ Spacer() }}.frame(width: 240, height: 48).background({row}).cornerRadius(8)
+            }}.onMove {{ e => move(e.key, e.before) }}
+        }}.padding(h: 60, top: 40)
+    }}
+}}"
             );
             let mut session = open(&source, WIDTH, HEIGHT, scale).unwrap_or_else(|e| panic!("{name}: {e}"));
             session.update(NOW).unwrap();
@@ -1066,29 +1242,37 @@ fn a_lifted_row_is_solid_over_the_rows_it_passes_and_looks_as_it_does_at_rest() 
     let mut failures = Vec::new();
     for (page, color) in [(0xfff3_f3f3, "#ffffffb3"), (0xff20_2020, "#ffffff0d")] {
         for (row, list) in [
-            (
-                format!(".background(\"{color}\").cornerRadius(8).border(\"#80808040\", width: 1, background: .inner)"),
-                "",
-            ),
-            (format!(".gradient(colors: [\"{color}\", \"#1e88e520\"])"), ""),
+            (format!(".background({color}).cornerRadius(8).border(#80808040, 1, background: .inner)"), ""),
+            (format!(".background(.linear([{color}, #1e88e520]))"), ""),
             (String::new(), color),
         ] {
             for (scale, (top, by)) in
                 [1.0, 1.25, 1.5].into_iter().flat_map(|s| [(s, (144.0, -20.0)), (s, (40.0, 20.0))])
             {
                 let name = format!("solid row{row} in {list} on {page:08x} at {scale} moved by {by}");
-                let list = if list.is_empty() { String::new() } else { format!(".background(\"{list}\")") };
+                let list = if list.is_empty() { String::new() } else { format!(".background({list})") };
                 let source = format!(
-                    r##"state rows = range(3)
-ZStack(alignment: .topLeading) {{
-    Rect().fill("#{:06x}").frame(width: 360, height: 640)
-    VStack {{ VStack(spacing: 4) {{
-        for r in rows key r {{
-            HStack {{ Rect().fill(r == 1 ? "#3366cc" : "#cc3333").frame(width: 24, height: 24); Spacer() }}.padding(h: 12).frame(width: 240, height: 48){row}
-        }}.onMove {{ rows.move(from: from, to: to) }}
-    }}{list} }}.padding(h: 60).padding(top: 40)
-}}
-"##,
+                    "component Page {{
+    state rows = range(3)
+    func move(key: int, next: int?) {{
+        rows.move(
+            from: rows.findIndex(r => r == key),
+            before: next == nil ? rows.count() : rows.findIndex(r => r == next)
+        )
+    }}
+    ZStack(alignment: .topLeading) {{
+        Rectangle().fill(#{:06x}).frame(width: 360, height: 640)
+        VStack {{
+            VStack(spacing: 4) {{
+                for r in rows {{
+                    HStack {{ Rectangle().fill(r == 1 ? #3366cc : #cc3333).frame(width: 24, height: 24); Spacer() }}
+                        .padding(h: 12)
+                        .frame(width: 240, height: 48){row}
+                }}.onMove {{ e => move(e.key, e.before) }}
+            }}{list}
+        }}.padding(h: 60, top: 40)
+    }}
+}}",
                     page & 0xff_ffff
                 );
                 let mut session = open(&source, WIDTH, HEIGHT, scale).unwrap_or_else(|e| panic!("{name}: {e}"));
@@ -1136,24 +1320,34 @@ ZStack(alignment: .topLeading) {{
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
-const GLIDING_TEXTS: &str = r##"state step = 0
-let words = ["OHO", "HOHOHOHOHOHOHOHOHOH", "HOOOOOOH"]
-VStack(alignment: .leading, spacing: 0) {
-    Text(words[step]).animation(duration: 1, curve: "linear").frame(height: 40)
-    Text(words[step]).padding(8).background("#ddeeff").cornerRadius(6).animation(duration: 1, curve: "linear").frame(height: 40)
-    Text("HOH").textAlign(.center).frame(width: [100, 280, 160][step], height: 40).animation(duration: 1, curve: "linear")
-    VStack { Text(words[step]).animation(duration: 1, curve: "linear") }.frame(width: 340, height: 40)
-}.frame(width: 340, height: 160, alignment: .topLeading).background("#ffffff").layoutDirection(.leftToRight)
-"##;
+const GLIDING_TEXTS: &str = r#"let words = ["OHO", "HOHOHOHOHOHOHOHOHOH", "HOOOOOOH"]
+component Page(step: int = 0) {
+    VStack {
+        Text(words[step]).animation(.linear(1), for: .all).frame(height: 40)
+        Text(words[step])
+            .padding(8)
+            .background(#ddeeff)
+            .cornerRadius(6)
+            .animation(.linear(1), for: .all)
+            .frame(height: 40)
+        Text("HOH")
+            .textAlign(.center)
+            .frame(width: [100, 280, 160][step], height: 40)
+            .animation(.linear(1), for: .all)
+        VStack(alignment: .center) { Text(words[step]).animation(.linear(1), for: .all) }
+            .justify(.center)
+            .frame(width: 340, height: 40)
+    }.frame(width: 340, height: 160).background(#ffffff).direction(.leftToRight)
+}"#;
 
-const GLIDING_CONTROLS: &str = r##"state step = 0
-state level = 0.5
-state on = true
-VStack(alignment: .leading, spacing: 0) {
-    Slider(value: $level).frame(width: [100, 280, 160][step], height: 40).animation(duration: 1, curve: "linear")
-    Toggle(isOn: $on).frame(width: [100, 280, 160][step], height: 40).animation(duration: 1, curve: "linear")
-}.frame(width: 340, height: 80, alignment: .topLeading).background("#ffffff").layoutDirection(.leftToRight)
-"##;
+const GLIDING_CONTROLS: &str = "component Page(step: int = 0) {
+    state level = 0.5
+    state on = true
+    VStack {
+        Slider($level).frame(width: [100, 280, 160][step], height: 40).animation(.linear(1), for: .all)
+        Toggle($on).frame(width: [100, 280, 160][step], height: 40).animation(.linear(1), for: .all)
+    }.frame(width: 340, height: 80).background(#ffffff).direction(.leftToRight)
+}";
 
 fn dark_across(picture: &Picture, rows: std::ops::Range<u32>) -> (u32, u32) {
     let dark =
@@ -1211,46 +1405,68 @@ fn controls_keep_to_their_leading_edge_while_their_width_glides() {
     glide_both_ways(GLIDING_CONTROLS, 2, |session| session.set_controls(Controls::default()).unwrap(), |_| {});
 }
 
+fn a_path_stays_where_it_is(name: &str, open: impl Fn(f64) -> Session) {
+    let mut session = open(1.5);
+    session.update(NOW).unwrap();
+    session.set("step", &integer(1)).unwrap();
+    session.update(NOW + 1.0).unwrap();
+    session.check_against_fresh().unwrap();
+    let places = [0.0, 0.3, 0.7, 1.5].map(|moment| {
+        if moment > 1.0 {
+            session.update(NOW + 1.0 + moment).unwrap();
+        }
+        session.seek(NOW + 1.0 + moment).unwrap();
+        dark_across(&session.capture().unwrap(), 0..45)
+    });
+    assert!(
+        places.iter().all(|place| place.0.abs_diff(places[3].0) <= 1 && place.1.abs_diff(places[3].1) <= 1),
+        "{name}: {places:?}"
+    );
+}
+
 #[test]
 fn a_path_stays_where_it_is_while_its_width_glides() {
-    let source = r##"state step = 0
-VStack(alignment: .leading, spacing: 0) {
-    Rect("M0 0 L40 0 L20 30 Z").frame(width: [100, 280][step], height: 30).fill("#000000").animation(duration: 1, curve: "linear")
-}.frame(width: 340, height: 40, alignment: .topLeading).background("#ffffff").layoutDirection(.leftToRight)
-"##;
-    let flipped = source.replace(".animation", ".flipsForRightToLeft().animation");
-    for (page, direction) in [(source, ".leftToRight"), (source, ".rightToLeft"), (&flipped, ".rightToLeft")] {
-        let mut session = open(&page.replace(".leftToRight", direction), 340.0, 40.0, 1.5).unwrap();
-        session.update(NOW).unwrap();
-        session.set("step", &integer(1)).unwrap();
-        session.update(NOW + 1.0).unwrap();
-        session.check_against_fresh().unwrap();
-        let places = [0.0, 0.3, 0.7, 1.5].map(|moment| {
-            if moment > 1.0 {
-                session.update(NOW + 1.0 + moment).unwrap();
-            }
-            session.seek(NOW + 1.0 + moment).unwrap();
-            dark_across(&session.capture().unwrap(), 0..45)
-        });
-        assert!(
-            places.iter().all(|place| place.0.abs_diff(places[3].0) <= 1 && place.1.abs_diff(places[3].1) <= 1),
-            "{direction}, flipped {}: {places:?}",
-            page == flipped
+    for direction in ["leftToRight", "rightToLeft"] {
+        let page = format!(
+            r#"component Page(step: int = 0) {{
+    VStack {{
+        Path("M0 0 L40 0 L20 30 Z")
+            .frame(width: [100, 280][step], height: 30)
+            .fill(#000000)
+            .animation(.linear(1), for: .all)
+    }}.frame(width: 340, height: 40).background(#ffffff).direction(.{direction})
+}}"#
         );
+        a_path_stays_where_it_is(direction, |scale| open(&page, 340.0, 40.0, scale).unwrap());
     }
 }
 
 #[test]
-fn a_part_with_its_own_direction_stands_still_while_its_width_glides() {
+fn a_flipped_path_of_an_old_page_does_so_too() {
     let source = r##"state step = 0
-let words = ["OHO", "HOHOHOHOHOHOHOHOHOH", "HOOOOOOH"]
 VStack(alignment: .leading, spacing: 0) {
-    Text(words[step]).layoutDirection(.PART).animation(duration: 1, curve: "linear").frame(height: 40)
-    Text(words[step]).padding(8).background("#ddeeff").layoutDirection(.PART).animation(duration: 1, curve: "linear").frame(height: 40)
-}.frame(width: 340, height: 80, alignment: .topLeading).background("#ffffff").layoutDirection(.PAGE)
+    Rect("M0 0 L40 0 L20 30 Z").frame(width: [100, 280][step], height: 30).fill("#000000").flipsForRightToLeft().animation(duration: 1, curve: "linear")
+}.frame(width: 340, height: 40, alignment: .topLeading).background("#ffffff").layoutDirection(.rightToLeft)
 "##;
+    a_path_stays_where_it_is("flipped", |scale| open_source(source, 340.0, 40.0, scale).unwrap());
+}
+
+#[test]
+fn a_part_with_its_own_direction_stands_still_while_its_width_glides() {
+    let source = r#"let words = ["OHO", "HOHOHOHOHOHOHOHOHOH", "HOOOOOOH"]
+component Page(step: int = 0) {
+    VStack {
+        Text(words[step]).direction(.PART).animation(.linear(1), for: .all).frame(height: 40)
+        Text(words[step])
+            .padding(8)
+            .background(#ddeeff)
+            .direction(.PART)
+            .animation(.linear(1), for: .all)
+            .frame(height: 40)
+    }.frame(width: 340, height: 80).background(#ffffff).direction(.TURNED)
+}"#;
     for (page, part) in [("leftToRight", "rightToLeft"), ("rightToLeft", "leftToRight")] {
-        let mut session = open(&source.replace("PAGE", page).replace("PART", part), 340.0, 80.0, 1.0).unwrap();
+        let mut session = open(&source.replace("TURNED", page).replace("PART", part), 340.0, 80.0, 1.0).unwrap();
         session.update(NOW).unwrap();
         for step in [1, 2] {
             let since = NOW + 3.0 * step as f64;
@@ -1272,12 +1488,12 @@ VStack(alignment: .leading, spacing: 0) {
 
 #[test]
 fn a_visual_of_the_app_keeps_its_place_while_a_width_glides() {
-    let source = r##"state wide = false
-VStack(alignment: .leading, spacing: 0) {
-    Rect().frame(width: wide ? 280 : 100, height: 40).background("#eeeeee").animation(duration: 1, curve: "linear")
-    Rect().frame(width: 100, height: 40).background("#eeeeee")
-}.frame(width: 340, height: 80, alignment: .topLeading).background("#ffffff").layoutDirection(.leftToRight)
-"##;
+    let source = "component Page(wide: bool = false) {
+    VStack {
+        Rectangle().frame(width: wide ? 280 : 100, height: 40).fill(#eeeeee).animation(.linear(1), for: .all)
+        Rectangle().frame(width: 100, height: 40).fill(#eeeeee)
+    }.frame(width: 340, height: 80).background(#ffffff).direction(.leftToRight)
+}";
     for (direction, place) in [(".leftToRight", (10, 29)), (".rightToLeft", (310, 329))] {
         let turned = direction == ".rightToLeft";
         let at = |width: f64| {

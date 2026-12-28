@@ -82,22 +82,24 @@ fn growth(session: &mut Session) -> Memory {
 }
 
 fn rows(count: usize) -> String {
-    let mut source = String::from("title \"Rows\"\nstate on = false\nScroll {\n    VStack(spacing: 2) {\n");
+    let mut source = String::from(
+        "// converted\nextern image icon\ncomponent Page(on: bool = false) {\nScrollView {\n    VStack(spacing: 2) {\n",
+    );
     for i in 0..count {
         source += &format!(
             "        HStack(spacing: 4) {{\n            \
-             Rect().frame(width: 24, height: 24).background(\"#{:06x}\").cornerRadius(12).shadow(radius: 3)\n            \
-             Rect().frame(width: on ? 160 : 120, height: 12).gradient(colors: [\"#ff0000\", \"#0000ff\"], angle: {}).animation(.smooth)\n            \
-             Image(\"icon\").frame(width: 16, height: 16).foreground(on ? \"#e53935\" : \"#1e88e5\").animation(0.3)\n            \
-             Rect(\"M0 0 L12 0 L6 10 Z\").frame(width: 12, height: 10).fill(\"#6d4c41\").border(\"#000000\", width: 1)\n            \
-             Rect().frame(width: 40, height: 16).background(\"#ffffff\").border(\"#43a047\", width: on ? 3 : 1).cornerRadius(4).animation(.bouncy)\n            \
-             Text(on ? \"Row {i}, on\" : \"Row {i}\").foreground(on ? \"#e53935\" : \"#1e88e5\")\n        \
+             Rectangle().frame(width: 24, height: 24).fill(#{:06x}).cornerRadius(12).shadow(.black.opacity(0.18), radius: 3, y: 1)\n            \
+             Rectangle().frame(width: on ? 160 : 120, height: 12).fill(.linear([#ff0000, #0000ff], angle: {})).animation(.spring(duration: 0.5), for: .all)\n            \
+             Image(.icon).frame(width: 16, height: 16).foreground(on ? #e53935 : #1e88e5).animation(.easeOut(0.3), for: .all)\n            \
+             Path(\"M0 0 L12 0 L6 10 Z\").frame(width: 12, height: 10).fill(#6d4c41).stroke(#000000)\n            \
+             Rectangle().frame(width: 40, height: 16).fill(#ffffff).border(#43a047, on ? 3 : 1).cornerRadius(4).animation(.spring(duration: 0.5, bounce: 0.3), for: .all)\n            \
+             Text(on ? \"Row {i}, on\" : \"Row {i}\").foreground(on ? #e53935 : #1e88e5)\n        \
              }}\n",
             (i as u64).wrapping_mul(2_654_435_761) & 0xffffff,
             i % 90
         );
     }
-    source += "    }\n}\n";
+    source += "    }\n}\n}\n";
     source
 }
 

@@ -27,8 +27,8 @@ fn on(value: bool) -> LoomValue {
 #[test]
 #[ignore = "needs a compositor that is not dropping frames"]
 fn the_clock_maps_each_mark_to_the_target_time_of_its_frame() {
-    let mut session =
-        Session::open("title \"Clock\"\nVStack { Rect().frame(width: 10, height: 10) }\n", 100.0, 100.0, 1.0).unwrap();
+    let page = "// converted\ncomponent Page { VStack { Rectangle().frame(width: 10, height: 10) } }";
+    let mut session = Session::open(page, 100.0, 100.0, 1.0).unwrap();
     session.update(now()).unwrap();
     steady();
     assert!(session.live(1.5), "the clock did not anchor");
@@ -83,10 +83,10 @@ struct Case {
     keyed: bool,
 }
 
-const CASES: [Case; 6] = [
+const CASES: [Case; 5] = [
     Case {
         name: "bezier",
-        item: "Rect().frame(width: 20, height: 20).offset(x: on ? 100 : 0).animation(duration: 0.5, curve: \"easeInOut\")",
+        item: "Rectangle().frame(width: 20, height: 20).offset(x: on ? 100 : 0).animation(.easeInOut(0.5), for: .all)",
         probe: "v.Offset.X",
         model: "offset.x",
         tolerance: POINT,
@@ -95,7 +95,7 @@ const CASES: [Case; 6] = [
     },
     Case {
         name: "spring",
-        item: "Rect().frame(width: 20, height: 20).offset(x: on ? 100 : 0).animation(.bouncy)",
+        item: "Rectangle().frame(width: 20, height: 20).offset(x: on ? 100 : 0).animation(.spring(duration: 0.5, bounce: 0.3), for: .all)",
         probe: "v.Offset.X",
         model: "offset.x",
         tolerance: POINT,
@@ -104,6 +104,36 @@ const CASES: [Case; 6] = [
     },
     Case {
         name: "key frames",
+        item: "Rectangle().frame(width: 20, height: 20).keyframes(x: [0, 80, 30, 100], times: [0, 0.3, 0.6, 1], duration: 0.6, curve: .easeInOut, restart: on)",
+        probe: "v.Offset.X",
+        model: "offset.x",
+        tolerance: POINT,
+        seconds: 0.9,
+        keyed: true,
+    },
+    Case {
+        name: "width",
+        item: "Rectangle().frame(width: on ? 140 : 40, height: 20).animation(.spring(duration: 0.5), for: .all)",
+        probe: "v.Size.X",
+        model: "width",
+        tolerance: POINT,
+        seconds: 1.1,
+        keyed: false,
+    },
+    Case {
+        name: "opacity",
+        item: "Rectangle().frame(width: 20, height: 20).opacity(on ? 0.2 : 1).animation(.spring(duration: 0.5), for: .all)",
+        probe: "v.Opacity",
+        model: "opacity",
+        tolerance: 0.002,
+        seconds: 1.1,
+        keyed: false,
+    },
+];
+
+const OLD_KEY_FRAMES_WITH_CURVES: [Case; 2] = [
+    Case {
+        name: "curved key frames",
         item: "Rect().frame(width: 20, height: 20).keyframes(x: [0, 80, 30, 100], times: [0, 0.3, 0.6, 1], curves: [\"easeIn\", \"linear\", \"easeOut\"], duration: 0.6, restart: on)",
         probe: "v.Offset.X",
         model: "offset.x",
@@ -120,25 +150,15 @@ const CASES: [Case; 6] = [
         seconds: 1.1,
         keyed: true,
     },
-    Case {
-        name: "width",
-        item: "Rect().frame(width: on ? 140 : 40, height: 20).animation(.smooth)",
-        probe: "v.Size.X",
-        model: "width",
-        tolerance: POINT,
-        seconds: 1.1,
-        keyed: false,
-    },
-    Case {
-        name: "opacity",
-        item: "Rect().frame(width: 20, height: 20).opacity(on ? 0.2 : 1).animation(.spring)",
-        probe: "v.Opacity",
-        model: "opacity",
-        tolerance: 0.002,
-        seconds: 1.1,
-        keyed: false,
-    },
 ];
+
+fn page(case: &Case) -> String {
+    format!("// converted\ncomponent Page(on: bool = false) {{\n    VStack {{ {} }}\n}}\n", case.item)
+}
+
+fn old_page(case: &Case) -> String {
+    format!("title \"Timing\"\nstate on = false\nVStack {{\n    {}\n}}\n", case.item)
+}
 
 struct Outcome {
     period: f64,
@@ -150,9 +170,8 @@ struct Outcome {
     error: Option<String>,
 }
 
-fn play(case: &Case) -> Outcome {
-    let source = format!("title \"Timing\"\nstate on = false\nVStack {{\n    {}\n}}\n", case.item);
-    let mut session = Session::open(&source, 400.0, 100.0, 1.0).unwrap();
+fn play(case: &Case, page: &str) -> Outcome {
+    let mut session = Session::open(page, 400.0, 100.0, 1.0).unwrap();
     session.update(now()).unwrap();
     let period = steady();
     assert!(session.live(0.4), "{}: the clock did not anchor", case.name);
@@ -214,14 +233,16 @@ fn play(case: &Case) -> Outcome {
 #[ignore = "needs a compositor that is not dropping frames"]
 fn live_animations_match_the_model_from_one_frame_after_their_start() {
     let mut failures = Vec::new();
-    for case in &CASES {
-        let mut outcome = play(case);
+    let new = CASES.iter().map(|case| (case, page(case)));
+    let old = OLD_KEY_FRAMES_WITH_CURVES.iter().map(|case| (case, old_page(case)));
+    for (case, page) in new.chain(old) {
+        let mut outcome = play(case, &page);
         for _ in 0..2 {
             let period = steady();
             if outcome.error.is_none() || (outcome.period - period).abs() < period * 0.01 {
                 break;
             }
-            outcome = play(case);
+            outcome = play(case, &page);
         }
         println!(
             "{:<18} {:>4} frames at {:.3} ms, worst {:.5} at {:.1} ms, first frame {}, {} a frame late after a drop",

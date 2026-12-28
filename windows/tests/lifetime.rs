@@ -43,7 +43,15 @@ fn pages(folders: &[&str]) -> Vec<PathBuf> {
     pages
 }
 
-fn open(source: &str, scale: f64) -> Session {
+fn open(page: &str, scale: f64) -> Session {
+    open_source(&format!("// converted\n{page}"), scale)
+}
+
+fn open_file(page: &Path, scale: f64) -> Session {
+    open_source(&fs::read_to_string(page).unwrap(), scale)
+}
+
+fn open_source(source: &str, scale: f64) -> Session {
     loom_windows::image_folder(&root().join("tests/drawing/images"));
     Session::open(source, WIDTH, HEIGHT, scale).unwrap()
 }
@@ -87,7 +95,7 @@ fn a_lost_device_draws_every_surface_again() {
     let mut failures = Vec::new();
     for page in pages(&["pages", "edges", "text"]) {
         let name = format!("lost {}", stem(&page));
-        let mut session = open(&fs::read_to_string(&page).unwrap(), 1.5);
+        let mut session = open_file(&page, 1.5);
         let repaints = session.repaint_count();
         assert!(session.lose_device(), "{name}: the device was not removed");
         session.recover().unwrap_or_else(|e| panic!("{name}: {e}"));
@@ -96,8 +104,7 @@ fn a_lost_device_draws_every_surface_again() {
         failures.extend(differs(&mut session, &name, page_tolerance(&page)));
     }
 
-    let source = fs::read_to_string(root().join("tests/drawing/pages/rectangles.loom")).unwrap();
-    let mut session = open(&source, 1.25);
+    let mut session = open_file(&root().join("tests/drawing/pages/rectangles.loom"), 1.25);
     let repaints = session.repaint_count();
     assert!(session.lose_device());
     session.set("rows", &integer(5)).unwrap();
@@ -108,7 +115,15 @@ fn a_lost_device_draws_every_surface_again() {
     session.check_against_fresh().unwrap();
     failures.extend(differs(&mut session, "lost while changing", TOLERANCE));
 
-    let mut session = open("Segments(titles: [\"One\", \"Two\"], selected: 1).frame(width: 200)", 1.5);
+    let mut session = open(
+        r#"component Page {
+    Segments(1) {
+        Option(0) { Text("One") }
+        Option(1) { Text("Two") }
+    }.frame(width: 200)
+}"#,
+        1.5,
+    );
     session.set_controls(Controls::default()).unwrap();
     let before = session.capture().unwrap();
     assert!(session.lose_device());
@@ -120,20 +135,21 @@ fn a_lost_device_draws_every_surface_again() {
 
 #[test]
 fn a_page_that_changes_while_its_device_is_lost_draws_all_of_it() {
-    let source = r##"title "Lost"
-state n = 0
-VStack(spacing: 8) {
-    Text("First \(n)")
-    Text("Second \(n)")
-    Rect().frame(width: 40, height: 40).background(n > 0 ? "#c00000" : "#0000c0")
-    if n > 0 {
-        Rect().frame(width: 60, height: 20).background("#00a000")
-        Rect().frame(width: 60, height: 60).gradient(type: "conic", colors: ["#e53935", "#1e88e5", "#e53935"])
-        Text { Span("Hidden").spoiler() }
-        Image("photo").frame(width: 40, height: 40)
-    }
-}.frame(width: 360, height: 400)
-"##;
+    let source = r#"extern image photo
+
+component Page(n: int = 0) {
+    VStack(spacing: 8, alignment: .center) {
+        Text("First \(n)")
+        Text("Second \(n)")
+        Rectangle().frame(width: 40, height: 40).fill(n > 0 ? #c00000 : #0000c0)
+        if n > 0 {
+            Rectangle().frame(width: 60, height: 20).fill(#00a000)
+            Rectangle().frame(width: 60, height: 60).fill(.conic([#e53935, #1e88e5, #e53935]))
+            Text { Span("Hidden").spoiler() }
+            Image(.photo).frame(width: 40, height: 40)
+        }
+    }.justify(.center).frame(width: 360, height: 400)
+}"#;
     let _turn = removable_device();
     let mut session = open(source, 1.5);
     session.update(NOW).unwrap();
@@ -150,13 +166,12 @@ VStack(spacing: 8) {
 
 #[test]
 fn a_page_leaves_its_lost_device_to_whoever_replaces_it() {
-    let source = r##"title "Lost"
-state n = 0
-VStack(spacing: 8) {
-    Text("First \(n)")
-    Text { Span("Hidden").spoiler() }
-}.frame(width: 360, height: 400)
-"##;
+    let source = r#"component Page(n: int = 0) {
+    VStack(spacing: 8, alignment: .center) {
+        Text("First \(n)")
+        Text { Span("Hidden").spoiler() }
+    }.justify(.center).frame(width: 360, height: 400)
+}"#;
     let _turn = removable_device();
     let mut session = open(source, 1.5);
     session.update(NOW).unwrap();
@@ -173,10 +188,11 @@ VStack(spacing: 8) {
 
 #[test]
 fn the_dots_of_a_spoiler_move_again_after_a_lost_device() {
-    let source = r##"title "Lost"
-state n = 0
-VStack { Text { Span("Hidden \(n)").spoiler() } }.frame(width: 360, height: 400)
-"##;
+    let source = r#"component Page(n: int = 0) {
+    VStack(spacing: 8, alignment: .center) { Text { Span("Hidden \(n)").spoiler() } }
+        .justify(.center)
+        .frame(width: 360, height: 400)
+}"#;
     let _turn = removable_device();
     let mut session = open(source, 1.5);
     session.update(NOW).unwrap();
@@ -191,23 +207,34 @@ VStack { Text { Span("Hidden \(n)").spoiler() } }.frame(width: 360, height: 400)
     set_removable_device(false);
 }
 
-const PICTURES: &str = r##"title "Lost"
-state n = 0
-state chosen = 0
-VStack(spacing: 6) {
-    Text("First \(n)")
-    Rect().frame(width: 40, height: 20).background(n > 0 ? "#c00000" : "#0000c0")
-    if n > 0 {
-        Rect().frame(width: 60, height: 20).background("#00a000").shadow(color: "#000000", radius: 4, y: 2)
-        Rect().frame(width: 60, height: 60).gradient(type: "conic", colors: ["#e53935", "#1e88e5", "#e53935"])
-        Rect().frame(width: 60, height: 30).gradient(type: "linear", colors: ["#e53935", "#1e88e5"])
-        Image("photo").frame(width: 40, height: 40)
-        Text("Some \(n) more")
-        Segments(titles: ["One", "Two"], selected: 1).frame(width: 200)
-        ComboBox(titles: ["Left", "Right"], selected: $chosen).frame(width: 200)
-    }
-}.frame(width: 360, height: 640)
-"##;
+const PICTURES: &str = r#"extern image photo
+
+component Page(n: int = 0) {
+    state chosen = 0
+
+    VStack(spacing: 6, alignment: .center) {
+        Text("First \(n)")
+        Rectangle().frame(width: 40, height: 20).fill(n > 0 ? #c00000 : #0000c0)
+        if n > 0 {
+            Rectangle()
+                .frame(width: 60, height: 20)
+                .fill(#00a000)
+                .shadow(#000.opacity(0.18), radius: 4, y: 2)
+            Rectangle().frame(width: 60, height: 60).fill(.conic([#e53935, #1e88e5, #e53935]))
+            Rectangle().frame(width: 60, height: 30).fill(.linear([#e53935, #1e88e5]))
+            Image(.photo).frame(width: 40, height: 40)
+            Text("Some \(n) more")
+            Segments(1) {
+                Option(0) { Text("One") }
+                Option(1) { Text("Two") }
+            }.frame(width: 200)
+            ComboBox(chosen) {
+                Option(0) { Text("Left") }
+                Option(1) { Text("Right") }
+            }.frame(width: 200)
+        }
+    }.justify(.center).frame(width: 360, height: 640)
+}"#;
 
 fn pictures(n: i64) -> Session {
     let mut session = open(PICTURES, 1.5);
@@ -324,12 +351,12 @@ fn the_shared_device_stays_when_its_last_page_closes() {
 
 #[test]
 fn a_device_that_could_not_be_replaced_is_tried_again() {
-    let source = r##"title "Lost"
-VStack(spacing: 8) {
-    Text("First")
-    Rect().frame(width: 40, height: 40).cornerRadius(8).background("#0000c0")
-}.frame(width: 360, height: 400)
-"##;
+    let source = r#"component Page {
+    VStack(spacing: 8, alignment: .center) {
+        Text("First")
+        Rectangle().frame(width: 40, height: 40).cornerRadius(8).fill(#0000c0)
+    }.justify(.center).frame(width: 360, height: 400)
+}"#;
     let _turn = removable_device();
     let mut session = open(source, 1.5);
     session.update(NOW).unwrap();
@@ -342,16 +369,17 @@ VStack(spacing: 8) {
 
 #[test]
 fn a_page_draws_nothing_on_a_device_that_was_replaced_and_is_gone_again() {
-    let source = r##"title "Lost"
-state n = 0
-VStack(spacing: 8) {
-    Text("First \(n)")
-    if n > 0 {
-        Rect().frame(width: 60, height: 60).gradient(type: "conic", colors: ["#e53935", "#1e88e5", "#e53935"])
-        Image("photo").frame(width: 40, height: 40)
-    }
-}.frame(width: 360, height: 400)
-"##;
+    let source = r#"extern image photo
+
+component Page(n: int = 0) {
+    VStack(spacing: 8, alignment: .center) {
+        Text("First \(n)")
+        if n > 0 {
+            Rectangle().frame(width: 60, height: 60).fill(.conic([#e53935, #1e88e5, #e53935]))
+            Image(.photo).frame(width: 40, height: 40)
+        }
+    }.justify(.center).frame(width: 360, height: 400)
+}"#;
     let _turn = removable_device();
     let mut session = open(source, 1.5);
     session.update(NOW).unwrap();
@@ -373,7 +401,7 @@ fn a_new_scale_draws_what_a_view_opened_at_it_draws() {
     let mut failures = Vec::new();
     for page in pages(&["pages", "edges", "hairlines", "text"]) {
         let tolerance = page_tolerance(&page);
-        let mut session = open(&fs::read_to_string(&page).unwrap(), 1.0);
+        let mut session = open_file(&page, 1.0);
         for scale in [1.5, 2.0, 1.25, 1.0] {
             let name = format!("rescaled {}@{scale}", stem(&page));
             session.rescale(scale).unwrap_or_else(|e| panic!("{name}: {e}"));
@@ -382,7 +410,7 @@ fn a_new_scale_draws_what_a_view_opened_at_it_draws() {
         }
     }
     for page in pages(&["motion"]) {
-        let mut session = open(&fs::read_to_string(&page).unwrap(), 1.0);
+        let mut session = open_file(&page, 1.0);
         session.update(NOW).unwrap();
         session.set("on", &boolean(true)).unwrap();
         session.update(NOW + 1.0).unwrap();
@@ -399,13 +427,20 @@ fn a_new_scale_draws_what_a_view_opened_at_it_draws() {
 
 #[test]
 fn items_that_moved_together_stay_where_they_are_after_the_clock_starts_again() {
-    let source = r##"title "Clock"
-state on = false
-VStack(spacing: 8, alignment: .leading) {
-    Rect().frame(width: 40, height: 40).background("#c00000").offset(x: on ? 200 : 0).animation(duration: 0.5)
-    Rect().frame(width: 40, height: 40).background("#0000c0").offset(x: on ? 200 : 0).animation(duration: 0.5)
-}.frame(width: 320, height: 200)
-"##;
+    let source = r"component Page(on: bool = false) {
+    VStack(spacing: 8) {
+        Rectangle()
+            .frame(width: 40, height: 40)
+            .fill(#c00000)
+            .offset(x: on ? 200 : 0)
+            .animation(.ease(0.5), for: .all)
+        Rectangle()
+            .frame(width: 40, height: 40)
+            .fill(#0000c0)
+            .offset(x: on ? 200 : 0)
+            .animation(.ease(0.5), for: .all)
+    }.justify(.center).frame(width: 320, height: 200)
+}";
     let mut session = open(source, 1.0);
     session.update(NOW).unwrap();
     session.set("on", &boolean(true)).unwrap();
@@ -419,14 +454,22 @@ VStack(spacing: 8, alignment: .leading) {
 
 #[test]
 fn a_moving_item_that_changes_does_not_show_its_start_again() {
-    let source = r##"title "Change"
-state on = false
-state dim = false
-VStack(spacing: 8, alignment: .leading) {
-    Rect().frame(width: 40, height: 40).background("#c00000").opacity(dim ? 0.5 : 1).offset(x: on ? 200 : 0).animation(duration: 1, curve: "linear")
-    Rect().frame(width: 40, height: 40).background("#0000c0").cornerRadius(dim ? 10 : 0).offset(x: on ? 200 : 0).animation(duration: 2, curve: "linear")
-}.frame(width: 320, height: 200)
-"##;
+    let source = r"component Page(on: bool = false, dim: bool = false) {
+    VStack(spacing: 8) {
+        Rectangle()
+            .frame(width: 40, height: 40)
+            .fill(#c00000)
+            .opacity(dim ? 0.5 : 1)
+            .offset(x: on ? 200 : 0)
+            .animation(.linear(1), for: .all)
+        Rectangle()
+            .frame(width: 40, height: 40)
+            .fill(#0000c0)
+            .cornerRadius(dim ? 10 : 0)
+            .offset(x: on ? 200 : 0)
+            .animation(.linear(2), for: .all)
+    }.justify(.center).frame(width: 320, height: 200)
+}";
     let mut session = open(source, 1.0);
     session.update(NOW).unwrap();
     session.set("on", &boolean(true)).unwrap();

@@ -71,11 +71,20 @@ fn rows(count: usize) -> String {
         ("24, height: 24", "120, height: 14", "14, height: 11")
     };
     format!(
-        "title \"Rows\"\nVStack(spacing: 0) {{\n    for i in range({count}) key i {{\n        HStack(spacing: 8) {{\n            \
-         Rect(\"M20 0 L26 14 L40 14 L29 23 L33 38 L20 29 L7 38 L11 23 L0 14 L14 14 Z\").frame(width: {star}).fill(\"#fdd835\")\n            \
-         Rect(\"M0 10 C10 0 30 0 40 10 S70 20 80 10\").frame(width: {curve}).border(\"#1e88e5\", width: 2)\n            \
-         Rect(\"M0 6 L5 11 L14 0\").frame(width: {check}).border(\"#43a047\", width: 2).lineCap(\"round\").lineJoin(\"round\")\n        \
-         }}.padding(6)\n    }}\n}}\n"
+        r#"// converted
+component Page {{
+    VStack {{
+        for i in range({count}) {{
+            HStack(spacing: 8) {{
+                Path("M20 0 L26 14 L40 14 L29 23 L33 38 L20 29 L7 38 L11 23 L0 14 L14 14 Z")
+                    .frame(width: {star})
+                    .fill(#fdd835)
+                Path("M0 10 C10 0 30 0 40 10 S70 20 80 10").frame(width: {curve}).stroke(#1e88e5, width: 2)
+                Path("M0 6 L5 11 L14 0").frame(width: {check}).stroke(#43a047, width: 2, cap: .round, join: .round)
+            }}.padding(6)
+        }}
+    }}
+}}"#
     )
 }
 

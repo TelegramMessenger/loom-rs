@@ -32,7 +32,22 @@ fn private_bytes() -> usize {
 
 fn grid(animation: &str) -> String {
     format!(
-        "title \"Springs\"\nstate on = false\nVStack(spacing: 1) {{\n    for r in range(40) key r {{\n        HStack(spacing: 1) {{\n            for c in range(25) key c {{\n                Rect().frame(width: 12, height: 14).fill(\"#1e88e5\").offset(x: on ? 6 : 0, y: on ? 3 : 0).animation({animation})\n            }}\n        }}\n    }}\n}}\n"
+        r"// converted
+component Page(on: bool = false) {{
+    VStack(spacing: 1) {{
+        for r in range(40) {{
+            HStack(spacing: 1) {{
+                for c in range(25) {{
+                    Rectangle()
+                        .frame(width: 12, height: 14)
+                        .fill(#1e88e5)
+                        .offset(x: on ? 6 : 0, y: on ? 3 : 0)
+                        .animation({animation}, for: .all)
+                }}
+            }}
+        }}
+    }}
+}}"
     )
 }
 
@@ -61,7 +76,7 @@ fn spring_cost_on_1000_items() {
     for _ in 0..3 {
         for (i, &(name, way, steps)) in ways.iter().enumerate() {
             set_spring_way(way, steps);
-            let animation = if name == "none" { "duration: 0" } else { "stiffness: 100, damping: 2" };
+            let animation = if name == "none" { ".linear(0)" } else { ".spring(duration: 0.628, bounce: 0.9)" };
             let page = grid(animation);
             settle();
             let before = private_bytes();

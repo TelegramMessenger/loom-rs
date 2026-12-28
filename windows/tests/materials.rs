@@ -18,63 +18,78 @@ const RED: u32 = 0xffe53935;
 const GREEN: u32 = 0xff43a047;
 const CLEARER: u32 = 0x80e53935;
 
-const PAGE: &str = r##"title "Materials"
-state shown = true
-state round = false
-VStack(spacing: 8, alignment: .leading) {
-    if shown {
-        Rect().frame(width: 120, height: 40).background(.header)
-        Rect().frame(width: 120, height: 40).background(.header).cornerRadius(12)
-        Rect().frame(width: 120, height: 40).background(.header).border("#000000", width: 3, background: .inner)
-        Rect().frame(width: 120, height: 40).background(.header).cornerRadius(10).border("#000000", width: 2)
-        Rect().frame(width: 60, height: 60).fill(.header)
-        Circle().frame(width: 40, height: 40).fill(.header)
-        HStack { Text("Row") }.padding(8).background(.header).cornerRadius(round ? 4 : 16).animation(.smooth)
-    }
-    Rect().frame(width: 120, height: 20).background("#43a047")
-}
-"##;
+const PAGE: &str = r#"extern color header
 
-const SQUARE: &str = r##"title "Square"
-VStack(spacing: 8, alignment: .leading) {
-    Rect().frame(width: 120, height: 40).background(.header)
-    Rect().frame(width: 60, height: 60).fill(.header)
-    HStack { Text("Row") }.padding(8).background(.header)
-    Rect().frame(width: 120, height: 20).background(.other)
-}
-"##;
-
-const STRIPES: &str = r##"title "Stripes"
-ZStack(alignment: .top) {
-    VStack(spacing: 0) {
-        for n in range(12) key n {
-            Rect().frame(width: 360, height: 40).fill(n % 2 == 0 ? "#e53935" : "#1e88e5")
+component Page(shown: bool = true, round: bool = false) {
+    VStack(spacing: 8) {
+        if shown {
+            Rectangle().frame(width: 120, height: 40).fill(.header)
+            Rectangle().frame(width: 120, height: 40).fill(.header).cornerRadius(12)
+            Rectangle()
+                .frame(width: 120, height: 40)
+                .fill(.header)
+                .border(#000, 3, background: .inner)
+            Rectangle().frame(width: 120, height: 40).fill(.header).cornerRadius(10).border(#000, 2)
+            Rectangle().frame(width: 60, height: 60).fill(.header)
+            Circle().frame(width: 40, height: 40).fill(.header)
+            HStack(spacing: 8) { Text("Row") }
+                .padding(8)
+                .background(.header)
+                .cornerRadius(round ? 4 : 16)
+                .animation(.spring(duration: 0.5), for: .all)
         }
-    }
-    Rect().frame(width: 300, height: 120).background(.header)
-}
-"##;
+        Rectangle().frame(width: 120, height: 20).fill(#43a047)
+    }.justify(.center)
+}"#;
 
-const TWO_COLORS: &str = r##"title "Two colors"
-ZStack(alignment: .topLeading) {
-    HStack(spacing: 0) {
-        Rect().frame(width: 180, height: 200).fill("#000000")
-        Rect().frame(width: 180, height: 200).fill("#ffffff")
-    }
-    Rect().frame(width: 360, height: 200).background(.header)
-}
-"##;
+const SQUARE: &str = r#"extern color header, other
 
-const NARROW_STRIPES: &str = r##"title "Narrow stripes"
-ZStack(alignment: .topLeading) {
-    HStack(spacing: 0) {
-        for n in range(6) key n {
-            Rect().frame(width: 60, height: 200).fill(n % 2 == 0 ? "#000000" : "#ffffff")
+component Page {
+    VStack(spacing: 8) {
+        Rectangle().frame(width: 120, height: 40).fill(.header)
+        Rectangle().frame(width: 60, height: 60).fill(.header)
+        HStack(spacing: 8) { Text("Row") }.padding(8).background(.header)
+        Rectangle().frame(width: 120, height: 20).fill(.other)
+    }.justify(.center)
+}"#;
+
+const STRIPES: &str = r"extern color header
+
+component Page {
+    ZStack(alignment: .top) {
+        VStack(alignment: .center) {
+            for n in range(12) {
+                Rectangle().frame(width: 360, height: 40).fill(n % 2 == 0 ? #e53935 : #1e88e5)
+            }
         }
+        Rectangle().frame(width: 300, height: 120).fill(.header)
     }
-    Rect().frame(width: 360, height: 200).background(.header)
-}
-"##;
+}";
+
+const TWO_COLORS: &str = r"extern color header
+
+component Page {
+    ZStack(alignment: .topLeading) {
+        HStack {
+            Rectangle().frame(width: 180, height: 200).fill(#000)
+            Rectangle().frame(width: 180, height: 200).fill(#fff)
+        }
+        Rectangle().frame(width: 360, height: 200).fill(.header)
+    }
+}";
+
+const NARROW_STRIPES: &str = r"extern color header
+
+component Page {
+    ZStack(alignment: .topLeading) {
+        HStack {
+            for n in range(6) {
+                Rectangle().frame(width: 60, height: 200).fill(n % 2 == 0 ? #000 : #fff)
+            }
+        }
+        Rectangle().frame(width: 360, height: 200).fill(.header)
+    }
+}";
 
 static ONE_REMOVABLE_DEVICE_IN_A_PROCESS: Mutex<()> = Mutex::new(());
 
@@ -101,9 +116,9 @@ fn wear_until(session: &mut Session, theme: &[ThemeColor], settled: f64) {
     session.update(settled).unwrap();
 }
 
-fn open(source: &str, theme: &[ThemeColor], materials: &[Material]) -> Session {
+fn open(page: &str, theme: &[ThemeColor], materials: &[Material]) -> Session {
     loom_windows::image_folder(&root().join("tests/drawing/images"));
-    let mut session = Session::open(source, WIDTH, HEIGHT, 1.5).unwrap();
+    let mut session = Session::open(&format!("// converted\n{page}"), WIDTH, HEIGHT, 1.5).unwrap();
     session.set_materials(materials).unwrap();
     wear_until(&mut session, theme, NOW - 2.0);
     session
@@ -126,9 +141,8 @@ fn presenter_blur(tint: u32, saturation: f64) -> Material<'static> {
 }
 
 fn plain(behind: &str) -> String {
-    let under = format!("Rect().frame(width: 360, height: 200).fill(\"{behind}\")");
     format!(
-        "title \"Plain\"\nZStack(alignment: .topLeading) {{\n    {under}\n    Rect().frame(width: 300, height: 160).background(.header)\n}}\n"
+        "extern color header\ncomponent Page {{\n    ZStack(alignment: .topLeading) {{\n        Rectangle().frame(width: 360, height: 200).fill({behind})\n        Rectangle().frame(width: 300, height: 160).fill(.header)\n    }}\n}}\n"
     )
 }
 
@@ -401,8 +415,8 @@ fn a_kind_or_a_saturation_that_means_nothing_is_refused() {
 #[test]
 fn a_blur_costs_what_an_acrylic_does_in_a_thousand_rows() {
     for (corners, objects, visuals) in [("", 1002, 1001), (".cornerRadius(6)", 4002, 2001)] {
-        let row = format!("Rect().frame(width: 300, height: 20).background(.header){corners}");
-        let page = format!("title \"Rows\"\nVStack(spacing: 0) {{ for n in range(1000) key n {{ {row} }} }}\n");
+        let row = format!("Rectangle().frame(width: 300, height: 20).fill(.header){corners}");
+        let page = format!("extern color header\ncomponent Page {{ VStack {{ for n in range(1000) {{ {row} }} }} }}\n");
         let counts = |name, materials: &[Material]| {
             let session = open(&page, &header(FALLBACK, name), materials);
             (session.created_count(), session.visual_count())
@@ -417,7 +431,7 @@ fn a_blur_costs_what_an_acrylic_does_in_a_thousand_rows() {
 #[test]
 fn a_translucent_fallback_stays_translucent() {
     for corners in ["", ".cornerRadius(12)"] {
-        let page = STRIPES.replace(".background(.header)", &format!(".background(.header){corners}"));
+        let page = STRIPES.replace(".fill(.header)", &format!(".fill(.header){corners}"));
         let mut session = open(&page, &header(0x667a_8a96, "test"), &[presenter_blur(0x3400_0000, 1.7)]);
         session.set_materials(&[]).unwrap();
         let drawn = session.capture().unwrap();
