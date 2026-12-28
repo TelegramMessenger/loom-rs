@@ -123,7 +123,13 @@ impl Drop for Guard<'_> {
 #[derive(Default)]
 pub struct Answer {
     pub value: Option<Value>,
-    pub failure: Option<Rc<str>>,
+    pub failure: Option<Box<Failure>>,
+}
+
+#[derive(Default)]
+pub struct Failure {
+    pub whole: Option<Rc<str>>,
+    pub rows: Vec<(u64, Rc<str>)>,
 }
 
 pub const RECURSION: views::LoomFaultKind = 16;
@@ -158,7 +164,7 @@ struct AppHost {
     language: Box<str>,
     key: String,
     runs: Vec<LoomRun>,
-    refused: Option<Rc<str>>,
+    refused: Option<Box<Failure>>,
 }
 
 fn write_key(out: &mut String, v: &Value) {
@@ -266,7 +272,11 @@ impl Host for AppHost {
     }
 
     fn refused(&mut self) -> Option<Rc<str>> {
-        self.refused.take()
+        self.refused.as_mut()?.whole.take()
+    }
+
+    fn refused_rows(&mut self) -> Vec<(u64, Rc<str>)> {
+        self.refused.take().map(|refused| refused.rows).unwrap_or_default()
     }
 
     fn unsubscribe(&mut self, subscription: u64) {

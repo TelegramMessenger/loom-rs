@@ -44,6 +44,7 @@ mod tests {
         fn loom_abi_places() -> i32;
         fn loom_abi_context() -> i32;
         fn loom_abi_failed() -> i32;
+        fn loom_abi_row_failed() -> i32;
         fn loom_abi_link() -> i32;
         fn loom_abi_view() -> i32;
         fn loom_abi_fault(file: *const u8, size: usize) -> i32;
@@ -155,6 +156,11 @@ mod tests {
     }
 
     #[test]
+    fn c_says_that_one_row_failed() {
+        assert_eq!(unsafe { loom_abi_row_failed() }, 0, "the check that failed, by its line in tests/abi/c/port.c");
+    }
+
+    #[test]
     fn c_hears_of_a_mistake_in_the_page() {
         let source = "title \"A\"\nstate rows = [1, 2]\nstate n = 0\non read(i) { n = rows[i] }\non spin() { n = 1 }\nText(\"\\(rows[5])\")\n";
         let libraries = Libraries::standard();
@@ -229,7 +235,7 @@ mod tests {
 
     #[test]
     fn the_header_compiles_as_c_and_cpp() {
-        assert_eq!(unsafe { [loom_abi_header_c(), loom_abi_header_cpp()] }, [38; 2]);
-        assert_eq!(unsafe { [loom_views_header_c(), loom_views_header_cpp()] }, [38; 2]);
+        assert_eq!(unsafe { [loom_abi_header_c(), loom_abi_header_cpp()] }, [39; 2]);
+        assert_eq!(unsafe { [loom_views_header_c(), loom_views_header_cpp()] }, [39; 2]);
     }
 }

@@ -931,7 +931,21 @@ pub unsafe extern "C" fn loom_answer_failed(answer: *mut LoomAnswer, message: Lo
             return;
         }
         let words = unsafe { bytes(message) }.map_or_else(Default::default, String::from_utf8_lossy);
-        unsafe { *answer.cast::<view::Answer>() = view::Answer { value: None, failure: Some(words.into()) } };
+        let answer = unsafe { &mut *answer.cast::<view::Answer>() };
+        answer.value = None;
+        answer.failure.get_or_insert_default().whole = Some(words.into());
+    })
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn loom_answer_row_failed(answer: *mut LoomAnswer, index: u64, message: LoomString) {
+    caught(ptr::null_mut(), (), || {
+        if answer.is_null() {
+            return;
+        }
+        let words = unsafe { bytes(message) }.map_or_else(Default::default, String::from_utf8_lossy);
+        let answer = unsafe { &mut *answer.cast::<view::Answer>() };
+        answer.failure.get_or_insert_default().rows.push((index, words.into()));
     })
 }
 

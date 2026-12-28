@@ -21,6 +21,7 @@ struct App {
     asked: Rc<Cell<u32>>,
     refused: Rc<Cell<bool>>,
     read: Rc<RefCell<Vec<(u64, u64)>>>,
+    bad: Rc<RefCell<Vec<u64>>>,
 }
 
 impl App {
@@ -76,6 +77,13 @@ impl Host for App {
 
     fn refused(&mut self) -> Option<Rc<str>> {
         self.refused.take().then(|| "no database".into())
+    }
+
+    fn refused_rows(&mut self) -> Vec<(u64, Rc<str>)> {
+        let Some(&(first, count)) = self.read.borrow().last() else { return Vec::new() };
+        let bad = self.bad.borrow();
+        let bad = bad.iter().filter(|&&row| (first..first + count).contains(&row));
+        bad.map(|row| (row - first, format!("row {row}").into())).collect()
     }
 }
 
@@ -914,4 +922,122 @@ fn a_row_s_action_goes_on_after_a_wait_when_the_key_of_another_row_fails() {
         assert_eq!(app.told(), [""; 0], "{key}");
         assert!(page.did().contains("end"), "{key}");
     }
+}
+
+fn left_out(rows: impl IntoIterator<Item = u64>) -> Vec<String> {
+    rows.into_iter().map(|row| format!("App stops Boundary 0 row {row}")).collect()
+}
+
+fn ids(page: &Shown) -> Vec<(String, u64)> {
+    let ids = page.view.drawing().unwrap();
+    let is_text = |entry: &&loom_page::drawing::Entry| matches!(ids.look(entry).content, Content::Text(_));
+    texts(page).into_iter().zip(ids.entries().iter().filter(is_text).map(|entry| entry.id)).collect()
+}
+
+#[test]
+fn a_row_that_the_app_can_t_read_leaves_the_others() {
+    for outside in ["VStack", "List"] {
+        for rows in ["for r in all key r", "for r, i in all key i", "for r in all"] {
+            let source = format!(
+                "component Main(all: [int] = [], n: int = 0) {{
+                    {outside} {{ {rows} {{ Text(\"r\\(r)\").frame(height: 40) }} }} Text(\"n\\(n)\") }}"
+            );
+            for document in [document(&source), without_places(&source)] {
+                let app = App::default();
+                app.bad.replace(vec![1]);
+                let mut page = port(document, &app, &[("all", long(4, 1))]);
+                assert_eq!(texts(&page), ["r0", "r2", "r3", "n0"], "{outside} {rows}");
+                assert_eq!(app.told(), left_out([1]), "{outside} {rows}");
+                let before = ids(&page);
+                page.set("n", Value::Int(1));
+                page.wait(1.0);
+                assert_eq!((texts(&page).len(), app.told()), (4, vec![]), "{outside} {rows}: told once");
+                let read_again = |page: &mut Shown| {
+                    page.view.rows_changed(1, &[(1, 1, 1)]).unwrap();
+                    page.update();
+                };
+                read_again(&mut page);
+                assert_eq!((texts(&page).len(), app.told()), (4, left_out([1])), "{outside} {rows}: it failed again");
+                app.bad.take();
+                read_again(&mut page);
+                assert_eq!(texts(&page), ["r0", "r1", "r2", "r3", "n1"], "{outside} {rows}");
+                let after = ids(&page);
+                assert_eq!([&after[0], &after[2], &after[3]], [&before[0], &before[1], &before[2]], "{outside} {rows}");
+            }
+        }
+    }
+}
+
+#[test]
+fn each_of_many_rows_that_fail_is_told() {
+    for outside in ["VStack", "List"] {
+        let source = format!(
+            "component Main(all: [int] = []) {{ {outside} {{ for r in all key r {{ Text(\"r\\(r)\").frame(height: 1) }} }} }}"
+        );
+        let app = App::default();
+        app.bad.replace((0..600).filter(|row| row % 3 != 0).collect());
+        let page = port(document(&source), &app, &[("all", long(600, 1))]);
+        let shown = texts(&page).len();
+        assert!(shown > 60 && texts(&page).iter().take(3).eq(["r0", "r3", "r6"]), "{outside} {shown}");
+        let told = app.told();
+        let mut once = told.clone();
+        once.sort();
+        once.dedup();
+        assert!(once.len() == told.len() && told.len() > 100, "{outside} {}", told.len());
+        assert!(outside == "List" || (shown, told.len()) == (200, 400), "{outside} {shown} {}", told.len());
+    }
+}
+
+#[test]
+fn a_row_that_fails_and_comes_back_keeps_the_states_of_the_others() {
+    let source = "component Main(all: [int] = []) { state on: [int] = []
+        List { for r in all key r { Text(\"r\\(r) \\(on.contains(r))\").frame(height: 40).onTap { on.append(r) } } } }";
+    let app = App::default();
+    let mut page = port(document(source), &app, &[("all", long(4, 1))]);
+    let before = ids(&page);
+    page.click("r2 false");
+    app.bad.replace(vec![1]);
+    page.view.rows_changed(1, &[(1, 1, 1)]).unwrap();
+    page.update();
+    assert_eq!(
+        (texts(&page), app.told()),
+        (["r0 false", "r2 true", "r3 false"].map(str::to_owned).to_vec(), left_out([1]))
+    );
+    let now = ids(&page);
+    assert_eq!([now[0].1, now[1].1, now[2].1], [before[0].1, before[2].1, before[3].1]);
+    app.bad.take();
+    page.view.rows_changed(1, &[(1, 1, 1)]).unwrap();
+    page.update();
+    assert_eq!(texts(&page), ["r0 false", "r1 false", "r2 true", "r3 false"]);
+}
+
+#[test]
+fn a_moved_row_stands_before_the_next_one_that_can_be_read() {
+    let source = "component Main(all: [int] = []) {
+        List { for r in all key r { Text(\"r\\(r)\").id(\"\\(r)\").frame(height: 400) }.onMove { e => save(e.key); save(e.before ?? 0) } } }";
+    for (bad, to, before) in
+        [(vec![2], 1, 3), (vec![3001], 3000, 3002), (vec![3001, 3002, 3003], 3000, 3004), (vec![3998, 3999], 3997, 0)]
+    {
+        let app = App::default();
+        app.bad.replace(bad.clone());
+        let mut page = port(document(source), &app, &[("all", long(4000, 1))]);
+        app.told();
+        page.view.move_row("0", to).unwrap();
+        page.update();
+        assert_eq!(page.did(), format!("save[Int(0)]\nsave[Int({before})]\n"), "{bad:?}");
+        assert!(app.told().iter().all(|told| told.starts_with("App stops Boundary")), "{bad:?}");
+    }
+}
+
+#[test]
+fn a_read_that_fails_whole_is_told_once_for_all_its_rows() {
+    let source = "component Main(all: [int] = []) { VStack { for r in all key r { Text(\"r\\(r)\") } } }";
+    let app = App::default();
+    app.fails.set(true);
+    app.bad.replace(vec![1, 2]);
+    let mut page = port(document(source), &app, &[("all", long(4, 1))]);
+    assert_eq!((texts(&page).len(), app.told()), (0, vec!["App stops Boundary 0 no database".to_owned()]));
+    app.fails.set(false);
+    page.set("all", long(4, 2));
+    assert_eq!((texts(&page), app.told()), (vec!["r0".to_owned(), "r3".to_owned()], left_out([1, 2])));
 }

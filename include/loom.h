@@ -13,7 +13,7 @@ extern "C" {
 #endif
 
 // Grows with every change to this file. loom_context_create fails when the app and the engine disagree.
-#define LOOM_INTERFACE 38
+#define LOOM_INTERFACE 39
 
 // Never reused while its context lives. 0 is none. Models in a 3D scene share them with items.
 typedef uint64_t LoomId;
@@ -822,6 +822,12 @@ void loom_answer(LoomAnswer* answer, const LoomValue* value);
 // as its `details`, and it stops what asked, also in a page whose file doesn't say where its mistakes can be; elsewhere
 // it is as no answer. Of the two, the last one called counts.
 void loom_answer_failed(LoomAnswer* answer, LoomString message);
+// Beside loom_answer, before or after it, when the app's code failed for one row that `read_rows` asked for: the one at
+// `first + index`. What the answer has in its place isn't read, and the other rows count. That row alone is left out until
+// it is read again, such as after loom_port_rows_changed, with a LOOM_FAULT_APP and `message` as its `details`, told once
+// for each read that fails. An `index` that wasn't asked for does nothing, nor does any in the answer to something else.
+// After loom_answer_failed, all rows failed.
+void loom_answer_row_failed(LoomAnswer* answer, uint64_t index, LoomString message);
 
 typedef uint32_t LoomRowPlace;
 enum {
@@ -848,7 +854,7 @@ enum {
     // Too many steps, of an expression or of the loops in an action. Of those, `at` is the one that last went round, which
     // can have ended since.
     LOOM_FAULT_STEPS,
-    LOOM_FAULT_APP,       // the app's own code, by loom_answer_failed
+    LOOM_FAULT_APP,       // the app's own code, by loom_answer_failed or loom_answer_row_failed
     LOOM_FAULT_ENGINE     // a mistake in the engine
 };
 
@@ -880,15 +886,15 @@ typedef struct LoomFault {
     // library put a panic hook of its own in place of the engine's and doesn't call that one.
     LoomSource engine;
     LoomString message; // the same text for every fault of this kind
-    // Such as "index 7, 3 items", what loom_answer_failed said, or the text of a panic. It can quote the page's data or
-    // what a user wrote, so it isn't for a report that leaves the device.
+    // Such as "index 7, 3 items", what the app said in a failed answer, or the text of a panic. It can quote the page's
+    // data or what a user wrote, so it isn't for a report that leaves the device.
     LoomString details;
 } LoomFault;
 
 // One set for all roots and ports of a context. None of these may call the context, about any root or port: such a call
-// fails with LOOM_BAD_CALL and does nothing, or finds nothing. loom_answer, loom_answer_failed, loom_event_free and what
-// works on any thread can always be called, and `measure` has an exception. None may throw or unwind into the engine:
-// that ends the app.
+// fails with LOOM_BAD_CALL and does nothing, or finds nothing. loom_answer, loom_answer_failed,
+// loom_answer_row_failed, loom_event_free and what works on any thread can always be called, and `measure` has an
+// exception. None may throw or unwind into the engine: that ends the app.
 typedef struct LoomApp {
     void* context;
 

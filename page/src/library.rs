@@ -170,6 +170,10 @@ impl Host for Environment {
         Some(words)
     }
 
+    fn refused_rows(&mut self) -> Vec<(u64, Rc<str>)> {
+        self.app.refused_rows()
+    }
+
     fn ask(&mut self, function: u32, args: &[Value]) -> Option<Value> {
         let value = self.call(function, args);
         if self.refused().is_some() { None } else { Some(value) }

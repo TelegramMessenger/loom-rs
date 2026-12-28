@@ -6,7 +6,7 @@ use loom_page::curve::Shape;
 
 pub mod views;
 
-pub const LOOM_INTERFACE: u32 = 38;
+pub const LOOM_INTERFACE: u32 = 39;
 
 pub type LoomId = u64;
 

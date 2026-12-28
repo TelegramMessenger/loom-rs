@@ -108,7 +108,10 @@ pub unsafe extern "C" fn loom_answer(answer: *mut LoomAnswer, value: *const Loom
             return;
         }
         let answer = unsafe { &mut *answer.cast::<view::Answer>() };
-        *answer = view::Answer { value: unsafe { view::from_app(value) }, failure: None };
+        answer.value = unsafe { view::from_app(value) };
+        if let Some(failure) = &mut answer.failure {
+            failure.whole = None;
+        }
     })
 }
 

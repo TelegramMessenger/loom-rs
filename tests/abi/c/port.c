@@ -199,3 +199,85 @@ int loom_abi_failed(void) {
     loom_page_free(page);
     return 0;
 }
+
+typedef struct Rows {
+    uint64_t failing;
+    int faults;
+    bool is_right, fails_first;
+} Rows;
+
+static void read_most_rows(void* context, const LoomCaller* caller, uint64_t list, uint64_t first, uint64_t count,
+                           LoomAnswer* answer) {
+    (void)caller;
+    (void)list;
+    Rows* rows = context;
+    LoomValue read[16] = {{0}};
+    size_t size = 0;
+    for (; size < count && size < 16; ++size) {
+        read[size].kind = LOOM_VALUE_INT;
+        read[size].as.integer = (int64_t)(first + size);
+    }
+    LoomValue all = {.kind = LOOM_VALUE_ITEMS, .as.items = {read, size}};
+    if (!rows->fails_first) {
+        loom_answer(answer, &all);
+    }
+    if (rows->failing >= first && rows->failing < first + count) {
+        loom_answer_row_failed(answer, rows->failing - first, text("offline"));
+    }
+    loom_answer_row_failed(answer, count, text("not asked for"));
+    if (rows->fails_first) {
+        loom_answer(answer, &all);
+    }
+}
+
+static void hear_row(void* context, const LoomFault* told) {
+    Rows* rows = context;
+    rows->faults++;
+    rows->is_right = told->kind == LOOM_FAULT_APP && told->stops == LOOM_STOPS_BOUNDARY && told->tag == 6 &&
+                     told->details.size == 7 && memcmp(told->details.data, "offline", 7) == 0;
+}
+
+static size_t shown_rows(const LoomUpdate* update) {
+    size_t shown = 0;
+    for (size_t i = 0; i < update->frame->ports[0].place_count; ++i) {
+        shown += update->frame->ports[0].places[i].item->kind == LOOM_ITEM_TEXT;
+    }
+    loom_frame_free(update->frame);
+    return shown;
+}
+
+int loom_abi_row_failed(void) {
+    LoomNamedColor color = {.name = text("text"), .color = 0xff000000};
+    LoomEnvironment environment = {.colors = &color, .color_count = 1};
+    LoomRootSettings settings = {.scale = 1.0, .active = true};
+    LoomCompile compile = {
+        .source = text("title \"T\"\nstate all = []\nList { for r in all key r { Text(\"r\\(r)\") } }\n")};
+    LoomValue all = {.kind = LOOM_VALUE_LONG_LIST, .as.long_list = {.id = 7, .size = 4}};
+    LoomRowChange changed = {1, 1, 1};
+    LoomPage* page = NULL;
+    CHECK(loom_page_compile(&compile, &page) == LOOM_OK);
+    for (int fails_first = 0; fails_first < 2; ++fails_first) {
+        Rows rows = {.failing = 1, .fails_first = fails_first != 0};
+        LoomApp app = {.context = &rows, .read_rows = read_most_rows, .measure_text = measure_text, .fault = hear_row};
+        LoomContext* context = NULL;
+        LoomRoot root = 0;
+        LoomPort port = 0;
+        const LoomUpdate* update = NULL;
+        CHECK(loom_context_create(LOOM_INTERFACE, &app, &context) == LOOM_OK);
+        CHECK(loom_context_environment(context, &environment) == LOOM_OK);
+        CHECK(loom_root_create(context, &settings, &root) == LOOM_OK);
+        CHECK(loom_port_create(context, root, page, 6, &port) == LOOM_OK);
+        CHECK(loom_port_resize(context, port, 100.0, 500.0) == LOOM_OK);
+        CHECK(loom_port_set(context, port, 1.0, text("all"), &all) == LOOM_OK);
+        CHECK(loom_root_update(context, root, 1.0, 1.0, &update) == LOOM_OK);
+        CHECK(shown_rows(update) == 3 && rows.faults == 1 && rows.is_right);
+        rows.failing = UINT64_MAX;
+        CHECK(loom_port_rows_changed(context, port, 2.0, 7, &changed, 1) == LOOM_OK);
+        CHECK(loom_root_update(context, root, 2.0, 2.0, &update) == LOOM_OK);
+        CHECK(shown_rows(update) == 4 && rows.faults == 1);
+        CHECK(loom_context_free(context) == LOOM_OK);
+    }
+    loom_answer_row_failed(NULL, 0, text("nothing"));
+    loom_page_free(page);
+    return 0;
+}

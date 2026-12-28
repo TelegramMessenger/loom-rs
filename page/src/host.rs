@@ -104,6 +104,10 @@ pub trait Host {
         None
     }
 
+    fn refused_rows(&mut self) -> Vec<(u64, Rc<str>)> {
+        Vec::new()
+    }
+
     fn ask(&mut self, function: u32, args: &[Value]) -> Option<Value> {
         Some(self.call(function, args))
     }

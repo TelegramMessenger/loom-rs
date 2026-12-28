@@ -736,14 +736,39 @@ pub(crate) const REFUSED_SOURCES: u32 = 1 << 30;
 pub(crate) const SOURCES: u32 = 1 << 31;
 const ROW: u32 = u32::MAX;
 const REFUSED: u64 = u64::MAX;
-const REFUSALS: usize = 16;
+const REFUSALS: usize = COLLECTION_ITEMS;
+const ALONE: u64 = 1 << 63;
 
 #[derive(Default)]
 struct Stopped {
     failing: BTreeMap<(u32, u32), Option<Box<Mistake>>>,
     shut: BTreeMap<u32, Shut>,
-    refusals: Vec<(u64, Box<Mistake>)>,
+    refusals: BTreeMap<u64, Box<Mistake>>,
     refused: u64,
+}
+
+impl Stopped {
+    fn refuse(&mut self, kind: u64, mistake: Option<Box<Mistake>>) -> u64 {
+        self.refused += 1;
+        if self.refusals.len() == REFUSALS {
+            self.refusals.pop_first();
+        }
+        let number = self.refused | kind;
+        self.refusals.extend(mistake.map(|mistake| (number, mistake)));
+        number
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn refuse_rows(&mut self, rows: &mut Vec<Value>, refused: Vec<(u64, Rc<str>)>, count: u64) {
+        for (index, words) in refused.into_iter().filter(|&(index, _)| index < count) {
+            let index = index as usize;
+            if rows.len() <= index {
+                rows.resize(index + 1, Value::Null);
+            }
+            rows[index] = refused_row(self.refuse(ALONE, Some(Box::new(Mistake::of_the_app(&words)))));
+        }
+    }
 }
 
 struct Shut {
@@ -758,7 +783,7 @@ struct Reason {
 }
 
 fn refused_key() -> Value {
-    Value::LongList(Rc::new(LongList { id: REFUSED, len: 0, version: 0 }))
+    refused_row(0)
 }
 
 fn refusal(value: &Value) -> Option<u64> {
@@ -766,6 +791,10 @@ fn refusal(value: &Value) -> Option<u64> {
         Value::LongList(l) if l.id == REFUSED => Some(l.version),
         _ => None,
     }
+}
+
+fn refused_row(number: u64) -> Value {
+    Value::LongList(Rc::new(LongList { id: REFUSED, len: 0, version: number }))
 }
 
 struct Item {
@@ -1115,8 +1144,14 @@ impl Items {
         let Some(stopped) = &mut self.stopped else { return };
         let failed = match refused {
             Some(number) => {
-                let first = stopped.refusals.iter().position(|r| r.0 == number);
-                Some(first.map(|at| stopped.refusals.swap_remove(at).1))
+                let mistake = stopped.refusals.remove(&number);
+                if number & ALONE != 0
+                    && mistake.is_some()
+                    && let Some(shut) = stopped.shut.get_mut(&row)
+                {
+                    shut.told = None;
+                }
+                Some(mistake)
             }
             None => mistake.map(Some),
         };
@@ -1214,6 +1249,7 @@ impl Items {
                 self.flag(item, CHILDREN);
             }
         }
+        stopped.refusals.clear();
         self.is_failing = !stopped.failing.is_empty();
         self.stopped = Some(stopped);
     }
@@ -2147,19 +2183,19 @@ impl Items {
     }
 
     fn read_app(&mut self, cx: &mut Cx, list: u64, first: u64, count: u64) -> Vec<Value> {
-        let rows = cx.machine.host().read_rows(list, first, count);
+        let mut rows = cx.machine.host().read_rows(list, first, count);
         let Some(stopped) = &mut self.stopped else { return rows };
         if cx.machine.host().refused().is_none() {
+            let refused = cx.machine.host().refused_rows();
+            if !refused.is_empty() {
+                cx.machine.note_refused();
+                stopped.refuse_rows(&mut rows, refused, count);
+            }
             return rows;
         }
         cx.machine.note_refused();
-        stopped.refused += 1;
-        if stopped.refusals.len() == REFUSALS {
-            stopped.refusals.remove(0);
-        }
-        stopped.refusals.extend(cx.machine.take_mistake().map(|mistake| (stopped.refused, mistake)));
-        let row = Value::LongList(Rc::new(LongList { id: REFUSED, len: 0, version: stopped.refused }));
-        vec![row; count as usize]
+        let number = stopped.refuse(0, cx.machine.take_mistake());
+        vec![refused_row(number); count as usize]
     }
 
     fn items_of(&mut self, cx: &mut Cx, value: Value) -> Vec<Value> {
@@ -2221,8 +2257,13 @@ impl Items {
             self.prefix(cx, at);
             for row in rows {
                 if let Some(number) = refusal(&row) {
-                    let refusals = self.stopped.iter_mut().flat_map(|stopped| &mut stopped.refusals);
-                    why = refusals.filter(|r| r.0 == number).map(|r| r.1.clone()).next();
+                    let refusal = self.stopped.as_ref().and_then(|stopped| stopped.refusals.get(&number));
+                    if number & ALONE != 0 {
+                        why = why.or_else(|| refusal.cloned());
+                        index += 1;
+                        continue;
+                    }
+                    why = refusal.cloned();
                     index = u64::MAX;
                     break;
                 }
