@@ -443,7 +443,6 @@ fn length_lost_by(edits: u64) -> f64 {
 }
 
 #[test]
-#[should_panic(expected = "A7: 32 separate edits change the length by 4803, and 33 by 216625")]
 fn many_separate_edits_keep_the_heights_of_the_rows_between() {
     let (few, more) = (length_lost_by(32), length_lost_by(33));
     assert!(more <= 2.0 * few, "A7: 32 separate edits change the length by {few}, and 33 by {more}");

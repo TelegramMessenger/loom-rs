@@ -22,7 +22,6 @@ use instances::{Bodies, Instances, Opened};
 
 pub const NO_ITEM: u32 = u32::MAX;
 pub const OWNED: u64 = 1 << 63;
-const SPLICES: usize = 32;
 const NONE: u32 = u32::MAX;
 const KEY_ITEM: u32 = NONE;
 const KEY_FIXED: u32 = NONE - 1;
@@ -407,6 +406,34 @@ fn moved_to(segments: &[Piece], old: u64) -> Option<u64> {
 }
 
 pub(crate) fn edited(len: u64, changes: &[(u64, u64, u64)]) -> Vec<Piece> {
+    edited_downwards(len, changes).unwrap_or_else(|| edited_anywhere(len, changes))
+}
+
+fn edited_downwards(len: u64, changes: &[(u64, u64, u64)]) -> Option<Vec<Piece>> {
+    let mut pieces: Vec<Piece> = Vec::with_capacity(2 * changes.len() + 1);
+    let (mut old, mut new) = (0, 0);
+    for &(first, removed, added) in changes {
+        let kept = first.checked_sub(new)?;
+        if kept + removed > len - old {
+            return None;
+        }
+        if kept > 0 {
+            pieces.push((true, old, kept));
+        }
+        match pieces.last_mut().filter(|last| !last.0) {
+            _ if added == 0 => {}
+            Some(last) => last.2 += added,
+            None => pieces.push((false, 0, added)),
+        }
+        (old, new) = (old + kept + removed, first + added);
+    }
+    if len > old {
+        pieces.push((true, old, len - old));
+    }
+    Some(pieces)
+}
+
+fn edited_anywhere(len: u64, changes: &[(u64, u64, u64)]) -> Vec<Piece> {
     let mut blocks = vec![(len, vec![(true, 0, len)])];
     for &(first, removed, added) in changes {
         replace(&mut blocks, first, removed, added);
@@ -456,13 +483,11 @@ fn replace(blocks: &mut Vec<(u64, Vec<Piece>)>, first: u64, removed: u64, added:
         }
         from = 0;
     }
-    if added == 0 {
-        return;
-    }
     let (total, pieces) = &mut blocks[at];
     *total += added;
     match pieces[k.saturating_sub(1)..].iter_mut().take(1 + usize::from(k > 0)).find(|p| !p.0) {
         Some(beside) => beside.2 += added,
+        None if added == 0 => {}
         None => pieces.insert(k, (false, 0, added)),
     }
     if pieces.len() > 2 * PIECES {
@@ -1083,12 +1108,6 @@ fn splices(kept: &[usize], to: &[u32], old: u64, new: u64) -> Vec<(u64, u64, u64
     }
     if old > from || new > into {
         changes.push((into, old - from, new - into));
-    }
-    if changes.len() > SPLICES {
-        let first = changes[0].0;
-        let last = changes[changes.len() - 1];
-        let added = last.0 + last.2 - first;
-        changes = vec![(first, added + old - new, added)];
     }
     changes
 }
@@ -4109,5 +4128,37 @@ impl Items {
             }
         }
         None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn changes_downwards_give_the_pieces_that_changes_in_any_order_give() {
+        let mut seed = 0x9e37_79b9_7f4a_7c15u64;
+        let mut below = |n: u64| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed % n
+        };
+        for _ in 0..3000 {
+            let len = below(80);
+            let (mut first, mut left) = (0, len);
+            let mut changes = Vec::new();
+            for _ in 0..below(9) {
+                let kept = below(left.min(12) + 1);
+                let removed = below((left - kept).min(4) + 1);
+                let added = below(4);
+                changes.push((first + kept, removed, added));
+                first += kept + added;
+                left -= kept + removed;
+            }
+            assert_eq!(edited_downwards(len, &changes).unwrap(), edited_anywhere(len, &changes), "{len} {changes:?}");
+        }
+        assert_eq!(edited_downwards(10, &[(5, 1, 0), (4, 1, 0)]), None);
+        assert_eq!(edited_downwards(10, &[(5, 6, 0)]), None);
     }
 }
