@@ -15,6 +15,7 @@ const LEFT: &str = "option+shift+left";
 const RIGHT: &str = "option+shift+right";
 
 const KEYS: &str = r#"
+    .onKey("Alt+Shift+Up") { log.append("key up") }
     .onKey("Alt+Shift+Down") { log.append("key down") }
     .onKey("Alt+Shift+Left") { log.append("key left") }
     .onKey("Alt+Shift+Right") { log.append("key right") }

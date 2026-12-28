@@ -343,3 +343,37 @@ on link(url) { log.append(url) }"#;
     click(&mut page, "two");
     assert_eq!(log(&page), ["https://a.b", "https://c.d"]);
 }
+
+#[test]
+fn a_section_starts_a_new_count_and_is_said_as_a_heading() {
+    says(
+        r#"List { for i in range(6) { Text("\(i)").section(i == 1 || i == 4) } }"#,
+        r#"
+        AXList
+          AXRow "0" 1 of 1
+          AXHeading "1"
+          AXRow "2" 1 of 2
+          AXRow "3" 2 of 2
+          AXHeading "4"
+          AXRow "5" 1 of 1
+        "#,
+    );
+}
+
+#[test]
+fn a_list_starts_at_the_row_whose_value_says_that_it_is_chosen() {
+    let source = r#"VStack {
+    Button("B") {}.id("b")
+    ScrollView {
+        List {
+            for i in range(9) key i {
+                Text("L\(i)").frame(width: 50, height: 40).onTap {}.accessibility("T", role: "radioButton", value: i == 4).id("r\(i)")
+            }
+        }
+    }.frame(height: 200)
+}"#;
+    let mut page = Page::open(source, SIZE);
+    page.key("tab");
+    page.key("tab");
+    assert_eq!(page.focus(), "r4");
+}

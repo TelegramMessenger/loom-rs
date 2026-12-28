@@ -205,11 +205,13 @@ pub fn says(source: &str, expected: &str) {
 fn a_label_and_help_on_a_list_are_the_list_s() {
     says(
         r#"component Page {
-    List {
-        for i in range(2) {
-            Text("Row \(i)")
-        }
-    }.accessibility("Chats", hint: "All of them")
+    ScrollView {
+        List {
+            for i in range(2) {
+                Text("Row \(i)")
+            }
+        }.accessibility("Chats", hint: "All of them")
+    }
 }"#,
         r#"
         AXList "Chats" help "All of them"

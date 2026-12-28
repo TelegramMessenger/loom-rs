@@ -25,7 +25,7 @@ const FIELDS: &str = r#"component Page {
             .onKey("Cmd+1") { log.append("cmd+1") }
             .onKey("Ctrl+Alt+5") { log.append("ctrl+option+5") }
             .onKey("Ctrl+-") { log.append("ctrl+-") }
-        HStack(spacing: 8) { TextField($code, placeholder: "Other") }.id("row")
+        HStack(spacing: 8) { TextField($code, placeholder: "Other").id("other") }.id("row")
         Text("Not a field").id("text")
     }
     .justify(.center)
@@ -50,9 +50,8 @@ fn a_field_s_keys_go_to_its_handlers_and_the_rest_to_the_field() {
     assert!(!["shift+up", "option+up", "ctrl+m", "ctrl+1"].into_iter().any(&mut key), "no handler names them");
     let log = r#"["up" "down" "escape" "pageUp" "pageDown" "ctrl+l" "cmd+1" "ctrl+option+5"]"#;
     assert_eq!(page.get("log"), log);
-    let row = page.id("row");
-    let text = page.id("text");
-    for other in [row, text, u64::MAX] {
+    let others = ["other", "row", "text"].map(|name| page.id(name));
+    for other in others.into_iter().chain([u64::MAX]) {
         assert!(!page.press_with("down", other, true, false), "no field with a handler");
     }
     assert_eq!(page.get("log"), log);

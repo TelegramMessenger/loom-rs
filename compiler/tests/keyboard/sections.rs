@@ -223,11 +223,7 @@ fn a_row_that_becomes_a_heading_starts_a_new_count() {
         r#"component Page(at: int = -1) {
     List {
         for i in range(4) {
-            if i == at {
-                Text("\(i)").sticky()
-            } else {
-                Text("\(i)")
-            }
+            Text("\(i)").accessibility(role: i == at ? .heading : .group)
         }
     }
 }"#,
