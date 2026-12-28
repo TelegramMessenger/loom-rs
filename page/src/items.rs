@@ -620,7 +620,8 @@ impl Plans {
                 plan.locals |= prop.locals;
                 plan.lifted |= prop.locals && prop.expr != NONE && exprs[prop.expr as usize].reads_lifted();
                 plan.count += 1;
-                props.push(prop);
+                let is_a_row_s = node.kind == NodeKind::ForEach && p.key == PropKey::Key;
+                props.push(if is_a_row_s { Prop { expr: NONE, slot: NONE, mask: 0, locals: false } } else { prop });
             }
             if node.kind == NodeKind::ForEach {
                 match node.prop(PropKey::Key) {
@@ -1105,8 +1106,7 @@ impl Items {
             cx.machine.fail(place, Failure::NotANumber { size: prop.key.name() });
         }
         let mistake = if cx.machine.has_stopped() { cx.machine.take_mistake() } else { None };
-        let is_key = node.kind == NodeKind::ForEach && prop.is_some_and(|prop| prop.key == PropKey::Key);
-        self.note(at, k, mistake.filter(|_| !is_key));
+        self.note(at, k, mistake);
     }
 
     #[cold]
