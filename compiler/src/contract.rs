@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
+use loom_page::look::ENVIRONMENT_SLOT;
 use loom_page::{Document, PropKey, PropValue, Record, Value, json};
 
 use crate::libraries::FunctionKind;
@@ -143,7 +144,7 @@ impl Contract {
             .state
             .iter()
             .enumerate()
-            .filter(|(_, s)| !file.constant_names.contains(&s.0) && s.0 != loom_page::view::DIRECTION_SLOT);
+            .filter(|(_, s)| !file.constant_names.contains(&s.0) && !s.0.starts_with(ENVIRONMENT_SLOT));
         let shape = |t: &crate::syntax::TypeDeclaration| match &t.shape {
             TypeShape::Record(fields) => Shape::Record(fields.iter().map(|(n, t)| (n.clone(), t.clone())).collect()),
             TypeShape::Enumeration(_) => {

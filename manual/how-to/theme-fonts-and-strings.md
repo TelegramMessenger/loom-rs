@@ -203,3 +203,16 @@ From C#, the runtime answers them itself, in `LoomView.Culture` and `LoomView.Ti
 | `halves_up` | A length of half a pixel rounds up, as XAML rounds, and not down. | Off |
 
 0 for `hold_time` or `drag_distance` keeps the engine's own. Give the theme again whenever any of it changes. The presenter for XAML fills in the text size, less motion, the drag distance, the accent and the direction of text from Windows itself, and rounds halves up.
+
+## What a page of the new language reads
+
+A page whose first line is `// converted` reads its surroundings as `env.dark`, `env.textScale` and so on. In a view, only these follow the app:
+
+| Value | Comes from |
+| --- | --- |
+| `env.dark` | `dark` in the theme |
+| `env.rightToLeft` | `right_to_left` in the theme |
+| `env.scale` | The scale that the view was resized with |
+| `env.reducedMotion` | `less_motion` in the theme |
+
+The others keep their defaults, whatever the app does: `env.textScale` is 1, and `env.highContrast`, `env.powerSaving` and `env.active` are `false`. A port has all of them, from [its environment](../../docs/INTERFACE.md#the-environment).

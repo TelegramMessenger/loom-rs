@@ -88,6 +88,10 @@ impl Shown {
     }
 
     pub fn laid_out(document: Document, given: &[(&str, Value)], right_to_left: bool) -> Shown {
+        Shown::surrounded(document, given, Theme { right_to_left, ..Theme::default() })
+    }
+
+    pub fn surrounded(document: Document, given: &[(&str, Value)], mut theme: Theme) -> Shown {
         let app = App::default();
         let (calls, faults) = (app.calls.clone(), app.faults.clone());
         let empty: HashMap<_, _> =
@@ -102,7 +106,7 @@ impl Shown {
         for (slot, value) in missing {
             view.give(slot, value);
         }
-        let mut theme = Theme { screen_reader: true, right_to_left, ..Theme::default() };
+        theme.screen_reader = true;
         for (n, name) in COLORS.into_iter().enumerate() {
             theme.colors.insert(name.into(), 0xff00_0000 + 0x10101 * (n as u32 + 1));
         }

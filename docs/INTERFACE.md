@@ -197,6 +197,8 @@ A value is nothing, true or false, a whole number, a number, a string, a list or
 
 The environment is what a page looks like and how it reads: colors and fonts by name, light or dark, the direction, the size of the user's text and the language. The app sets it for the context, and can set a part of it again for one root or one port. The nearest value counts.
 
+A page reads it as `env.dark`, `env.highContrast`, `env.rightToLeft`, `env.textScale`, `env.reducedMotion` and `env.powerSaving`, and from the settings of its root `env.scale` and `env.active`. A page that reads none of them does nothing when only they change.
+
 The context's environment must have the color `text`, which text without a color of its own takes. The engine replaces the names, so the app gets plain colors back.
 
 When the app sets another environment, each root shows all of it in its next update, at once. What has an `.animation` in the page moves to its new value, and the rest has it at once. A `withAnimation` in that update doesn't play. Nothing plays its entrance or its exit, and what was already moving goes on. Key frames that play take the new colors. Nothing starts to move when the port also gets another size, scale, `halves_up` or page in that update, after `loom_context_locale`, or when the user's day changes. States, timers, focus and waiting calls stay. The page asks the app's functions again.

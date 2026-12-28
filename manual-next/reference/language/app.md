@@ -141,7 +141,13 @@ A key that is written out and that no `extern string` declares is a mistake, onc
 
 `env` has what a page may want to know about its surroundings. The page follows it when it changes.
 
-| Value | Is `true` |
+| Value | What it is |
 | --- | --- |
-| `env.reducedMotion` | When the user wants [less motion](motion.md#less-motion) |
-| `env.rightToLeft` | In a language that is written [from right to left](layout.md#direction) |
+| `env.dark` | `true` in a dark theme |
+| `env.highContrast` | `true` when the user wants strong contrast |
+| `env.rightToLeft` | `true` in a language that is written [from right to left](layout.md#direction) |
+| `env.scale` | Pixels in a point: 1, 1.25, 1.5 and so on |
+| `env.textScale` | How large the user wants text: 1, or more or less |
+| `env.reducedMotion` | `true` when the user wants [less motion](motion.md#less-motion) |
+| `env.powerSaving` | `true` while the system saves power |
+| `env.active` | `true` while the window is in front |

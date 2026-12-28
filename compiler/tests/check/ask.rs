@@ -166,7 +166,7 @@ fn a_member_is_offered_by_the_type_before_it() {
     has(&page("", "Text(\"a\").foreground(.accent.«x»(1))"), &["opacity"], &["bold", "round"]);
     has(&page("", "Text(spans: [«x»])"), &["Span"], &["scroll"]);
     has(&page("", "Text(format.«x»(1))"), &["date"], &["remove"]);
-    has(&page("", "Text(\"\\(env.«x»)\")"), &["reducedMotion"], &["dark"]);
+    has(&page("", "Text(\"\\(env.«x»)\")"), &["dark", "textScale", "reducedMotion"], &["rtl"]);
     assert_eq!(names(&page("", "Text(\"\\(Step.«x»)\")")), [""; 0]);
     let copy = "Text(\"a\").onTap { tasks[0] = {...tasks[0], «x»: 1} }";
     has(&page(state, copy), &["id", "title", "note"], &[]);

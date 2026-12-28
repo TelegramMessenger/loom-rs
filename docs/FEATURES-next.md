@@ -321,5 +321,11 @@ An **instance** is a component where it stands on the page: two rows are two ins
 
 | Value | What it says |
 | --- | --- |
+| `env.dark` | The theme is dark |
+| `env.highContrast` | The theme has strong contrast |
 | `env.rightToLeft` | The reading direction |
+| `env.scale` | Pixels in a point |
+| `env.textScale` | How much larger the user wants text |
 | `env.reducedMotion` | The user wants less motion |
+| `env.powerSaving` | The system saves power |
+| `env.active` | The window is in front |

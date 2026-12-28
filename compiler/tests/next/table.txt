@@ -312,8 +312,14 @@ titled button Button.scale press: 0.97
 titled button Button.cursor shape: .hand
 titled button Button.opacity disabled: 0.5
 titled button Text.lineLimit n: 1
+10 env.dark: bool
+10 env.highContrast: bool
 10 env.rightToLeft: bool
+10 env.scale: number
+10 env.textScale: number
 10 env.reducedMotion: bool
+10 env.powerSaving: bool
+10 env.active: bool
 word state
 word once
 word public

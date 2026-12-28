@@ -39,6 +39,12 @@ pub static WORDS: &[Word] = &[
 ];
 
 pub static ENVIRONMENT: &[EnvironmentValue] = &[
+    value("dark", "bool", "The theme is dark"),
+    value("highContrast", "bool", "The theme has strong contrast"),
     value("rightToLeft", "bool", "The reading direction"),
+    value("scale", "number", "Pixels in a point"),
+    value("textScale", "number", "How much larger the user wants text"),
     value("reducedMotion", "bool", "The user wants less motion"),
+    value("powerSaving", "bool", "The system saves power"),
+    value("active", "bool", "The window is in front"),
 ];

@@ -13,6 +13,7 @@ mod cost;
 mod counter;
 mod covered;
 mod deep;
+mod environment;
 mod faults;
 #[path = "../next/checked/first.rs"]
 mod first;

@@ -796,7 +796,16 @@ fn changed(source: &str, change: impl FnOnce(&mut loom_page::Document)) -> *mut 
     };
     let mut document = loom_compiler::compile(source, &options).unwrap().document;
     change(&mut document);
-    let bytes = loom_page::file::write(&document);
+    loaded(&document)
+}
+
+fn converted(source: &str) -> *mut LoomPage {
+    let compiled = loom_compiler::next::compile(source, &loom_compiler::next::Options::default());
+    loaded(&compiled.unwrap_or_else(|e| panic!("{e}")).document)
+}
+
+fn loaded(document: &loom_page::Document) -> *mut LoomPage {
+    let bytes = loom_page::file::write(document);
     let mut page = ptr::null_mut();
     let status = unsafe { loom_page_load(bytes.as_ptr().cast(), bytes.len(), text("changed"), &mut page) };
     assert_eq!(status, LOOM_OK, "{}", error());
@@ -2263,6 +2272,63 @@ fn a_page_reads_the_values_of_its_app_and_whether_its_window_is_in_front() {
         let seen = window.update(4.0);
         assert_eq!(read(b, &seen), (30.0, "false".into()));
         seen.free();
+        loom_page_free(page);
+    }
+    window.close();
+}
+
+const OWN: &str = "component Main {
+    state was = once(\"\\(env.scale) \\(env.textScale)\")
+    VStack {
+        Text(\"\\(env.dark) \\(env.rightToLeft) \\(env.highContrast) \\(env.powerSaving) \\(env.active)\")
+        Text(\"\\(env.scale) \\(env.textScale), once \\(was)\")
+    }
+}";
+
+#[test]
+fn a_page_reads_the_engine_s_values_of_the_nearest_level() {
+    let app = App::default();
+    let mut window = Window::open(&app);
+    let (context, page) = (window.context, converted(OWN));
+    let settings = |scale: f64, active: bool| LoomRootSettings { scale, active, ..SETTINGS };
+    let colors = [color("text", 0xff00_0000)];
+    unsafe {
+        let set = environment(&colors, LOOM_ENVIRONMENT_DARK | LOOM_ENVIRONMENT_RIGHT_TO_LEFT);
+        assert_eq!(loom_context_environment(context, &set), LOOM_OK, "{}", error());
+        assert_eq!(loom_root_create(context, &settings(1.5, true), &mut window.root), LOOM_OK);
+        let (a, b) = (window.port_in(window.root, page, 1), window.port_in(window.root, page, 2));
+        let read = |now: f64| {
+            let seen = window.update(now);
+            let read = (seen.words(a), seen.words(b));
+            seen.free();
+            read
+        };
+        let words = |flags: &str, sizes: &str| vec![flags.to_owned(), format!("{sizes}, once 1.5 1")];
+        let first = words("true true false false true", "1.5 1");
+        assert_eq!(read(1.0), (first.clone(), first.clone()));
+
+        let parts = LOOM_ENVIRONMENT_DARK | LOOM_ENVIRONMENT_HIGH_CONTRAST | LOOM_ENVIRONMENT_TEXT_SCALE;
+        let set = LoomEnvironment { dark: false, high_contrast: true, text_scale: 2.0, ..environment(&[], parts) };
+        assert_eq!(loom_port_environment(context, b, &set), LOOM_OK, "{}", error());
+        let inner = words("false true true false true", "1.5 2");
+        assert_eq!(read(2.0), (first, inner.clone()));
+
+        let parts = LOOM_ENVIRONMENT_RIGHT_TO_LEFT | LOOM_ENVIRONMENT_POWER_SAVING | LOOM_ENVIRONMENT_TEXT_SCALE;
+        let set =
+            LoomEnvironment { right_to_left: false, power_saving: true, text_scale: 1.25, ..environment(&[], parts) };
+        assert_eq!(loom_root_environment(context, window.root, &set), LOOM_OK, "{}", error());
+        let outer = words("true false false true true", "1.5 1.25");
+        assert_eq!(read(3.0), (outer, words("false false true true true", "1.5 2")));
+
+        assert_eq!(loom_root_environment(context, window.root, ptr::null()), LOOM_OK);
+        let parts = LOOM_ENVIRONMENT_RIGHT_TO_LEFT | LOOM_ENVIRONMENT_TEXT_SCALE;
+        let set = LoomEnvironment { text_scale: 1.75, ..environment(&colors, parts) };
+        assert_eq!(loom_context_environment(context, &set), LOOM_OK, "{}", error());
+        assert_eq!(read(4.0), (words("false true false false true", "1.5 1.75"), inner));
+
+        assert_eq!(loom_root_settings(context, window.root, &settings(2.0, false)), LOOM_OK);
+        let last = words("false true false false false", "2 1.75");
+        assert_eq!(read(5.0), (last, words("false true true false false", "2 2")));
         loom_page_free(page);
     }
     window.close();

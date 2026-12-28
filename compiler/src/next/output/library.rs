@@ -1,3 +1,4 @@
+use loom_page::look::ENVIRONMENT_SLOT;
 use loom_page::view::DIRECTION_SLOT;
 use loom_page::{BinaryOp, Builtin, EachOp, Instr, Source, StateSlot, Value};
 
@@ -6,6 +7,7 @@ use super::checked::{Expr, ExprKind, Type};
 use super::page::app_name;
 use super::scope::Scope;
 use super::{Result, Writer, later};
+use crate::next::place::Place;
 
 const SCALE: &str = "#scale";
 const TIME: &str = "#time";
@@ -130,17 +132,22 @@ impl<'a> Writer<'a> {
     }
 
     pub(super) fn environment(&mut self, e: &Expr, name: &str) -> Result<Instr> {
-        if name == "rightToLeft" {
-            return Ok(Instr::Slot(self.hidden(DIRECTION_SLOT, Value::Bool(false))));
-        }
-        if name != "reducedMotion" {
-            return Err(later(e.place, &format!("env.{name}")));
-        }
+        let initial = match name {
+            "reducedMotion" => return self.reduced_motion(e.place),
+            "scale" => return Ok(self.scale()),
+            "rightToLeft" => return Ok(Instr::Slot(self.hidden(DIRECTION_SLOT, Value::Bool(false)))),
+            "textScale" => Value::Double(1.0),
+            _ => Value::Bool(false),
+        };
+        Ok(Instr::Slot(self.hidden(&format!("{ENVIRONMENT_SLOT}{name}"), initial)))
+    }
+
+    fn reduced_motion(&mut self, place: Place) -> Result<Instr> {
         self.reads_environment = true;
         let slot = self.hidden(REDUCED, Value::Bool(false));
         if !self.sources.iter().any(|source| source.slot == slot) {
             let function = self.app_function("motion.reduced");
-            self.add_source(Source { slot, function, args: Vec::new() }, e.place)?;
+            self.add_source(Source { slot, function, args: Vec::new() }, place)?;
         }
         Ok(Instr::Slot(slot))
     }
