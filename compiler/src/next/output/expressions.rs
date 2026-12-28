@@ -4,7 +4,7 @@ use loom_page::{BinaryOp, Builtin, EachOp, Expr as Code, Instr, PropKey, PropVal
 
 use super::checked::{self, AppName, Expr, ExprKind, Type};
 use super::made::field_s_name;
-use super::measure::{held, may_fail};
+use super::measure::{calls, held, may_fail};
 use super::scope::{Bound, Part, Scope};
 use super::{MOST_LOCALS, Result, Writer, later, too_long};
 use crate::next::place::Place;
@@ -12,6 +12,7 @@ use crate::next::place::Place;
 pub(super) const LONGEST_CODE: usize = 4096;
 const TOGETHER: usize = 64;
 const MOST_NESTED: usize = 512;
+const MOST_TWICE: usize = 24;
 const MOST_EMITTED: usize = 32_768;
 const EXACT: f64 = 9_007_199_254_740_992.0;
 
@@ -583,18 +584,48 @@ impl<'a> Writer<'a> {
                 Ok(())
             }
         };
+        let taken = |part: Vec<Instr>| {
+            move |_: &mut Self, code: &mut Vec<Instr>| {
+                let by = code.len() as i32 - start as i32;
+                code.extend(part.into_iter().map(|instr| match instr {
+                    Instr::Jump(to) => Instr::Jump(to + by),
+                    Instr::JumpIfFalse(to) => Instr::JumpIfFalse(to + by),
+                    instr => instr,
+                }));
+                Ok(())
+            }
+        };
+        let taken_from = |local| {
+            move |_: &mut Self, code: &mut Vec<Instr>| {
+                code.push(Instr::Local(local));
+                Ok(())
+            }
+        };
+        let is_new = may_fail(b) && !calls(b);
         match op {
+            BinaryOp::And if is_new && !is_surely_a_bool(a) && self.is_quick(&code[start..]) => {
+                let a = code[start..].to_vec();
+                let b = |this: &mut Self, code: &mut Vec<Instr>| this.emit(b, scope, code);
+                self.choose(start, code, b, taken(a))
+            }
+            BinaryOp::And if is_new && !is_surely_a_bool(a) => self.once(scope, code, b, |this, scope, local, code| {
+                code.push(Instr::Local(local));
+                let given = taken_from(local);
+                this.choose(0, code, |this, code| this.emit(b, scope, code), given)
+            }),
             BinaryOp::And if may_fail(b) => {
                 self.choose(start, code, |this, code| this.emit(b, scope, code), push(false))
             }
             BinaryOp::Or if may_fail(b) => self.choose(start, code, push(true), |this, code| this.emit(b, scope, code)),
+            BinaryOp::Coalesce if is_new && self.is_quick(&code[start..]) => {
+                let a = code[start..].to_vec();
+                code.push(Instr::Push(Value::Null));
+                self.gather(start, 2, Instr::Binary(BinaryOp::Ne), code);
+                self.choose(start, code, taken(a), |this, code| this.emit(b, scope, code))
+            }
             BinaryOp::Coalesce if may_fail(b) => self.once(scope, code, b, |this, scope, local, code| {
                 code.extend([Instr::Local(local), Instr::Push(Value::Null), Instr::Binary(BinaryOp::Ne)]);
-                let found = |_: &mut Self, code: &mut Vec<Instr>| {
-                    code.push(Instr::Local(local));
-                    Ok(())
-                };
-                this.choose(0, code, found, |this, code| this.emit(b, scope, code))
+                this.choose(0, code, taken_from(local), |this, code| this.emit(b, scope, code))
             }),
             _ => {
                 self.emit(b, scope, code)?;
@@ -602,6 +633,17 @@ impl<'a> Writer<'a> {
                 Ok(())
             }
         }
+    }
+
+    fn is_quick(&self, code: &[Instr]) -> bool {
+        let is_quick = |instr: &Instr| match self.faults.beneath(instr) {
+            Instr::Call(builtin, _) => {
+                matches!(builtin, Builtin::First | Builtin::Last | Builtin::Count | Builtin::IsEmpty)
+            }
+            Instr::Host(..) | Instr::Apply(..) | Instr::Each(..) => false,
+            _ => true,
+        };
+        code.len() <= MOST_TWICE && code.iter().all(is_quick)
     }
 
     pub(super) fn choose(
@@ -710,5 +752,16 @@ impl<'a> Writer<'a> {
             checked::Shape::Enum(cases) => cases.iter().any(|case| case.name == name && case.holds.is_some()),
             checked::Shape::Record(_) => false,
         }
+    }
+}
+
+fn is_surely_a_bool(e: &Expr) -> bool {
+    use BinaryOp::*;
+    match &e.kind {
+        ExprKind::Bool(_) | ExprKind::Unary(UnaryOp::Not, _) | ExprKind::Binary(Eq | Ne | Lt | Le | Gt | Ge, ..) => {
+            true
+        }
+        ExprKind::Binary(And | Or, a, b) => is_surely_a_bool(a) && is_surely_a_bool(b),
+        _ => false,
     }
 }

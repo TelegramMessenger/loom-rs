@@ -3,6 +3,7 @@ use loom_compiler::next::{Options, compile};
 use loom_page::{Document, FaultCode, Value, file};
 
 use crate::shown::Shown;
+use crate::stopped::texts;
 use crate::written::document;
 
 const PAGE: &str = "C:/apps/shop/pages/Main.loom";
@@ -292,6 +293,27 @@ Button(\"b\")
 .disabled(all[2])
 } }";
     assert_eq!(told(page), ["index Main Main.loom:6 index 3, 1 item", "index Main Main.loom:8 index 2, 1 item"]);
+}
+
+#[test]
+fn a_choice_before_an_index_gives_a_view_what_it_gave_before() {
+    let page = "func deep(n: int, all: [int]) -> int = n == 0 ? (all.at(7) ?? all[0]) : deep(n - 1, all: all) + 1
+component Main { state flags = [true, false] state all = [5] state n = 30
+let far = flags[9]
+VStack {
+Text(\"\\(flags[9] && flags[0])\")
+Text(\"\\(flags[1] && flags[0])\")
+Text(\"\\(flags[0] || flags[9])\")
+Text(\"\\(all.at(4) ?? all[0])\")
+Text(\"\\(deep(n, all: all))\")
+Text(\"\\(far && flags[0])\\(far && flags[1])\")
+Text(\"\\(flags[9] && flags[0] && flags[0] && flags[0] && flags[0])\")
+Text(\"\\(flags[0] && flags[0] && flags[0] && flags[0] && flags[1])\")
+} }";
+    let mut page = Shown::open(with_files(page, &[]), &[]);
+    assert_eq!(texts(&page), ["", "false", "true", "5", "35", "", "", "false"]);
+    page.set("n", Value::Int(31));
+    assert_eq!(texts(&page)[4], "36");
 }
 
 #[test]

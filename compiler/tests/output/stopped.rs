@@ -100,7 +100,7 @@ fn opened(source: &str) -> (Shown, App) {
     (port(document(source), &app, &[]), app)
 }
 
-fn texts(page: &Shown) -> Vec<String> {
+pub fn texts(page: &Shown) -> Vec<String> {
     let drawing = page.view.drawing().unwrap();
     let text = |content: &Content| match content {
         Content::Text(text) => Some(text.runs.iter().map(|run| &*run.text).collect()),
