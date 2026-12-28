@@ -2,7 +2,7 @@ use std::fmt::Debug;
 use std::fmt::Write;
 
 use loom_page::{
-    ActionOp, AwaitSite, Change, Document, FaultCode, Instr, Overlap, Prop, PropValue, TimerTarget, Value,
+    ActionOp, AwaitSite, Change, Document, Expr, FaultCode, Instr, Overlap, Prop, PropValue, TimerTarget, Value,
 };
 
 use crate::CompileError;
@@ -156,13 +156,48 @@ fn prop(p: &Prop) -> String {
     }
 }
 
+fn add<'a>(fields: &mut Vec<(i32, &'a str)>, field: (i32, &'a str)) -> bool {
+    let is_new = !fields.contains(&field);
+    if is_new {
+        fields.push(field);
+    }
+    is_new
+}
+
+fn fields_read(exprs: &[Expr]) -> Vec<Vec<(i32, &str)>> {
+    let mut fields: Vec<Vec<(i32, &str)>> = vec![Vec::new(); exprs.len()];
+    let mut calls = Vec::new();
+    for (i, e) in exprs.iter().enumerate() {
+        for (n, instr) in e.code.iter().enumerate() {
+            match (instr, e.code.get(n + 1)) {
+                (Instr::Slot(slot), Some(Instr::Field(name))) => {
+                    add(&mut fields[i], (*slot, name));
+                }
+                (Instr::Apply(f, _) | Instr::Each(_, f, _), _) if (*f as usize) < exprs.len() => {
+                    calls.push((i, *f as usize));
+                }
+                _ => {}
+            }
+        }
+    }
+    let mut changed = true;
+    while std::mem::take(&mut changed) {
+        for &(i, f) in &calls {
+            for field in fields[f].clone() {
+                changed |= add(&mut fields[i], field);
+            }
+        }
+    }
+    fields
+}
+
 pub fn dump(d: &Document, warnings: &[CompileError]) -> String {
     let mut out = vec![format!("title {}", escape(&d.title)), format!("root {}", d.root)];
     for (i, s) in d.state.iter().enumerate() {
         out.push(format!("state[{i}] {} {}", escape(&s.name), value(&s.initial)));
     }
-    for (i, e) in d.exprs.iter().enumerate() {
-        let fields: Vec<String> = e.field_deps().iter().map(|f| format!("({} {})", f.slot, escape(&f.name))).collect();
+    for (i, (e, fields)) in d.exprs.iter().zip(fields_read(&d.exprs)).enumerate() {
+        let fields: Vec<String> = fields.iter().map(|(slot, name)| format!("({slot} {})", escape(name))).collect();
         let code: Vec<String> = e.code.iter().map(instr).collect();
         out.push(format!("expr[{i}] deps={} fields=[{}] {}", ints(e.deps()), fields.join(" "), code.join("; ")));
     }

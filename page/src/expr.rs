@@ -29,18 +29,38 @@ pub enum Instr {
     Lifted(i32, i32),
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub struct SlotField {
-    pub slot: usize,
-    pub name: Rc<str>,
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Deps {
+    One(usize),
+    Several(Box<[usize]>),
+}
+
+impl Deps {
+    fn of(code: &[Instr]) -> Deps {
+        let mut slots = code.iter().filter_map(|i| if let Instr::Slot(s) = i { Some(*s as usize) } else { None });
+        let Some(first) = slots.next() else { return Deps::Several(Box::default()) };
+        let mut all = Vec::new();
+        for slot in slots.filter(|&slot| slot != first) {
+            insert(&mut all, slot);
+        }
+        if all.is_empty() {
+            return Deps::One(first);
+        }
+        insert(&mut all, first);
+        Deps::Several(all.into())
+    }
+}
+
+impl From<Vec<usize>> for Deps {
+    fn from(all: Vec<usize>) -> Deps {
+        if let [one] = all[..] { Deps::One(one) } else { Deps::Several(all.into()) }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Expr {
     pub code: Vec<Instr>,
-    deps: Vec<usize>,
-    whole: Vec<usize>,
-    fields: Vec<SlotField>,
+    deps: Deps,
     uses_locals: bool,
     calls: bool,
 }
@@ -59,25 +79,10 @@ fn union(set: &mut Vec<usize>, other: &[usize]) {
 
 impl Expr {
     pub fn new(code: Vec<Instr>) -> Expr {
-        let mut deps = Vec::new();
-        let mut whole = Vec::new();
-        let mut fields: Vec<SlotField> = Vec::new();
         let mut uses_locals = false;
         let mut calls = false;
-        for (n, i) in code.iter().enumerate() {
+        for i in &code {
             match i {
-                Instr::Slot(s) => {
-                    let slot = *s as usize;
-                    insert(&mut deps, slot);
-                    if let Some(Instr::Field(name)) = code.get(n + 1) {
-                        let field = SlotField { slot, name: name.clone() };
-                        if !fields.contains(&field) {
-                            fields.push(field);
-                        }
-                    } else {
-                        insert(&mut whole, slot);
-                    }
-                }
                 Instr::Local(_) | Instr::LocalField(..) | Instr::LocalIndex(..) | Instr::Lifted(..) => {
                     uses_locals = true
                 }
@@ -85,19 +90,14 @@ impl Expr {
                 _ => {}
             }
         }
-        Expr { code, deps, whole, fields, uses_locals, calls }
+        Expr { deps: Deps::of(&code), code, uses_locals, calls }
     }
 
     pub fn deps(&self) -> &[usize] {
-        &self.deps
-    }
-
-    pub fn whole_deps(&self) -> &[usize] {
-        &self.whole
-    }
-
-    pub fn field_deps(&self) -> &[SlotField] {
-        &self.fields
+        match &self.deps {
+            Deps::One(slot) => std::slice::from_ref(slot),
+            Deps::Several(slots) => slots,
+        }
     }
 
     pub fn uses_locals(&self) -> bool {
@@ -158,18 +158,10 @@ impl Expr {
         for _ in 0..=CALL_DEPTH_LIMIT {
             let mut changed = false;
             for (n, &i) in callers.iter().enumerate() {
-                let mut deps = exprs[i].deps.clone();
-                let mut whole = exprs[i].whole.clone();
-                let mut fields = exprs[i].fields.clone();
+                let mut deps = exprs[i].deps().to_vec();
                 let mut l = lowest(exprs, &low, i);
                 for &(f, base) in &edges[n] {
-                    union(&mut deps, &exprs[f].deps);
-                    union(&mut whole, &exprs[f].whole);
-                    for field in &exprs[f].fields {
-                        if !fields.contains(field) {
-                            fields.push(field.clone());
-                        }
-                    }
+                    union(&mut deps, exprs[f].deps());
                     let callee = lowest(exprs, &low, f);
                     if let Some(base) = base
                         && callee < base
@@ -177,14 +169,8 @@ impl Expr {
                         l = l.min(callee);
                     }
                 }
-                if deps != exprs[i].deps
-                    || whole != exprs[i].whole
-                    || fields.len() != exprs[i].fields.len()
-                    || l != lowest(exprs, &low, i)
-                {
-                    exprs[i].deps = deps;
-                    exprs[i].whole = whole;
-                    exprs[i].fields = fields;
+                if deps != exprs[i].deps() || l != lowest(exprs, &low, i) {
+                    exprs[i].deps = deps.into();
                     low[i] = Some(l);
                     changed = true;
                 }
@@ -198,5 +184,30 @@ impl Expr {
                 exprs[i].uses_locals = true;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_expression_knows_each_slot_that_it_reads_once_and_in_order() {
+        let deps = |slots: &[i32]| Expr::new(slots.iter().map(|&s| Instr::Slot(s)).collect()).deps().to_vec();
+        assert_eq!(deps(&[]), []);
+        assert_eq!(deps(&[3, 3]), [3]);
+        assert_eq!(deps(&[3, 1, 3, 2, 1]), [1, 2, 3]);
+    }
+
+    #[test]
+    fn a_call_reads_what_it_calls() {
+        let mut exprs = [
+            Expr::new(vec![Instr::Slot(4)]),
+            Expr::new(vec![Instr::Apply(0, 0)]),
+            Expr::new(vec![Instr::Slot(1), Instr::Apply(1, 0)]),
+        ];
+        Expr::link(&mut exprs);
+        assert_eq!((exprs[1].deps(), exprs[2].deps()), (&[4][..], &[1, 4][..]));
+        assert_eq!(exprs[1].deps, Deps::One(4));
     }
 }

@@ -1032,7 +1032,7 @@ impl<'a> Reader<'a> {
 
     fn places(&mut self, exprs: &[Expr], actions: &[Action]) -> Result<Rc<[FaultPlace]>> {
         let count = self.count(MAX_PLACES)?;
-        let writes: Vec<Vec<bool>> = actions.iter().map(|a| writes(&a.ops)).collect();
+        let mut written: Vec<Option<Vec<bool>>> = vec![None; actions.len()];
         let mut places = Vec::with_capacity(count);
         let mut seen = HashSet::with_capacity(count);
         for _ in 0..count {
@@ -1052,7 +1052,8 @@ impl<'a> Reader<'a> {
                 }
                 1 => {
                     let (action, op) = (self.index(actions.len())?, self.uint(u32::MAX as usize)?);
-                    if writes[action as usize].get(op) != Some(&true) {
+                    let ops = &actions[action as usize].ops;
+                    if written[action as usize].get_or_insert_with(|| writes(ops)).get(op) != Some(&true) {
                         return self.fail("a place with no write");
                     }
                     FaultCode::Write { action, op: op as u32 }
