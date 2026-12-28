@@ -1,6 +1,7 @@
 using System;
 using System.Threading;
 using Loom.Views;
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
@@ -65,7 +66,7 @@ namespace Loom
             Right("values given inside a call of the engine's arrive, in order", Comes(() => Shows(first).Contains("name kept later") && Shows(second).Contains("told from the left")), $"{Shows(first)} and {Shows(second)}");
             Right("and the call had its answer", Shows(first).Contains("shared.words 1"), Shows(first));
 
-            string refused = null;
+            string refused = null, posted = null;
             bool wasOpen = true;
             Ui(() =>
             {
@@ -78,14 +79,14 @@ namespace Loom
                     second.Close();
                     wasOpen = right.IsOpen || second.View != null;
                     refused = Refusal(() => second.Open(new TestView(page, null)));
+                    DispatcherQueue.GetForCurrentThread().TryEnqueue(() => posted = Refusal(() => second.Open(right = new TestView(page, null))) ?? "opened");
                 };
                 left.Give("name", "closes the other");
             });
             Right("a page closed inside a call of the engine's is closed at once", Comes(() => Ui(() => inside == null)) && !wasOpen, $"it's open, asked: {inside == null}");
             Right("a page can't open there, and the error says what to do", refused?.Contains("TryEnqueue") == true, refused);
             Right("and the other page goes on", Comes(() => Shows(first).Contains("name closes the other")), Shows(first));
-            Ui(() => second.Open(right = new TestView(page, null)));
-            Right("and it opens again afterwards", Comes(() => Shows(second).Contains("name none")), Shows(second));
+            Right("and it opens when that is posted right there", Comes(() => Ui(() => posted != null)) && posted == "opened" && Comes(() => Shows(second).Contains("name none")), posted);
 
             Ui(() => { left.Give("told", "typed"); first.ScrollTo(440); });
             Right("a page scrolls", Comes(() => Ui(() => Math.Abs(first.ScrollPosition - 440) < 1)), $"{Ui(() => first.ScrollPosition)}");

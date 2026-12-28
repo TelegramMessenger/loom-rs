@@ -65,6 +65,7 @@ namespace Loom
 
         public void Open(LoomView view)
         {
+            Window.Context.IsReady(0);
             if (Window.Context.IsAsking || IsClosing || view.IsClosing || _view is { MayClose: false })
             {
                 throw new InvalidOperationException("A page can't open here, inside a call that the engine or a page waits for, such as Localize, a row, LoomView.UnhandledException or LoomView.PageFault. Post it with DispatcherQueue.TryEnqueue.");
