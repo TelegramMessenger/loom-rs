@@ -1,7 +1,5 @@
 use std::collections::HashMap;
 
-use loom_compiler::libraries::Libraries;
-use loom_compiler::{Options, compile};
 use loom_page::Value;
 use loom_page::keys;
 use loom_page::look::Theme;
@@ -196,7 +194,7 @@ fn say(source: &str) -> String {
 }
 
 #[track_caller]
-fn says(source: &str, expected: &str) {
+pub fn says(source: &str, expected: &str) {
     let expected: Vec<&str> = expected.trim_matches('\n').lines().collect();
     let cut = expected[0].len() - expected[0].trim_start().len();
     let expected: Vec<&str> = expected.iter().map(|l| &l[cut.min(l.len())..]).collect();
@@ -206,7 +204,13 @@ fn says(source: &str, expected: &str) {
 #[test]
 fn a_label_and_help_on_a_list_are_the_list_s() {
     says(
-        r#"List { for i in range(2) { Text("Row \(i)") } }.accessibility("Chats", help: "All of them")"#,
+        r#"component Page {
+    List {
+        for i in range(2) {
+            Text("Row \(i)")
+        }
+    }.accessibility("Chats", hint: "All of them")
+}"#,
         r#"
         AXList "Chats" help "All of them"
           AXRow "Row 0" 1 of 2
@@ -218,18 +222,25 @@ fn a_label_and_help_on_a_list_are_the_list_s() {
 #[test]
 fn a_row_says_its_words_once_and_what_is_in_it_is_a_child() {
     says(
-        r#"state on = true
-state tab = 1
-List {
-    for i in range(1) {
-        HStack {
-            Text("Ada")
-            Text { Span("see "); Span("this").link("a.b") }
-            Image("star").accessibilityLabel("Favorite")
-            Toggle(isOn: $on)
-            Progress(value: 0.5).accessibilityLabel("Sent")
-            Button("Call") {}
-        }.onTap { on = false }
+        r#"extern image star
+
+component Page(tab: int = 1) {
+    state on = true
+
+    List {
+        for i in range(1) {
+            HStack(spacing: 8) {
+                Text("Ada")
+                Text {
+                    Span("see ")
+                    Span("this").link("a.b")
+                }
+                Image(.star).accessibility("Favorite")
+                Toggle($on)
+                Progress(0.5).accessibility("Sent")
+                Button("Call").onTap { }
+            }.justify(.center).onTap { on = false }
+        }
     }
 }"#,
         r#"
@@ -245,10 +256,22 @@ List {
 #[test]
 fn headers_are_headings_and_rows_count_through_every_loop() {
     says(
-        r#"List {
-    Text("Before")
-    for i in range(2) { VStack { if i == 0 { Text("Pinned").sticky() } else { Text("Row \(i)") } } }
-    for i in range(2) { Text("More \(i)") }
+        r#"component Page {
+    List {
+        Text("Before")
+        for i in range(2) {
+            VStack(spacing: 8, alignment: .center) {
+                if i == 0 {
+                    Text("Pinned").sticky()
+                } else {
+                    Text("Row \(i)")
+                }
+            }
+        }
+        for i in range(2) {
+            Text("More \(i)")
+        }
+    }
 }"#,
         r#"
         AXList
@@ -260,7 +283,17 @@ fn headers_are_headings_and_rows_count_through_every_loop() {
         "#,
     );
     says(
-        r#"List { for i in range(3) { Text(i == 1 ? "Friends" : "Row \(i)").sticky(i == 1) } }"#,
+        r#"component Page {
+    List {
+        for i in range(3) {
+            if i == 1 {
+                Text("Friends").sticky()
+            } else {
+                Text("Row \(i)")
+            }
+        }
+    }
+}"#,
         r#"
         AXList
           AXRow "Row 0" 1 of 1
@@ -272,10 +305,25 @@ fn headers_are_headings_and_rows_count_through_every_loop() {
 
 #[test]
 fn links_are_children_and_a_text_that_is_one_link_is_that_link() {
-    let source = r#"VStack {
-    Text { Span("Read the "); Span("ter").link("a.b"); Span("ms").link("a.b"); Span(" and "); Span("rules").link("c.d") }
-    Text { Span("  "); Span("Only").link("a.b"); Span(" this").link("a.b") }
-    Text { Span("Tap or "); Span("go").link("a.b") }.onTap {}
+    let source = r#"component Page {
+    VStack(spacing: 8, alignment: .center) {
+        Text {
+            Span("Read the ")
+            Span("ter").link("a.b")
+            Span("ms").link("a.b")
+            Span(" and ")
+            Span("rules").link("c.d")
+        }
+        Text {
+            Span("  ")
+            Span("Only").link("a.b")
+            Span(" this").link("a.b")
+        }
+        Text {
+            Span("Tap or ")
+            Span("go").link("a.b")
+        }.onTap { }
+    }.justify(.center)
 }"#;
     says(
         source,
@@ -296,13 +344,18 @@ fn links_are_children_and_a_text_that_is_one_link_is_that_link() {
 #[test]
 fn a_span_whose_link_is_empty_is_said_as_text() {
     says(
-        r#"type Part { text: string, link: string }
-state parts: [Part] = [["text": "Read the ", "link": ""], ["text": "rules", "link": "a.b"]]
-state none: [Part] = [["text": "Nothing", "link": ""]]
-VStack {
-    Text(spans: parts)
-    Text(spans: none)
-    Text { Span("Plain").link(""); Span(" too") }
+        r#"component Page {
+    let parts = [Span(text: "Read the ", link: ""), Span(text: "rules", link: "a.b")]
+    let none = [Span(text: "Nothing", link: "")]
+
+    VStack(spacing: 8, alignment: .center) {
+        Text(spans: parts)
+        Text(spans: none)
+        Text {
+            Span("Plain").link("")
+            Span(" too")
+        }
+    }.justify(.center)
 }"#,
         r#"
         AXStaticText "Read the rules" value "Read the rules"
@@ -316,9 +369,11 @@ VStack {
 #[test]
 fn icons_are_left_out_of_a_label_and_its_value() {
     let source = format!(
-        r#"VStack {{
-    HStack {{ Text("{icon}"); Text("Private Chats"); Text("3 exceptions"); Text("{chevron}") }}.onTap {{}}
-    HStack {{ Text("Sounds"); Text("{icon} {chevron}") }}.onTap {{}}
+        r#"component Page {{
+    VStack(spacing: 8, alignment: .center) {{
+        HStack(spacing: 8) {{ Text("{icon}") Text("Private Chats") Text("3 exceptions") Text("{chevron}") }}.onTap {{ }}
+        HStack(spacing: 8) {{ Text("Sounds") Text("{icon} {chevron}") }}.onTap {{ }}
+    }}
 }}"#,
         icon = '\u{E713}',
         chevron = '\u{E76C}',
@@ -335,19 +390,37 @@ fn icons_are_left_out_of_a_label_and_its_value() {
 #[test]
 fn words_values_and_states_follow_swift() {
     says(
-        r#"VStack {
-    HStack { Text(" Language "); Text("English"); Text("›") }.onTap {}
-    Button("Next →") {}
-    Button("›") {}
-    HStack { Text("Alerts"); Text("on"); Text("loud") }.onTap {}.accessibility(role: "checkBox", value: true)
-    HStack { Text("Alerts") }.onTap {}.accessibility(role: "checkBox", value: "mixed")
-    HStack { Text("A"); Rect().accessibility("Chosen", role: "radioButton", value: true) }.onTap {}
-    Button("Plain") {}.accessibility("Said", value: "this", help: "why", selected: true)
-    Text("Left").accessibility("Battery", role: "staticTextValue")
-    VStack { Text("Not a button") }.accessibility("Nobody says this")
-    Image("star")
-    Text("")
-    Text("Hidden").hidden()
+        r#"extern image star
+
+component Page {
+    VStack(spacing: 8, alignment: .center) {
+        HStack(spacing: 8) {
+            Text(" Language ")
+            Text("English")
+            Text("›")
+        }.onTap { }
+        Button("Next →").onTap { }
+        Button("›").onTap { }
+        HStack(spacing: 8) {
+            Text("Alerts")
+            Text("on")
+            Text("loud")
+        }.onTap { }.accessibility(role: .checkBox, selected: true)
+        HStack(spacing: 8) { Text("Alerts") }
+            .onTap { }
+            .accessibility(role: .checkBox, value: "mixed")
+        HStack(spacing: 8) {
+            Text("A")
+            Rectangle().accessibility("Chosen", role: .radioButton, selected: true)
+        }.onTap { }
+        Button("Plain").onTap { }.accessibility("Said", value: "this", hint: "why", selected: true)
+        Text("Left").accessibility("Battery", role: .text, value: "Left")
+        VStack(spacing: 8, alignment: .center) { Text("Not a button") }
+            .accessibility("Nobody says this")
+        Image(.star)
+        Text("")
+        Text("Hidden").hidden()
+    }.justify(.center)
 }"#,
         r#"
         AXButton "Language" value "English" [press]
@@ -366,12 +439,21 @@ fn words_values_and_states_follow_swift() {
 #[test]
 fn check_boxes_and_radio_buttons_say_what_they_are() {
     says(
-        r#"state on = true
-VStack {
-    CheckBox(isOn: $on).accessibilityLabel("Own")
-    RadioButton(isOn: $on).accessibilityLabel("One")
-    HStack { CheckBox(value: on); Text("Sounds") }.onTap {}
-    HStack { RadioButton(value: !on); Text("Banners") }.onTap {}
+        r#"component Page {
+    state on = true
+
+    VStack(spacing: 8, alignment: .center) {
+        CheckBox($on).accessibility("Own")
+        RadioButton($on, true).accessibility("One")
+        HStack(spacing: 8) {
+            CheckBox(on)
+            Text("Sounds")
+        }.onTap { }
+        HStack(spacing: 8) {
+            RadioButton(!on, true)
+            Text("Banners")
+        }.onTap { }
+    }.justify(.center)
 }"#,
         r#"
         AXCheckBox "Own" value 1 [press]
@@ -385,11 +467,18 @@ VStack {
 #[test]
 fn a_mixed_check_box_says_it_is_mixed() {
     says(
-        r#"state on = false
-VStack {
-    CheckBox(value: on, mixed: true).onChange {}.accessibilityLabel("All")
-    HStack { CheckBox(value: on, mixed: true); Text("Stickers") }.onTap {}
-    HStack { CheckBox(value: !on, mixed: false); Text("Emoji") }.onTap {}
+        r#"component Page(on: bool = false) {
+    VStack(spacing: 8, alignment: .center) {
+        CheckBox(on, mixed: true).onChange { }.accessibility("All")
+        HStack(spacing: 8) {
+            CheckBox(on, mixed: true)
+            Text("Stickers")
+        }.onTap { }
+        HStack(spacing: 8) {
+            CheckBox(!on, mixed: false)
+            Text("Emoji")
+        }.onTap { }
+    }.justify(.center)
 }"#,
         r#"
         AXCheckBox "All" value 2 [press]
@@ -403,8 +492,17 @@ VStack {
 fn swipes_come_after_the_named_actions() {
     let source = |disabled: bool| {
         format!(
-            r#"Text("Chat").onTap {{}}.accessibilityAction(["Up", "Down"]) {{}}
-    .reveal(leading: [["id": "read", "title": "Read"]], trailing: [["id": "mute", "title": "Mute"]]) {{}}.disabled({disabled})"#
+            r#"component Page {{
+    Text("Chat")
+        .onTap {{ }}
+        .onAccessibilityAction(["Up", "Down"]) {{ }}
+        .reveal(
+            leading: [RevealAction(id: "read", title: "Read")],
+            trailing: [RevealAction(id: "mute", title: "Mute")]
+        )
+        .onReveal {{ }}
+        .disabled({disabled})
+}}"#
         )
     };
     says(&source(false), r#"AXButton "Chat" [press, "Up", "Down", "Read", "Mute"]"#);
@@ -414,10 +512,16 @@ fn swipes_come_after_the_named_actions() {
 #[test]
 fn a_combo_box_says_its_chosen_title_and_opens_on_a_press() {
     says(
-        r#"state ttl = 1
-VStack {
-    ComboBox(titles: ["Month", "Year"], selected: ttl).onChange { ttl = newValue }.accessibilityLabel("Away for")
-    ComboBox(titles: ["Off"], selected: 0).onChange {}.disabled(true)
+        r#"component Page {
+    state ttl = 1
+
+    VStack(spacing: 8, alignment: .center) {
+        ComboBox(ttl) {
+            Option(0) { Text("Month") }
+            Option(1) { Text("Year") }
+        }.onChange { now => ttl = now }.accessibility("Away for")
+        ComboBox(0) { Option(0) { Text("Off") } }.onChange { }.disabled()
+    }.justify(.center)
 }"#,
         r#"
         AXComboBox "Away for" value "Year" [press]
@@ -429,12 +533,24 @@ VStack {
 #[test]
 fn a_tab_group_has_tabs_and_scrolls_that_fit_say_nothing() {
     says(
-        r#"state tab = 1
-VStack {
-    VStack { Segments(titles: ["One", "Two"], binding: $tab); Text("Page") }.accessibility("Pages", role: "tabGroup")
-    Segments(titles: ["Off"], binding: $tab).disabled(true)
-    ScrollView { Text("Fits") }.frame(height: 100)
-    ScrollView { Text("Long"); Rect().frame(height: 900) }.frame(height: 100).accessibilityLabel("Terms")
+        r#"component Page {
+    state tab = 1
+
+    VStack(spacing: 8, alignment: .center) {
+        VStack(spacing: 8, alignment: .center) {
+            Segments($tab) {
+                Option(0) { Text("One") }
+                Option(1) { Text("Two") }
+            }
+            Text("Page")
+        }.accessibility("Pages", role: .tabs)
+        Segments($tab) { Option(0) { Text("Off") } }.disabled()
+        ScrollView { Text("Fits") }.frame(height: 100)
+        ScrollView {
+            Text("Long")
+            Rectangle().frame(height: 900)
+        }.frame(height: 100).accessibility("Terms")
+    }.justify(.center)
 }"#,
         r#"
         AXGroup "Pages"
@@ -467,17 +583,20 @@ fn changes(page: &mut Page, set: &[(&str, Value)]) -> Vec<(String, u32, u32)> {
 #[test]
 fn a_change_says_what_differs_and_which_flags() {
     let mut page = Page::open(
-        r#"state on = false
-state name = "Ada"
-state level = 0.5
-state shown = true
-state count = 0
-VStack {
-    HStack { Text(name); Text("\(count) new") }.onTap {}.accessibility(selected: on)
-    Slider(value: $level).accessibilityLabel("Volume")
-    Toggle(isOn: $on).accessibilityLabel("Sounds")
-    if shown { Button("Gone") {} }
-    Rect().frame(width: 10, height: count)
+        r#"component Page(name: string = "Ada", shown: bool = true, count: number = 0) {
+    state on = false
+    state level = 0.5
+
+    VStack(spacing: 8, alignment: .center) {
+        HStack(spacing: 8) {
+            Text(name)
+            Text("\(count) new")
+        }.onTap { }.accessibility(selected: on)
+        Slider($level).accessibility("Volume")
+        Toggle($on).accessibility("Sounds")
+        if shown { Button("Gone").onTap { } }
+        Rectangle().frame(width: 10, height: count)
+    }.justify(.center)
 }"#,
         (400.0, 600.0),
     );
@@ -496,8 +615,13 @@ VStack {
 #[test]
 fn rows_that_only_moved_are_not_changes() {
     let mut page = Page::open(
-        r#"state rows = []
-List { for r in rows { Text("Row \(r)").onTap {} } }"#,
+        r#"component Page(rows: [int] = []) {
+    List {
+        for r, i in rows key i {
+            Text("Row \(r)").onTap { }
+        }
+    }
+}"#,
         (400.0, 600.0),
     );
     page.give_rows("rows", (0..50).collect());
@@ -513,16 +637,23 @@ List { for r in rows { Text("Row \(r)").onTap {} } }"#,
 
 #[test]
 fn a_pager_says_its_page_until_it_leaves_and_again_when_it_comes_back() {
-    let pager = r#"Pager(selection: $at) { Text("a"); Text("b"); Text("c") }.frame(width: 300, height: 100)"#;
+    let pager = r#"Pager($at) { Text("a") Text("b") Text("c") }.frame(width: 300, height: 100)"#;
     let other = r#"if on { Text("x") }"#;
     let leaving = [
         format!("{other} else {{ {pager} }}"),
-        format!("{other} else {{ VStack {{ {pager} }} }}"),
-        format!("{other}\nVStack {{ {pager} }}.hidden(on)"),
+        format!("{other} else {{ VStack(spacing: 8, alignment: .center) {{ {pager} }} }}"),
+        format!("{other}\nVStack(spacing: 8, alignment: .center) {{ {pager} }}.hidden(on)"),
     ];
     for leaves in leaving {
         let source = format!(
-            "meta structuralAnimation = 0.3\nstate on = false\nstate at = 0\nVStack {{\n{leaves}\nText(\"end\")\n}}"
+            r#"component Page(on: bool = false) {{
+    state at = 0
+
+    VStack(spacing: 8, alignment: .center) {{
+        {leaves}
+        Text("end")
+    }}.justify(.center).contentAnimation(.easeOut(0.3))
+}}"#
         );
         let mut page = Page::open(&source, (300.0, 500.0));
         let steps = [
@@ -543,7 +674,12 @@ fn a_pager_says_its_page_until_it_leaves_and_again_when_it_comes_back() {
 
 #[test]
 fn turning_the_reader_off_takes_everything_away() {
-    let mut page = Page::open(r#"Button("One") {}"#, (400.0, 600.0));
+    let mut page = Page::open(
+        r#"component Page {
+    Button("One").onTap { }
+}"#,
+        (400.0, 600.0),
+    );
     page.view.set_theme(Theme::default());
     page.step();
     let speech = page.view.spoken().unwrap();
@@ -704,25 +840,4 @@ fn random_pages_say_every_change() {
         }
     }
     assert!(said > 100 * rounds && changed > 10 * rounds, "{said} said, {changed} changed");
-}
-
-#[test]
-fn a_role_that_does_not_exist_is_refused() {
-    let compiled = |role: &str| {
-        let source = format!("Text(\"a\").accessibility(\"b\", role: \"{role}\")");
-        let libraries = Libraries::standard();
-        let options = Options {
-            prelude: None,
-            libraries: &libraries,
-            resolver: None,
-            source_id: None,
-            lints: false,
-            pixels: false,
-        };
-        compile(&source, &options).map(|_| ()).map_err(|e| e.message)
-    };
-    for role in ["button", "switch", "heading", "none", "tabGroup", "staticTextValue", "sensitive"] {
-        assert_eq!(compiled(role), Ok(()));
-    }
-    assert!(compiled("buton").unwrap_err().starts_with("unknown role \"buton\"; use button, "));
 }

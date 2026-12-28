@@ -7,27 +7,42 @@ use crate::page::Page;
 
 const SIZE: (f64, f64) = (400.0, 600.0);
 
-const PRIVACY: &str = r#"
-state chosen = 1
-state off = -1
-state shown = true
-state offset = 0.0
-state tall = 10.0
-state names = ["Everybody", "Contacts", "Nobody"]
-component Choice(title, selected) {
-    HStack { RadioButton(value: selected); Text(title); Spacer() }.frame(height: 40).fillWidth()
+const PRIVACY: &str = r#"component Choice(title: string, selected: bool) {
+    HStack(spacing: 8) {
+        RadioButton(selected, true)
+        Text(title)
+        Spacer()
+    }.frame(height: 40).fillWidth()
 }
-ScrollView(offset: $offset) {
-    VStack(spacing: 16) {
-        Button("Before") {}.id("before")
-        VStack(spacing: 3) {
-            for t, i in names key t { Choice(title: t, selected: chosen == i).onTap { chosen = i }.disabled(off == i).id(t) }
-            if shown { Choice(title: "None", selected: chosen == 9).onTap { chosen = 9 }.id("None") }
-        }
-        Button("After") {}.id("after")
-        Rect().frame(height: tall)
-    }.fillWidth()
-}.id("page")
+
+component Page(
+    off: int = -1,
+    shown: bool = true,
+    tall: number = 10.0,
+    names: [string] = ["Everybody", "Contacts", "Nobody"]
+) {
+    state chosen = 1
+    state offset = 0.0
+
+    ScrollView(offset: $offset) {
+        VStack(spacing: 16, alignment: .center) {
+            Button("Before").onTap { }.id("before")
+            VStack(spacing: 3, alignment: .center) {
+                for t, i in names {
+                    Choice(title: t, selected: chosen == i)
+                        .onTap { chosen = i }
+                        .disabled(off == i)
+                        .id(t)
+                }
+                if shown {
+                    Choice(title: "None", selected: chosen == 9).onTap { chosen = 9 }.id("None")
+                }
+            }
+            Button("After").onTap { }.id("after")
+            Rectangle().frame(height: tall)
+        }.fillWidth()
+    }.id("page")
+}
 "#;
 
 fn set(page: &mut Page, name: &str, value: &str) {
@@ -64,7 +79,16 @@ fn listed(said: &[(&str, u64, u64)]) -> Vec<(String, u64, u64)> {
 }
 
 fn stack(body: &str) -> Page {
-    Page::open(&format!("state chosen = 0\nstate log = []\nstate name = \"\"\nstate level = 0.5\n{body}"), SIZE)
+    let source = format!(
+        r#"component Page {{
+    state chosen = 0
+    state log: [string] = []
+    state name = ""
+    state level = 0.5
+    {body}
+}}"#
+    );
+    Page::open(&source, SIZE)
 }
 
 #[test]
@@ -148,12 +172,21 @@ fn sections(first: &str, second: &str) -> Page {
     let radio = |id: &str| {
         let condition = id.strip_suffix('?').map_or(String::new(), |id| format!("if chosen != 7 && !{id}_gone "));
         let id = id.trim_end_matches('?');
-        let button = format!("RadioButton(value: on == \"{id}\").onChange {{}}.id(\"{id}\")");
+        let button = format!(r#"RadioButton(on, "{id}").onChange {{ }}.id("{id}")"#);
         if condition.is_empty() { format!("{button}\n") } else { format!("{condition}{{ {button} }}\n") }
     };
     let section = |ids: &str| ids.split(' ').map(radio).collect::<String>();
     stack(&format!(
-        "state on = \"\"\nstate shown = true\nstate a_gone = false\nstate b_gone = false\nVStack {{ VStack {{ {} }}\nButton(\"Save\") {{}}.id(\"save\")\nif shown {{ VStack {{ {} }} }}\nButton(\"After\") {{}}.id(\"after\") }}",
+        r#"state on = ""
+    state shown = true
+    state a_gone = false
+    state b_gone = false
+    VStack(spacing: 8, alignment: .center) {{
+        VStack(spacing: 8, alignment: .center) {{ {} }}
+        Button("Save").onTap {{ }}.id("save")
+        if shown {{ VStack(spacing: 8, alignment: .center) {{ {} }} }}
+        Button("After").onTap {{ }}.id("after")
+    }}"#,
         section(first),
         section(second)
     ))
@@ -218,7 +251,7 @@ fn the_places_follow_the_group() {
 
 #[test]
 fn a_group_is_the_nearest_stack_with_another_radio_button() {
-    let radio = |name: &str| format!("HStack {{ RadioButton(value: false).onChange {{}}.id(\"{name}\") }}\n");
+    let radio = |name: &str| format!("HStack {{ RadioButton(false, true).onChange {{ }}.id(\"{name}\") }}\n");
     let section = |names: &str| format!("VStack {{ {} }}\n", names.split(' ').map(radio).collect::<String>());
     let mut page = stack(&format!("VStack {{ {}{}{}{} }}", section("a b"), section("c"), radio("d"), section("e f")));
     let stops = |page: &mut Page| keys(page, "tab tab tab tab");
@@ -231,25 +264,28 @@ fn a_group_is_the_nearest_stack_with_another_radio_button() {
 
 #[test]
 fn a_button_alone_keeps_the_arrows_for_the_page() {
-    let mut page = stack("VStack { RadioButton(value: false).onChange {}.id(\"a\"); Button(\"B\") {}.id(\"b\") }");
+    let mut page = stack(r#"VStack { RadioButton(false, true).onChange { }.id("a") Button("B").onTap { }.id("b") }"#);
     assert_eq!(keys(&mut page, "tab down tab"), "a Unused b");
 }
 
 #[test]
 fn radio_buttons_without_a_stack_around_them_are_a_group_too() {
     let mut page =
-        stack("RadioButton(value: false).onChange {}.id(\"a\")\nRadioButton(value: true).onChange {}.id(\"b\")");
+        stack(r#"RadioButton(false, true).onChange { }.id("a") RadioButton(true, true).onChange { }.id("b")"#);
     assert_eq!(keys(&mut page, "tab up tab"), "b a LeavesForward");
 }
 
 #[test]
 fn a_view_with_the_role_is_a_radio_button() {
     let mut page = stack(
-        r#"HStack {
-        for i in range(3) key i {
-            Text("T\(i)").onTap { chosen = i }.accessibility("T\(i)", role: "radioButton", value: chosen == i).id("t\(i)")
+        r#"HStack(spacing: 8) {
+        for i in range(3) {
+            Text("T\(i)")
+                .onTap { chosen = i }
+                .accessibility("T\(i)", role: .radioButton, selected: chosen == i)
+                .id("t\(i)")
         }
-        Text("no").onTap {}.accessibility(role: chosen == 7 ? "radio" : "button").id("no")
+        Text("no").onTap { }.accessibility(role: chosen == 7 ? .radioButton : .button).id("no")
     }"#,
     );
     assert_eq!(keys(&mut page, "tab right right right space tab"), "t0 t1 t2 t2 t2 no");
@@ -260,38 +296,41 @@ fn a_view_with_the_role_is_a_radio_button() {
 
 #[test]
 fn tab_enters_at_the_button_that_says_it_is_on() {
-    let radio = |value: bool| format!("RadioButton(value: {value}).onChange {{}}");
-    let toggle = |value: bool| format!("Toggle(value: {value}).onChange {{}}.accessibilityRole(\"radioButton\")");
-    let row = |value: bool| format!("HStack {{ RadioButton(value: {value}) }}.onTap {{}}");
+    let radio = |value: bool| format!("RadioButton({value}, true).onChange {{ }}");
+    let toggle = |value: bool| format!("Toggle({value}).onChange {{ }}");
+    let row = |value: bool| format!("HStack {{ RadioButton({value}, true) }}.onTap {{ }}");
     for (view, more, is_on) in [
         (radio(true), "", true),
-        (radio(false), ".accessibilitySelected(true)", true),
-        (radio(false), ".accessibilityValue(\"Large\")", false),
-        (toggle(true), "", false),
-        (toggle(false), ".accessibilitySelected(true)", true),
-        (row(false), ".accessibilitySelected(true)", true),
-        (row(false), ".accessibilityValue(true)", true),
-        (row(true), ".accessibilityValue(false)", false),
+        (radio(false), ".accessibility(value: \"Large\")", false),
+        (toggle(true), ".accessibility(role: .radioButton)", false),
+        (row(false), ".accessibility(selected: true)", true),
     ] {
         let mut page =
-            stack(&format!("VStack {{ RadioButton(value: false).onChange {{}}.id(\"a\")\n{view}{more}.id(\"b\") }}"));
+            stack(&format!("VStack {{ RadioButton(false, true).onChange {{ }}.id(\"a\")\n{view}{more}.id(\"b\") }}"));
         let b = page.id("b");
         let said = page.view.spoken().unwrap().entries().iter().find(|s| s.id == b).unwrap().flags & SELECTED != 0;
         let enters = keys(&mut page, "tab") == "b";
         assert_eq!((said, enters), (is_on, is_on), "{view}{more}");
     }
-    let mut page =
-        stack(&format!("VStack {{ {}.id(\"a\")\n{}.accessibilityValue(\"Large\").id(\"b\") }}", row(true), row(false)));
+    let mut page = stack(&format!(
+        "VStack {{ {}.id(\"a\")\n{}.accessibility(value: \"Large\").id(\"b\") }}",
+        row(true),
+        row(false)
+    ));
     assert_eq!(keys(&mut page, "tab"), "a", "a text says nothing about the button");
 }
 
 #[test]
 fn an_empty_text_with_the_role_is_none() {
     let mut page = stack(
-        r#"VStack { for i in range(3) key i { VStack {
-        RadioButton(value: false).onChange {}.id("r\(i)")
-        Text(name).accessibility(role: "radioButton", selected: true)
-    } } }"#,
+        r#"VStack(spacing: 8, alignment: .center) {
+        for i in range(3) {
+            VStack(spacing: 8, alignment: .center) {
+                RadioButton(false, true).onChange { }.id("r\(i)")
+                Text(name).accessibility(role: .radioButton, selected: true)
+            }
+        }
+    }"#,
     );
     assert_eq!(keys(&mut page, "tab down down tab"), "r0 r1 r2 LeavesForward");
     assert_eq!(places(&page).iter().map(|p| p.2).collect::<Vec<_>>(), [3; 3]);
@@ -305,12 +344,12 @@ fn an_empty_text_with_the_role_is_none() {
 #[test]
 fn a_field_and_a_slider_in_the_stack_keep_their_own_stops_and_arrows() {
     let mut page = stack(
-        r#"VStack {
-        RadioButton(value: chosen == 0).onChange { chosen = 0 }.id("a")
-        TextField("Name", text: $name).frame(width: 90, height: 22).id("field")
-        RadioButton(value: chosen == 1).onChange { chosen = 1 }.id("b")
-        Slider(value: $level).id("slider")
-        RadioButton(value: chosen == 2).onChange { chosen = 2 }.id("c")
+        r#"VStack(spacing: 8, alignment: .center) {
+        RadioButton(chosen, 0).onChange { chosen = 0 }.id("a")
+        TextField($name, placeholder: "Name").frame(width: 90, height: 22).id("field")
+        RadioButton(chosen, 1).onChange { chosen = 1 }.id("b")
+        Slider($level).id("slider")
+        RadioButton(chosen, 2).onChange { chosen = 2 }.id("c")
     }"#,
     );
     assert_eq!(keys(&mut page, "tab down down up tab"), "a b c b slider");
@@ -330,13 +369,18 @@ fn a_field_and_a_slider_in_the_stack_keep_their_own_stops_and_arrows() {
 
 #[test]
 fn the_page_hears_no_arrow_that_the_group_uses() {
-    let body = r#"
-on key(name) { log.append(name) }
-VStack {
-    RadioButton(value: true).onChange {}.id("a")
-    RadioButton(value: false).onChange {}.id("b")
-}
-Button("C") {}.id("c")"#;
+    let body = r#"VStack(spacing: 8, alignment: .center) {
+        VStack(spacing: 8, alignment: .center) {
+            RadioButton(true, true).onChange { }.id("a")
+            RadioButton(false, true).onChange { }.id("b")
+        }
+        Button("C").onTap { }.id("c")
+    }
+    .onKey("Up") { log.append("up") }
+    .onKey("Down") { log.append("down") }
+    .onKey("Left") { log.append("left") }
+    .onKey("Right") { log.append("right") }
+    .onKey("Home") { log.append("home") }"#;
     let mut page = stack(body);
     keys(&mut page, "tab up down down left right home tab");
     assert_eq!(page.get("log"), r#"["home"]"#);
@@ -353,7 +397,7 @@ fn an_arrow_with_a_modifier_stays_the_page_s() {
 
 #[test]
 fn left_and_right_turn_around_with_the_page() {
-    let body = r#"HStack { for i in range(3) key i { RadioButton(value: i == 0).onChange {}.id("r\(i)") } }"#;
+    let body = r#"HStack(spacing: 8) { for i in range(3) { RadioButton(i, 0).onChange { }.id("r\(i)") } }"#;
     let mut page = stack(body);
     page.view.set_theme(loom_page::look::Theme { right_to_left: true, ..Default::default() });
     page.update();
@@ -372,10 +416,16 @@ fn a_click_on_another_button_and_then_tab() {
 
 #[test]
 fn the_page_can_focus_any_button_or_a_part_of_the_group() {
-    let body = r#"VStack {
-    VStack { RadioButton(value: false).onChange {}.id("a"); Text("A") }.id("first")
-    VStack { RadioButton(value: true).onChange {}.id("b"); Text("B") }.id("second")
-}.id("all")"#;
+    let body = r#"VStack(spacing: 8, alignment: .center) {
+        VStack(spacing: 8, alignment: .center) {
+            RadioButton(false, true).onChange { }.id("a")
+            Text("A")
+        }.id("first")
+        VStack(spacing: 8, alignment: .center) {
+            RadioButton(true, true).onChange { }.id("b")
+            Text("B")
+        }.id("second")
+    }.id("all")"#;
     let mut page = stack(body);
     for (id, focused) in [("a", "a"), ("first", "a"), ("second", "b"), ("all", "b")] {
         page.view.focus(To::Item(page.id(id), loom_page::view::WHOLE));
@@ -388,12 +438,19 @@ fn the_page_can_focus_any_button_or_a_part_of_the_group() {
 fn a_radio_button_in_a_list_belongs_to_the_list() {
     let body = |rows: usize, chosen: usize| {
         format!(
-            r#"VStack {{
-    RadioButton(value: false).onChange {{}}.id("above")
-    ScrollView {{ List {{ for i in range({rows}) key i {{
-        HStack {{ RadioButton(value: i == {chosen}); Text("L\(i)") }}.frame(height: 40).onTap {{ log.append(i) }}.id("r\(i)")
-    }} }} }}.frame(height: 200)
-}}"#
+            r#"VStack(spacing: 8, alignment: .center) {{
+        RadioButton(false, true).onChange {{ }}.id("above")
+        ScrollView {{
+            List {{
+                for i in range({rows}) {{
+                    HStack(spacing: 8) {{
+                        RadioButton(i, {chosen})
+                        Text("L\(i)")
+                    }}.frame(height: 40).onTap {{ log.append("\(i)") }}.id("r\(i)")
+                }}
+            }}
+        }}.frame(height: 200)
+    }}"#
         )
     };
     let mut page = stack(&body(30, 3));
@@ -411,23 +468,36 @@ fn a_radio_button_in_a_list_belongs_to_the_list() {
 fn a_list_starts_at_its_chosen_radio_button() {
     let list = |list: &str, row: &str| {
         stack(&format!(
-            "Button(\"B\") {{}}.id(\"b\")\nScrollView {{ {list} {{ for i in range(9) key i {{ {row} }} }} }}.frame(height: 200)"
+            r#"VStack(spacing: 8, alignment: .center) {{
+        Button("B").onTap {{ }}.id("b")
+        ScrollView {{ {list} {{ for i in range(9) {{ {row} }} }} }}.frame(height: 200)
+    }}"#
         ))
     };
-    let role = r#"Text("L\(i)").frame(width: 50, height: 40).onTap {}.accessibility("T", role: "radioButton", value: i == 4).id("r\(i)")"#;
-    let own = r#"HStack { RadioButton(value: i == 4).onChange {}.id("r\(i)"); Text("L") }.frame(height: 40)"#;
-    for (kind, row) in [("List", role), ("LazyGrid(columns: 3)", role), ("List", own)] {
+    let role = r#"Text("L\(i)").frame(width: 50, height: 40).onTap { }.accessibility("T", role: .radioButton, selected: i == 4).id("r\(i)")"#;
+    let own = r#"HStack(spacing: 8) { RadioButton(i, 4).onChange { }.id("r\(i)") Text("L") }.frame(height: 40)"#;
+    for (kind, row) in [("List", role), ("List(spacing: 8, columns: 3)", role), ("List", own)] {
         assert_eq!(keys(&mut list(kind, row), "tab tab"), "b r4", "{kind}");
     }
 }
 
 #[test]
 fn a_movable_radio_button_moves_with_the_modifiers_and_goes_on_without() {
-    let body = r#"
-state rows = [1, 2, 3]
-VStack { for r in rows key r {
-    HStack { RadioButton(value: chosen == r); Text("R\(r)") }.frame(height: 40).onTap { chosen = r }.id("r\(r)")
-}.onMove { rows.move(from: from, to: to) } }"#;
+    let body = r#"state rows = [1, 2, 3]
+    VStack(spacing: 8, alignment: .center) {
+        for r in rows {
+            HStack(spacing: 8) {
+                RadioButton(chosen, r)
+                Text("R\(r)")
+            }.frame(height: 40).onTap { chosen = r }.id("r\(r)")
+        }
+        .onMove { e =>
+            rows.move(
+                from: rows.findIndex(item => item == e.key),
+                before: e.before == nil ? rows.count() : rows.findIndex(item => item == e.before)
+            )
+        }
+    }"#;
     let mut page = stack(body);
     assert_eq!(keys(&mut page, "tab down option+shift+down"), "r1 r2 r2");
     assert_eq!(page.get("rows"), "[1 3 2]");

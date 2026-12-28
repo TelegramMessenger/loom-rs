@@ -24,7 +24,7 @@ fn numbers(page: &Page) -> Vec<String> {
 
 #[track_caller]
 fn counts(source: &str, expected: &[&str]) {
-    assert_eq!(numbers(&Page::open(source, SIZE)), expected);
+    assert_eq!(numbers(&Page::open(&format!("component Page {{ {source} }}"), SIZE)), expected);
 }
 
 fn set(page: &mut Page, name: &str, value: &str) {
@@ -36,25 +36,63 @@ fn set(page: &mut Page, name: &str, value: &str) {
 #[test]
 fn each_heading_starts_a_new_count() {
     counts(
-        r#"List { for i in range(7) { Text("\(i)").section(i == 2 || i == 5) } }"#,
+        r#"List {
+        for i in range(7) {
+            if i == 2 || i == 5 {
+                Text("\(i)").sticky()
+            } else {
+                Text("\(i)")
+            }
+        }
+    }"#,
         &["0 1/2", "1 2/2", "# 2", "3 1/2", "4 2/2", "# 5", "6 1/1"],
     );
-    counts(r#"List { for i in range(4) { Text("\(i)").sticky(i == 0) } }"#, &["# 0", "1 1/3", "2 2/3", "3 3/3"]);
+    counts(
+        r#"List {
+        for i in range(4) {
+            if i == 0 {
+                Text("\(i)").sticky()
+            } else {
+                Text("\(i)")
+            }
+        }
+    }"#,
+        &["# 0", "1 1/3", "2 2/3", "3 3/3"],
+    );
 }
 
 #[test]
 fn a_section_can_be_empty() {
     counts(
-        r#"List { for i in range(6) { Text("\(i)").section(i == 1 || i == 2 || i == 5) } }"#,
+        r#"List {
+        for i in range(6) {
+            if i == 1 || i == 2 || i == 5 {
+                Text("\(i)").sticky()
+            } else {
+                Text("\(i)")
+            }
+        }
+    }"#,
         &["0 1/1", "# 1", "# 2", "3 1/2", "4 2/2", "# 5"],
     );
-    counts(r#"List { for i in range(2) { Text("\(i)").section(true) } }"#, &["# 0", "# 1"]);
+    counts(r#"List { for i in range(2) { Text("\(i)").sticky() } }"#, &["# 0", "# 1"]);
 }
 
 #[test]
 fn a_list_without_headings_counts_all_its_rows() {
     counts(
-        r#"List { for i in range(3) { Text("\(i)").section(false) }; for i in range(2) { Text("b\(i)") } }"#,
+        r#"List {
+        for i in range(3) {
+            if i == 3 {
+                Text("\(i)").sticky()
+            } else {
+                Text("\(i)")
+            }
+        }
+        for i in range(2) {
+            Text("b\(i)")
+        }
+    }"#,
         &["0 1/5", "1 2/5", "2 3/5", "b0 4/5", "b1 5/5"],
     );
     counts(r#"List { for i in range(4) { if i != 1 { Text("\(i)") } } }"#, &["0 1/4", "2 3/4", "3 4/4"]);
@@ -64,10 +102,24 @@ fn a_list_without_headings_counts_all_its_rows() {
 fn a_section_goes_on_through_the_loops_of_a_list() {
     counts(
         r#"List {
-    for i in range(3) { Text("a\(i)").section(i == 1) }
-    for i in range(2) { Text("b\(i)") }
-    for i in range(3) { Text("c\(i)").section(i == 1) }
-}"#,
+        for i in range(3) {
+            if i == 1 {
+                Text("a\(i)").sticky()
+            } else {
+                Text("a\(i)")
+            }
+        }
+        for i in range(2) {
+            Text("b\(i)")
+        }
+        for i in range(3) {
+            if i == 1 {
+                Text("c\(i)").sticky()
+            } else {
+                Text("c\(i)")
+            }
+        }
+    }"#,
         &["a0 1/1", "# a1", "a2 1/4", "b0 2/4", "b1 3/4", "c0 4/4", "# c1", "c2 1/1"],
     );
 }
@@ -76,14 +128,14 @@ fn a_section_goes_on_through_the_loops_of_a_list() {
 fn a_heading_beside_the_loops_starts_no_count_yet() {
     counts(
         r#"state shown = true
-List {
-    Text("Friends").section(true)
-    for i in range(2) { Text("f\(i)") }
-    Text("Just a text")
-    for i in range(1) { Text("m\(i)") }
-    if shown { Text("Groups").sticky() }
-    for i in range(3) { Text("g\(i)") }
-}"#,
+    List {
+        Text("Friends").sticky()
+        for i in range(2) { Text("f\(i)") }
+        Text("Just a text")
+        for i in range(1) { Text("m\(i)") }
+        if shown { Text("Groups").sticky() }
+        for i in range(3) { Text("g\(i)") }
+    }"#,
         &["Friends", "f0 1/6", "f1 2/6", "Just a text", "m0 3/6", "Groups", "g0 4/6", "g1 5/6", "g2 6/6"],
     );
 }
@@ -91,28 +143,36 @@ List {
 #[test]
 fn a_heading_and_a_row_can_come_from_one_turn_of_the_loop() {
     counts(
-        r#"List { for i in range(5) { if i == 0 || i == 3 { Text("h\(i)").section(true) }; Text("\(i)") } }"#,
+        r#"List { for i in range(5) { if i == 0 || i == 3 { Text("h\(i)").sticky() } Text("\(i)") } }"#,
         &["# h0", "0 1/3", "1 2/3", "2 3/3", "# h3", "3 1/2", "4 2/2"],
     );
     counts(
-        r#"List { for i in range(4) { Text("\(i)"); if i == 1 { Text("h\(i)").section(true) } } }"#,
+        r#"List { for i in range(4) { Text("\(i)") if i == 1 { Text("h\(i)").sticky() } } }"#,
         &["0 1/2", "1 2/2", "# h1", "2 1/2", "3 2/2"],
     );
     counts(
-        r#"List { for i in range(3) { Text("a\(i)"); if i == 1 { Text("h").section(true); Text("b") } } }"#,
+        r#"List { for i in range(3) { Text("a\(i)") if i == 1 { Text("h").sticky() Text("b") } } }"#,
         &["a0 1/2", "a1 2/2", "# h", "b 1/2", "a2 2/2"],
     );
-    counts(r#"List { for i in range(2) { Text("a\(i)"); Text("b\(i)") } }"#, &["a0 1/2", "b0 1/2", "a1 2/2", "b1 2/2"]);
+    counts(r#"List { for i in range(2) { Text("a\(i)") Text("b\(i)") } }"#, &["a0 1/2", "b0 1/2", "a1 2/2", "b1 2/2"]);
 }
 
 #[test]
 fn a_role_makes_a_heading_and_takes_none_away() {
     counts(
-        r#"List { for i in range(4) { Text("\(i)").accessibility(role: i == 1 ? "heading" : "group") } }"#,
+        r#"List { for i in range(4) { Text("\(i)").accessibility(role: i == 1 ? .heading : .group) } }"#,
         &["0 1/1", "# 1", "2 1/2", "3 2/2"],
     );
     counts(
-        r#"List { for i in range(3) { Text("\(i)").section(i == 1).accessibility(role: "button") } }"#,
+        r#"List {
+        for i in range(3) {
+            if i == 1 {
+                Text("\(i)").accessibility(role: .button).sticky()
+            } else {
+                Text("\(i)").accessibility(role: .button)
+            }
+        }
+    }"#,
         &["0 1/1", "1", "2 1/1"],
     );
 }
@@ -120,7 +180,15 @@ fn a_role_makes_a_heading_and_takes_none_away() {
 #[test]
 fn a_heading_that_isn_t_said_still_starts_a_new_count() {
     counts(
-        r#"List { for i in range(4) { Text("\(i)").section(i == 1).accessibility(role: i == 1 ? "none" : "group") } }"#,
+        r#"List {
+        for i in range(4) {
+            if i == 1 {
+                Text("\(i)").accessibility(role: .group, hidden: i == 1).sticky()
+            } else {
+                Text("\(i)").accessibility(role: .group, hidden: i == 1)
+            }
+        }
+    }"#,
         &["0 1/1", "2 1/2", "3 2/2"],
     );
 }
@@ -128,23 +196,23 @@ fn a_heading_that_isn_t_said_still_starts_a_new_count() {
 #[test]
 fn a_heading_deeper_in_a_row_starts_nothing() {
     counts(
-        r#"List { for i in range(3) { VStack { if i == 1 { Text("h").sticky() }; Text("\(i)") } } }"#,
+        r#"List { for i in range(3) { VStack(spacing: 8, alignment: .center) { if i == 1 { Text("h").sticky() } Text("\(i)") } } }"#,
         &["0 1/3", "h 2/3", "2 3/3"],
     );
 }
 
 #[test]
 fn a_grid_and_a_list_across_count_by_sections() {
-    let cells = r#"for i in range(5) { Text("\(i)").section(i == 0 || i == 3) }"#;
+    let cells = r#"for i in range(5) { if i == 0 || i == 3 { Text("\(i)").sticky() } else { Text("\(i)") } }"#;
     let expected = ["# 0", "1 1/2", "2 2/2", "# 3", "4 1/1"];
-    counts(&format!("ScrollView {{ LazyGrid(columns: 2) {{ {cells} }} }}"), &expected);
+    counts(&format!("ScrollView {{ List(spacing: 8, columns: 2) {{ {cells} }} }}"), &expected);
     counts(&format!("ScrollView(.horizontal) {{ List(.horizontal) {{ {cells} }} }}"), &expected);
 }
 
 #[test]
 fn rows_of_a_loop_inside_a_row_have_no_number() {
     counts(
-        r#"List { for g in range(2) { Text("g\(g)").section(true); for i in range(2) { Text("\(g)\(i)") } } }"#,
+        r#"List { for g in range(2) { Text("g\(g)").sticky() for i in range(2) { Text("\(g)\(i)") } } }"#,
         &["# g0", "00", "01", "# g1", "10", "11"],
     );
 }
@@ -152,8 +220,17 @@ fn rows_of_a_loop_inside_a_row_have_no_number() {
 #[test]
 fn a_row_that_becomes_a_heading_starts_a_new_count() {
     let mut page = Page::open(
-        r#"state at = -1
-List { for i in range(4) { Text("\(i)").section(i == at) } }"#,
+        r#"component Page(at: int = -1) {
+    List {
+        for i in range(4) {
+            if i == at {
+                Text("\(i)").sticky()
+            } else {
+                Text("\(i)")
+            }
+        }
+    }
+}"#,
         SIZE,
     );
     assert_eq!(numbers(&page), ["0 1/4", "1 2/4", "2 3/4", "3 4/4"]);
@@ -166,8 +243,25 @@ List { for i in range(4) { Text("\(i)").section(i == at) } }"#,
 #[test]
 fn a_row_moves_within_its_section_and_its_number_follows() {
     let mut page = Page::open(
-        r#"state rows = [1, 2, 3, 4, 5]
-List { for r in rows key r { Text("\(r)").section(r == 3).onTap {}.id("r\(r)") }.onMove { rows.move(from: from, to: to) } }"#,
+        r#"component Page {
+    state rows = [1, 2, 3, 4, 5]
+
+    List {
+        for r in rows {
+            if r == 3 {
+                Text("\(r)").onTap { }.id("r\(r)").sticky()
+            } else {
+                Text("\(r)").onTap { }.id("r\(r)")
+            }
+        }
+        .onMove { e =>
+            rows.move(
+                from: rows.findIndex(r => r == e.key),
+                before: e.before == nil ? rows.count() : rows.findIndex(r => r == e.before)
+            )
+        }
+    }
+}"#,
         SIZE,
     );
     assert_eq!(numbers(&page), ["1 1/2", "2 2/2", "# 3", "4 1/2", "5 2/2"]);
@@ -183,8 +277,21 @@ List { for r in rows key r { Text("\(r)").section(r == 3).onTap {}.id("r\(r)") }
 #[test]
 fn a_row_that_moves_past_a_heading_is_counted_where_it_goes() {
     let mut page = Page::open(
-        r#"state rows = [1, 2, 3, 4, 5]
-List { for r in rows key r { Text("\(r)").accessibility(role: r == 3 ? "heading" : "button").onTap {}.id("r\(r)") }.onMove { rows.move(from: from, to: to) } }"#,
+        r#"component Page {
+    state rows = [1, 2, 3, 4, 5]
+
+    List {
+        for r in rows {
+            Text("\(r)").accessibility(role: r == 3 ? .heading : .button).onTap { }.id("r\(r)")
+        }
+        .onMove { e =>
+            rows.move(
+                from: rows.findIndex(r => r == e.key),
+                before: e.before == nil ? rows.count() : rows.findIndex(r => r == e.before)
+            )
+        }
+    }
+}"#,
         SIZE,
     );
     assert_eq!(numbers(&page), ["1 1/2", "2 2/2", "# 3", "4 1/2", "5 2/2"]);
@@ -243,8 +350,11 @@ struct Long {
 
 impl Long {
     fn open(rows: Vec<i64>, heading: &str, heads: fn(i64) -> bool) -> Long {
+        let row = format!(r#"Text("\(r)").accessibility(role: {heading} ? .heading : .group).frame(height: 40)"#);
         let source = format!(
-            "state rows = []\nScrollView {{ List(spacing: 0) {{ for r in rows key r {{ Text(\"\\(r)\").section({heading}).frame(height: 40) }} }} }}"
+            r#"component Page(rows: [int] = []) {{
+    ScrollView {{ List {{ for r in rows key r {{ {row} }} }} }}
+}}"#
         );
         let mut page = Page::open(&source, SIZE);
         set(&mut page, "rows", &list(&rows));
@@ -390,9 +500,24 @@ fn no_row_is_looked_at_for_its_section_without_a_screen_reader() {
 #[test]
 fn a_heading_can_depend_on_what_is_around_the_loop_and_on_the_place_of_the_row() {
     let mut page = Page::open(
-        r#"state shift = 0
-state rows = []
-VStack { for g in range(1) { let every = 40 + shift; ScrollView { List(spacing: 0) { for r, i in rows key r { Text("\(r)").section((i + g) % every == 0).frame(height: 40) } } }.frame(height: 400) } }"#,
+        r#"component Page(shift: int = 0, rows: [int] = []) {
+    VStack(spacing: 8, alignment: .center) {
+        for g in range(1) {
+            let every = 40 + shift
+            ScrollView {
+                List {
+                    for r, i in rows key r {
+                        if (i + g) % every == 0 {
+                            Text("\(r)").frame(height: 40).sticky()
+                        } else {
+                            Text("\(r)").frame(height: 40)
+                        }
+                    }
+                }
+            }.frame(height: 400)
+        }
+    }
+}"#,
         SIZE,
     );
     let mut rows: Vec<i64> = (0..300).collect();
@@ -413,7 +538,17 @@ VStack { for g in range(1) { let every = 40 + shift; ScrollView { List(spacing: 
 
 #[test]
 fn a_heading_can_depend_on_the_language() {
-    let source = r#"List { for i in range(4) { Text("\(i)").section(l10n("\(i)") == "2") } }"#;
+    let source = r#"component Page {
+    List {
+        for i in range(4) {
+            if l10n("\(i)") == "2" {
+                Text("\(i)").sticky()
+            } else {
+                Text("\(i)")
+            }
+        }
+    }
+}"#;
     let mut page = Page::open(source, SIZE);
     assert_eq!(numbers(&page), ["0 1/2", "1 2/2", "# 2", "3 1/1"]);
     page.names("it ");
@@ -425,8 +560,23 @@ fn a_heading_can_depend_on_the_language() {
 #[test]
 fn a_row_that_is_dragged_past_a_heading_is_counted_where_it_is() {
     let mut page = Page::open(
-        r#"state rows = []
-ScrollView { List(spacing: 0) { for r in rows key r { Text("\(r)").accessibility(role: r % 5 == 4 ? "heading" : "group").frame(height: 40) }.onMove { rows.move(from: from, to: to) } } }"#,
+        r#"component Page {
+    state rows: [int] = []
+
+    ScrollView {
+        List {
+            for r in rows {
+                Text("\(r)").accessibility(role: r % 5 == 4 ? .heading : .group).frame(height: 40)
+            }
+            .onMove { e =>
+                rows.move(
+                    from: rows.findIndex(r => r == e.key),
+                    before: e.before == nil ? rows.count() : rows.findIndex(r => r == e.before)
+                )
+            }
+        }
+    }
+}"#,
         SIZE,
     );
     let mut rows: Vec<i64> = (0..300).collect();
@@ -465,8 +615,24 @@ ScrollView { List(spacing: 0) { for r in rows key r { Text("\(r)").accessibility
 #[test]
 fn a_list_the_app_holds_counts_all_its_rows_as_one() {
     let mut page = Page::open(
-        r#"state rows = []
-List(spacing: 0) { for r in rows key r { Text("\(r)").section(r % 3 == 0).frame(height: 40) }; for i in range(2) { Text("\(i)").section(i == 0) } }"#,
+        r#"component Page(rows: [int] = []) {
+    List {
+        for r in rows key r {
+            if r % 3 == 0 {
+                Text("\(r)").frame(height: 40).sticky()
+            } else {
+                Text("\(r)").frame(height: 40)
+            }
+        }
+        for i in range(2) {
+            if i == 0 {
+                Text("\(i)").sticky()
+            } else {
+                Text("\(i)")
+            }
+        }
+    }
+}"#,
         SIZE,
     );
     page.give_rows("rows", (0..100).collect());
@@ -477,14 +643,32 @@ List(spacing: 0) { for r in rows key r { Text("\(r)").section(r % 3 == 0).frame(
 }
 
 const ROWS: &str = r#"    let turn = (r + shift) % every
-    if turn < 2 { Text("h\(r)").section(true).frame(height: 40) }
+    if turn < 2 { Text("h\(r)").sticky().frame(height: 40) }
     if turn != 0 { Text("\(r)").frame(height: 40) }
     if (r + shift) % every == 2 { Text("e\(r)").sticky().frame(height: 40) }"#;
 
 fn random_sections(seed: u64, steps: usize) {
     let mut random = Random(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1);
     let source = format!(
-        "state rows = []\nstate more = []\nstate shift = 0\nstate every = 9\nstate between = false\nScrollView {{ List(spacing: 0) {{\nfor r in rows key r % 10000 {{\n{ROWS}\n}}\nif between {{ Text(\"between\").section(true) }}\nfor r in more key r {{\n{ROWS}\n}}\n}} }}"
+        r#"component Page(
+    rows: [int] = [],
+    more: [int] = [],
+    shift: int = 0,
+    every: int = 9,
+    between: bool = false
+) {{
+    ScrollView {{
+        List {{
+            for r in rows key r % 10000 {{
+{ROWS}
+            }}
+            if between {{ Text("between").sticky() }}
+            for r in more key r {{
+{ROWS}
+            }}
+        }}
+    }}
+}}"#
     );
     let mut page = Page::open(&source, SIZE);
     let (mut shift, mut every, mut between) = (0, 9, false);

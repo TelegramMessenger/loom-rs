@@ -8,67 +8,54 @@ use loom_page::{LongList, Value};
 
 use crate::page::Page;
 
-const FIELDS: &str = r#"
-import ui
-state log = []
-state code = ""
-VStack {
-    TextField("Code", text: $code).id("code")
-    HStack { TextField("Other", text: $code) }.id("row")
-    Text("Not a field").id("text")
-}
-on key(name) { log.append("key " + name) }
-on keyUp(name) { log.append("up " + name) }
-on fieldKey(name, id, send, mods) {
-    log.append([name, id, send, mods])
-    if name == "tab" { ui.pass() }
-}
-"#;
+const FIELDS: &str = r#"component Page {
+    state log: [string] = []
+    state code = ""
+
+    VStack(spacing: 8, alignment: .center) {
+        TextField($code, placeholder: "Code")
+            .id("code")
+            .onKey("Up") { log.append("up") }
+            .onKey("Down") { log.append("down") }
+            .onKey("Escape") { log.append("escape") }
+            .onKey("PageUp") { log.append("pageUp") }
+            .onKey("PageDown") { log.append("pageDown") }
+            .onKey("Ctrl+L") { log.append("ctrl+l") }
+            .onKey("Cmd+1") { log.append("cmd+1") }
+            .onKey("Ctrl+Alt+5") { log.append("ctrl+option+5") }
+            .onKey("Ctrl+-") { log.append("ctrl+-") }
+        HStack(spacing: 8) { TextField($code, placeholder: "Other") }.id("row")
+        Text("Not a field").id("text")
+    }
+    .justify(.center)
+    .onKey("F1") { log.append("key f1") }
+    .onKey("F12") { log.append("key f12") }
+    .onKey("Insert") { log.append("key insert") }
+    .onKey("Ctrl++") { log.append("key +") }
+    .onKey("Ctrl+?") { log.append("key ?") }
+    .onKey("Cmd+É") { log.append("key é") }
+}"#;
 
 #[test]
-fn a_field_s_keys_go_to_field_key_and_the_rest_to_the_field() {
+fn a_field_s_keys_go_to_its_handlers_and_the_rest_to_the_field() {
     let mut page = Page::open(FIELDS, (400.0, 600.0));
     let code = page.id("code");
     let mut key = |name| page.press_with(name, code, true, false);
-    let used = ["return", "up", "down", "escape", "pageUp", "pageDown", "ctrl+l", "cmd+1", "ctrl+option+5"];
+    let used = ["up", "down", "escape", "pageUp", "pageDown", "ctrl+l", "cmd+1", "ctrl+option+5"];
     assert!(used.into_iter().all(&mut key));
     assert!(key("tab") && !key("shift+tab"), "from the first stop it leaves the page");
-    let unused = ["space", "left", "right", "home", "end", "delete", "forwardDelete", "menu"];
+    let unused = ["return", "space", "left", "right", "home", "end", "delete", "forwardDelete", "menu"];
     assert!(!unused.into_iter().chain(["a", "7", "shift+a", "option+a"]).any(&mut key));
-    let log = page.get("log");
-    assert!(log.starts_with(r#"[["return" "code" false []] ["up" "code" false []]"#), "{log}");
-    let end = r#"["l" "code" false ["ctrl"]] ["1" "code" false ["cmd"]] ["5" "code" false ["option" "ctrl"]] ["tab" "code" false []] ["tab" "code" false ["shift"]]]"#;
-    assert!(log.ends_with(end), "{log}");
-    assert!(page.took().is_empty(), "ui.pass isn't the app's");
-}
-
-#[test]
-fn the_return_that_sends_says_so_in_field_key() {
-    let mut page = Page::open(FIELDS, (400.0, 600.0));
-    let code = page.id("code");
-    let mut press =
-        |sends| page.view.key(&Key { name: "return", modifiers: 0, field: code, down: true, repeats: false, sends });
-    assert_eq!(press(true).unwrap(), Taken::Used);
-    assert_eq!(press(false).unwrap(), Taken::Used);
-    assert_eq!(page.get("log"), r#"[["return" "code" true []] ["return" "code" false []]]"#);
-}
-
-#[test]
-fn a_field_without_an_id_takes_the_one_around_it() {
-    let mut page = Page::open(FIELDS, (400.0, 600.0));
-    let drawing = page.view.drawing().unwrap();
-    let fields: Vec<u64> = drawing
-        .entries()
-        .iter()
-        .filter(|e| matches!(drawing.look(e).content, Content::Field(_)))
-        .map(|e| e.id)
-        .collect();
-    assert!(page.press_with("down", fields[1], true, false));
-    assert_eq!(page.get("log"), r#"[["down" "row" false []]]"#);
+    assert!(!["shift+up", "option+up", "ctrl+m", "ctrl+1"].into_iter().any(&mut key), "no handler names them");
+    let log = r#"["up" "down" "escape" "pageUp" "pageDown" "ctrl+l" "cmd+1" "ctrl+option+5"]"#;
+    assert_eq!(page.get("log"), log);
+    let row = page.id("row");
     let text = page.id("text");
-    assert!(!page.press_with("down", text, true, false), "not a field");
-    assert!(!page.press_with("down", u64::MAX, true, false), "gone");
-    assert_eq!(page.get("log"), r#"[["down" "row" false []]]"#);
+    for other in [row, text, u64::MAX] {
+        assert!(!page.press_with("down", other, true, false), "no field with a handler");
+    }
+    assert_eq!(page.get("log"), log);
+    assert!(page.took().is_empty());
 }
 
 #[test]
@@ -77,33 +64,16 @@ fn signs_and_function_keys_have_names() {
     for key in ["f1", "f12", "insert", "ctrl++", "ctrl+?", "cmd+\u{e9}"] {
         assert!(page.press(key), "{key}");
     }
-    assert!(page.release("+") && !page.release("+"));
+    assert!(!page.release("+"), "no handler hears a key go up");
     assert!(!page.press(".") && !page.press("shift+?"), "typed, so the app's");
     let code = page.id("code");
     assert!(page.press_with("ctrl+-", code, true, false) && !page.press_with("f1", code, true, false));
-    let log = "\"key f1\" \"key f12\" \"key insert\" \"key +\" \"key ?\" \"key \\u{e9}\" \"up +\"";
-    assert_eq!(page.get("log"), format!("[{log} [\"-\" \"code\" false [\"ctrl\"]]]"));
+    let log = r#"["key f1" "key f12" "key insert" "key +" "key ?" "key \u{e9}" "ctrl+-"]"#;
+    assert_eq!(page.get("log"), log);
     for name in ["", "f0", "f13", "ab", "A", "\u{416}", "\n", " "] {
         let key = Key { name, modifiers: 0, field: 0, down: true, repeats: false, sends: false };
         assert!(page.view.key(&key).is_err(), "{name:?}");
     }
-}
-
-#[test]
-fn a_key_let_go_is_told_once_to_the_page_that_heard_it_pressed() {
-    let mut page = Page::open(FIELDS, (400.0, 600.0));
-    assert!(!page.release("down"));
-    assert!(page.press("ctrl+k"));
-    assert!(page.release("k"), "Control went up first");
-    assert!(!page.release("k"));
-    assert!(!page.press("k"));
-    assert!(!page.release("k"));
-    let code = page.id("code");
-    page.press_with("escape", code, true, false);
-    assert!(!page.release("escape"), "the field had it");
-    assert!(page.press("escape"));
-    assert!(page.press_with("escape", code, false, false), "the page heard it pressed");
-    assert_eq!(page.get("log"), r#"["key k" "up k" ["escape" "code" false []] "key escape" "up escape"]"#);
 }
 
 #[test]
@@ -118,40 +88,22 @@ fn a_key_with_no_name_of_loom_s_is_refused() {
     assert_eq!(page.get("log"), "[]");
 }
 
-#[test]
-fn passing_lasts_for_one_key() {
-    let source = r#"
-import ui
-state n = 0
-Text("\(n)")
-on late() { ui.pass() }
-on key(name) {
-    n += 1
-    if name == "down" { ui.pass(); n += 10 }
-    if name == "up" { emit("late") }
-}
-"#;
-    let mut page = Page::open(source, (100.0, 100.0));
-    assert!(!page.press("down"));
-    assert_eq!(page.get("n"), "11", "the handler goes on after ui.pass");
-    assert!(page.press("left"));
-    assert!(!page.press("up"), "a handler it emits to can pass");
-    page.view.send("late", &[]);
-    assert!(page.press("left"));
-}
-
 fn scroll_page(content: &str) -> String {
-    format!("import ui\nstate rows = []\n{content}\non key(name) {{ ui.pass() }}\n")
+    format!("component Page(rows: [int] = []) {{\n{content}.onKey(\"Insert\") {{ }}\n}}")
 }
 
 #[test]
 fn keys_scroll_the_first_list_that_can() {
     let source = scroll_page(
-        r#"VStack(spacing: 0) {
-    ScrollView(.horizontal) { HStack(spacing: 0) { for i in range(20) { Rect().frame(width: 60, height: 40) } } }.frame(height: 40).id("strip")
-    ScrollView { Rect().frame(width: 40, height: 10) }.frame(height: 100).id("short")
-    ScrollView { VStack(spacing: 0) { for i in range(20) { Rect().frame(width: 40, height: 60) } } }.frame(height: 200).id("long")
-}"#,
+        r#"    VStack(alignment: .center) {
+        ScrollView(.horizontal) {
+            HStack { for i in range(20) { Rectangle().frame(width: 60, height: 40) } }
+        }.frame(height: 40).id("strip")
+        ScrollView { Rectangle().frame(width: 40, height: 10) }.frame(height: 100).id("short")
+        ScrollView {
+            VStack { for i in range(20) { Rectangle().frame(width: 40, height: 60) } }
+        }.frame(height: 200).id("long")
+    }"#,
     );
     let mut page = Page::open(&source, (300.0, 400.0));
     assert!(page.press("pageDown"));
@@ -164,21 +116,25 @@ fn keys_scroll_the_first_list_that_can() {
     assert!(page.press("end"));
     assert_eq!(page.took(), ["scroll #long 1000"]);
 
-    let short = scroll_page(r#"ScrollView { Rect().frame(width: 40, height: 10) }.id("short")"#);
+    let short = scroll_page(r#"ScrollView { Rectangle().frame(width: 40, height: 10) }.id("short")"#);
     assert!(!Page::open(&short, (300.0, 400.0)).press("pageDown"));
 }
 
 #[test]
 fn up_and_down_scroll_what_is_around_the_focus_and_then_what_is_around_that() {
     let source = scroll_page(
-        r#"ScrollView { VStack(spacing: 0) {
-    ScrollView { VStack(spacing: 0) {
-        Button("In") {}.frame(height: 40).id("in")
-        Rect().frame(width: 40, height: 220)
-    } }.frame(height: 200).id("inner")
-    Rect().frame(width: 40, height: 400)
-    ScrollView { Rect().frame(width: 40, height: 900) }.frame(height: 200).id("other")
-} }.id("outer")"#,
+        r#"    ScrollView {
+        VStack(alignment: .center) {
+            ScrollView {
+                VStack(alignment: .center) {
+                    Button("In").onTap { }.frame(height: 40).id("in")
+                    Rectangle().frame(width: 40, height: 220)
+                }
+            }.frame(height: 200).id("inner")
+            Rectangle().frame(width: 40, height: 400)
+            ScrollView { Rectangle().frame(width: 40, height: 900) }.frame(height: 200).id("other")
+        }
+    }.id("outer")"#,
     );
     let mut page = Page::open(&source, (300.0, 400.0));
     assert!(!page.press("up"), "at the top it is the app's");
@@ -207,14 +163,16 @@ fn up_and_down_scroll_what_is_around_the_focus_and_then_what_is_around_that() {
 #[test]
 fn down_leaves_another_list_alone_unless_the_focus_is_in_none_that_scrolls() {
     let source = scroll_page(
-        r#"VStack(spacing: 0) {
-    ScrollView { Rect().frame(width: 40, height: 900) }.frame(height: 100).id("first")
-    ScrollView { VStack(spacing: 0) {
-        Button("In") {}.frame(height: 40).id("in")
-        Rect().frame(width: 40, height: 65)
-    } }.frame(height: 100).id("second")
-    ScrollView { Button("Short") {}.frame(height: 40).id("short") }.frame(height: 100)
-}"#,
+        r#"    VStack(alignment: .center) {
+        ScrollView { Rectangle().frame(width: 40, height: 900) }.frame(height: 100).id("first")
+        ScrollView {
+            VStack(alignment: .center) {
+                Button("In").onTap { }.frame(height: 40).id("in")
+                Rectangle().frame(width: 40, height: 65)
+            }
+        }.frame(height: 100).id("second")
+        ScrollView { Button("Short").onTap { }.frame(height: 40).id("short") }.frame(height: 100)
+    }"#,
     );
     let mut page = Page::open(&source, (300.0, 400.0));
     let at = page.id("in");
@@ -233,7 +191,7 @@ fn down_leaves_another_list_alone_unless_the_focus_is_in_none_that_scrolls() {
 
 #[test]
 fn a_key_turns_back_a_scroll_that_has_only_begun() {
-    let source = scroll_page(r#"ScrollView { Rect().frame(width: 40, height: 1200) }.id("page")"#);
+    let source = scroll_page(r#"ScrollView { Rectangle().frame(width: 40, height: 1200) }.id("page")"#);
     let mut page = Page::open(&source, (300.0, 400.0));
     let scroll = page.id("page");
     for (from, to, there, back) in [(0.0, 60.0, "down", "up"), (800.0, 740.0, "up", "down")] {
@@ -253,22 +211,33 @@ fn a_key_turns_back_a_scroll_that_has_only_begun() {
 
 #[test]
 fn what_uses_the_arrows_keeps_up_and_down() {
-    let source = r#"
-import ui
-state level = 0.5
-state tab = 0
-state color = 1
-state takes = false
-state heard = []
-ScrollView { VStack(spacing: 0) {
-    Slider(value: $level).frame(width: 200, height: 20).id("slider")
-    Segments(titles: ["One", "Two"], binding: $tab).frame(width: 200, height: 30).id("segments")
-    ComboBox(titles: ["Red", "Green", "Blue"], binding: $color).frame(width: 200, height: 30).id("combo")
-    List(spacing: 0) { for r in range(3) key r { Button("Row \(r)") {}.frame(height: 40).id("r\(r)") } }
-    Button("Last") {}.frame(height: 40).id("last")
-    Rect().frame(width: 40, height: 2000)
-} }.id("page")
-on key(name) { heard.append(name); if !takes { ui.pass() } }
+    let source = r#"component Page(takes: bool = false) {
+    state level = 0.5
+    state tab = 0
+    state color = 1
+
+    ScrollView {
+        VStack(alignment: .center) {
+            Slider($level).frame(width: 200, height: 20).id("slider")
+            Segments($tab) {
+                Option(0) { Text("One") }
+                Option(1) { Text("Two") }
+            }.frame(width: 200, height: 30).id("segments")
+            ComboBox($color) {
+                Option(0) { Text("Red") }
+                Option(1) { Text("Green") }
+                Option(2) { Text("Blue") }
+            }.frame(width: 200, height: 30).id("combo")
+            List {
+                for r in range(3) {
+                    Button("Row \(r)").onTap { }.frame(height: 40).id("r\(r)")
+                }
+            }
+            Button("Last").onTap { }.frame(height: 40).id("last")
+            Rectangle().frame(width: 40, height: 2000)
+        }
+    }.id("page").onKey("Down", when: takes) { }
+}
 "#;
     let mut page = Page::open(source, (300.0, 400.0));
     let scroll = page.id("page");
@@ -312,7 +281,7 @@ on key(name) { heard.append(name); if !takes { ui.pass() } }
 #[test]
 fn a_held_arrow_adds_up() {
     let source = scroll_page(
-        r#"ScrollView { Rect().frame(width: 40, height: 1200) }.contentInsets(top: 50, bottom: 50).id("long")"#,
+        r#"ScrollView { Rectangle().frame(width: 40, height: 1200) }.contentInsets(top: 50, bottom: 50).id("long")"#,
     );
     let mut page = Page::open(&source, (300.0, 300.0));
     let mut went = Vec::new();
@@ -334,7 +303,7 @@ fn a_held_arrow_adds_up() {
 #[test]
 fn keys_before_an_update_add_up() {
     let source = scroll_page(
-        r#"ScrollView { VStack(spacing: 0) { for i in range(20) { Rect().frame(width: 40, height: 60) } } }.id("long")"#,
+        r#"ScrollView { VStack { for i in range(20) { Rectangle().frame(width: 40, height: 60) } } }.id("long")"#,
     );
     let mut page = Page::open(&source, (300.0, 224.0));
     for _ in 0..3 {
@@ -348,7 +317,7 @@ fn keys_before_an_update_add_up() {
 #[test]
 fn a_page_is_what_shows_between_the_insets() {
     let source = scroll_page(
-        r#"ScrollView { VStack(spacing: 0) { for i in range(20) { Rect().frame(width: 40, height: 60) } } }.contentInsets(top: 50, bottom: 26).id("long")"#,
+        r#"ScrollView { VStack { for i in range(20) { Rectangle().frame(width: 40, height: 60) } } }.contentInsets(top: 50, bottom: 26).id("long")"#,
     );
     let mut page = Page::open(&source, (300.0, 300.0));
     assert!(page.press("pageDown"));
