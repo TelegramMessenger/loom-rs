@@ -224,6 +224,13 @@ component Page(one: [number], two: [number], n: number) {
 }
 
 #[test]
+fn a_list_a_record_and_a_number_with_the_same_number_are_three_values() {
+    let list = r#"[[2], [n], [n + 0.5], ["x": [2]], ["x": [n]], 2, n]"#;
+    let (page, _) = old_view(&format!("state n = 2.0\nVStack {{ Text(\"\\(unique({list}).count)\") }}"));
+    assert_eq!(texts(&page), ["4"]);
+}
+
+#[test]
 fn strings_are_asked_once_until_the_language_changes() {
     let (mut view, asked) = view(
         r#"component Page(n: int = 1) {
@@ -319,6 +326,13 @@ fn formats_reach_the_app_checked() {
     assert_eq!(shown[15..18], ["Duration Double(3725.9) Int(1)", "Duration Double(65.0) Int(1)", ""]);
     assert_eq!(shown[18], "3600");
     assert_eq!(shown[19..], ["", ""]);
+}
+
+#[test]
+fn the_offset_without_a_date_asks_the_app_for_the_one_of_now() {
+    let (view, asked) = old_view("import time\nVStack { Text(\"\\(time.tzOffset())\") }");
+    assert_eq!(asked.borrow().formats, ["UtcOffset Null"]);
+    assert_eq!(texts(&view), ["3600"]);
 }
 
 #[test]
@@ -419,4 +433,9 @@ fn a_string_gets_a_whole_number_as_one_however_it_came() {
         assert_eq!(asked.borrow().counts.last(), Some(&is_whole), "{value:?}");
         assert_eq!(texts(&view), [format!("0 members %@ {shown}")]);
     }
+    let (mut view, asked) = view(source, &[("n", Value::Double(3.0))]);
+    view.set(view.slot("n").unwrap(), Value::Int(3));
+    view.update(1.0);
+    assert_eq!(texts(&view), ["0 members %@ 3"]);
+    assert_eq!(asked.borrow().counts.last(), Some(&true));
 }

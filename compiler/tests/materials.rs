@@ -63,7 +63,7 @@ component Page {
     VStack {
         Rectangle().frame(width: 20, height: 20).background(.header).id("background")
         Rectangle().frame(width: 20, height: 20).fill(.header).id("fill")
-        Circle().frame(width: 20, height: 20).fill(.header).id("shape")
+        Circle().frame(width: 20, height: 20).foreground(.header).id("shape")
         Text("a").background(.header).id("text")
         Rectangle().frame(width: 20, height: 20).fill(.header.opacity(0.5)).id("faded")
         Rectangle().frame(width: 20, height: 20).fill(color(light: .header, dark: .menu)).id("sides")

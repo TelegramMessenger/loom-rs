@@ -84,6 +84,8 @@ component Page {
     )
     .unwrap_err();
     assert_eq!(message, "There is no BorderBackground `.middle`. There is `full` and `inner`");
+    let message = old_compiled("Rect().border(.line, width: 1, background: .middle)").unwrap_err();
+    assert_eq!(message, "a border's background is .inner or .outer");
 }
 
 #[test]

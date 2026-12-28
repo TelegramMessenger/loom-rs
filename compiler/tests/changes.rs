@@ -78,12 +78,8 @@ fn a_handler_gets_the_old_value_and_the_new_one() {
 #[test]
 fn the_same_number_as_another_kind_is_no_change() {
     let mut view = open(changing(&format!("{TWO}{VALUES}")));
-    let values = [
-        (Value::Double(0.0), ""),
-        (Value::Int(3), "[0 to 3, 3]"),
-        (Value::Double(3.0), ""),
-        (Value::Int(4), "[3 to 4, 4]"),
-    ];
+    let values =
+        [(Value::Int(0), ""), (Value::Int(3), "[0 to 3, 3]"), (Value::Double(3.0), ""), (Value::Int(4), "[3 to 4, 4]")];
     assert_same_numbers(&mut view, values);
 }
 
@@ -133,6 +129,16 @@ fn a_page_can_have_several_handlers_for_a_source() {
     assert_eq!(log(&mut view), "[first][0 to 5][feed]", "in the page's order, and the one named change last");
     view.deliver(2, Value::Int(5));
     assert_eq!(log(&mut view), "[other][other]");
+}
+
+#[test]
+fn each_source_has_a_handler_of_its_own_with_or_without_values() {
+    let other = r#"    on change(of: other) { log = "\(log)[other]" }"#;
+    let mut view = open(changing(&format!("{TWO}{VALUES}{other}")));
+    view.deliver(1, Value::Int(5));
+    assert_eq!(log(&mut view), "[0 to 5, 5]");
+    view.deliver(2, Value::Int(5));
+    assert_eq!(log(&mut view), "[other]");
 }
 
 #[test]
