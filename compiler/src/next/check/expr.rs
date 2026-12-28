@@ -432,7 +432,7 @@ impl<'a> Checker<'a> {
         if let Some(value) = table::environment(&name.text) {
             self.changes_environment |= value.name == "enabled";
             let read = ExprKind::Environment(EnvironmentName::Own(value.name));
-            return made(read, Type::read(value.ty).unwrap_or(Type::Wrong), place);
+            return made(read, table::types(value.ty).first().cloned().unwrap_or(Type::Wrong), place);
         }
         if let Some(id) = self.world.scopes[self.file as usize].environment.get(name.text.as_str()) {
             let read = ExprKind::Environment(EnvironmentName::Declared(EnvironmentId(*id as u32)));

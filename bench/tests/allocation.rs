@@ -189,6 +189,21 @@ component Page {
     }
 }"#;
 
+fn compiling_allocations(view: &str) -> usize {
+    let source = format!("component Page {{\n    VStack {{\n{} }}\n}}", format!("{view}\n").repeat(100));
+    compiled(&source);
+    let before = ALLOCATIONS.with(Cell::get);
+    compiled(&source);
+    ALLOCATIONS.with(Cell::get) - before
+}
+
+#[test]
+fn a_padding_allocates_at_most_66_times_in_the_compiler() {
+    let plain = compiling_allocations("Text(\"a\")");
+    let each = (compiling_allocations("Text(\"a\").padding(top: 4)") - plain) / 100;
+    assert!(each <= 66, "{each} allocations a padding");
+}
+
 #[test]
 fn a_drag_that_doesnt_move_the_slot_allocates_nothing() {
     let document = compiled(REORDERED);

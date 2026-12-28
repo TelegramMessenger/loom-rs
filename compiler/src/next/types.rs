@@ -82,9 +82,9 @@ impl Type {
             _ => return None,
         };
         let field = shape.fields().iter().find(|field| field.name == name)?;
-        let [ty] = field.accepts().try_into().ok()?;
+        let [ty] = &*field.accepts() else { return None };
         let ties = shape.of.zip(of).map(|(letter, of)| (letter.to_owned(), of.clone()));
-        Ties(ties.into_iter().collect()).filled(&ty)
+        Ties(ties.into_iter().collect()).filled(ty)
     }
 
     pub fn unwrapped(&self) -> &Type {

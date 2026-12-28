@@ -785,7 +785,7 @@ impl Checker<'_> {
 
     fn takes_told(&self, takes: &Takes) -> String {
         let mut types: Vec<String> = Vec::new();
-        for ty in &takes.types {
+        for ty in takes.types.iter() {
             let ty = self.world.written(ty);
             if !types.contains(&ty) {
                 types.push(ty);

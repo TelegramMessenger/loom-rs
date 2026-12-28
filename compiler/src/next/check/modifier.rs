@@ -171,17 +171,18 @@ impl<'a> Checker<'a> {
         let candidates = right.iter().map(|(number, form)| {
             let mut takes = Takes::all(form);
             if entry.name == "alignSelf" {
-                self.keep_sides(&mut takes[0].types, args.first());
+                let mut types = takes[0].types.to_vec();
+                self.keep_sides(&mut types, args.first());
+                takes[0].types = types.into();
             }
             for state in states() {
                 takes.push(Takes::state(state, &form.arguments[0]));
             }
             Candidate { form: *number, takes }
         });
-        let takes_its_own = right.iter().any(|(_, form)| {
-            let mut types = form.arguments.iter().flat_map(table::Argument::accepts);
-            types.any(|ty| matches!(ty, Type::Generic(_)))
-        });
+        let is_generic = |ty: &Type| matches!(ty, Type::Generic(_));
+        let mut arguments = right.iter().flat_map(|(_, form)| form.arguments);
+        let takes_its_own = arguments.any(|argument| argument.accepts().iter().any(is_generic));
         let root = roots.first().filter(|_| !takes_its_own);
         let ties = root.map(|root| root.shown.clone()).unwrap_or_default();
         let candidates = candidates.collect();
@@ -204,7 +205,7 @@ impl<'a> Checker<'a> {
         }
         self.told_values(entry.name, &given);
         let gives = form.block.map_or(&[][..], |block| block.gives);
-        let gives: Vec<Type> = gives.iter().filter_map(|(_, ty)| Type::read(ty)).collect();
+        let gives: Vec<Type> = gives.iter().filter_map(|(_, ty)| table::types(ty).first().cloned()).collect();
         let names = modifier.block.as_ref().map_or(&[][..], |block| &block.names);
         let odd = self.odd_gift(shown, roots, &gives, names);
         let filled = |(i, ty)| matched.ties.filled(ty).filter(|_| odd != Some(i));

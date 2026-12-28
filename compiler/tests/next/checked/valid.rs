@@ -535,8 +535,9 @@ impl<'a> Valid<'a> {
         match table::modifier(name) {
             Some(entry) if entry.fits(view) => {
                 let on = entry.forms.iter().any(|form| form.fits(view)).then_some(view);
-                let mut types = entry.forms.iter().flat_map(|form| form.arguments).flat_map(Argument::accepts);
-                let takes_its_own = types.any(|ty| matches!(ty, Type::Generic(_)));
+                let mut arguments = entry.forms.iter().flat_map(|form| form.arguments);
+                let is_generic = |ty: &Type| matches!(ty, Type::Generic(_));
+                let takes_its_own = arguments.any(|argument| argument.accepts().iter().any(is_generic));
                 let ties = if takes_its_own { Ties::default() } else { shown.clone() };
                 self.built_in(name, on, entry.forms, entry.states, given, held, ties);
             }
@@ -778,7 +779,7 @@ impl<'a> Valid<'a> {
                     let count = if argument.many { given.len().saturating_sub(i) } else { 1 };
                     wanted.extend((0..count).map(|_| Wanted {
                         name: argument.name.into(),
-                        types: argument.accepts(),
+                        types: argument.accepts().to_vec(),
                         needed: argument.default == Default::Needed,
                     }));
                 }

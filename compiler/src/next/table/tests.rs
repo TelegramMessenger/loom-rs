@@ -28,6 +28,19 @@ fn every_type_can_be_read() {
 }
 
 #[test]
+fn the_types_of_an_argument_are_read_once() {
+    for (of, argument) in arguments() {
+        assert!(Rc::ptr_eq(&argument.accepts(), &argument.accepts()), "{of}: {}", argument.name);
+        assert_eq!(
+            Type::alternatives(argument.types).as_deref(),
+            Some(&*argument.accepts()),
+            "{of}: {}",
+            argument.name
+        );
+    }
+}
+
+#[test]
 fn what_a_modifier_sets_is_told_by_its_arguments() {
     let told = |name: &str, written: &[&str]| {
         let all = sets(name, written).into_iter().map(|set| {

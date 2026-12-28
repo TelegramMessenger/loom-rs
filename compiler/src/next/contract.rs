@@ -311,7 +311,7 @@ fn built_in_types(mut names: Vec<&'static str>) -> Vec<Declared> {
         let members = match table::shape(name).map(|shape| &shape.kind) {
             Some(ShapeKind::Record(fields)) => {
                 let fields = fields.iter();
-                fields.clone().flat_map(|field| field.accepts()).for_each(|ty| names_in(&ty, &mut names));
+                fields.clone().for_each(|field| field.accepts().iter().for_each(|ty| names_in(ty, &mut names)));
                 Members::Fields(fields.map(built_in_field).collect())
             }
             Some(ShapeKind::Choice(choices)) if choices.iter().all(|choice| choice.arguments.is_empty()) => {

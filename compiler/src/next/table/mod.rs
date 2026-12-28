@@ -1,3 +1,7 @@
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::rc::Rc;
+
 mod functions;
 mod guessed;
 mod modifiers;
@@ -147,6 +151,10 @@ pub const TINTED: &[&str] =
 pub const FIELD: &[&str] = &["TextField"];
 const WITHOUT_BOX: [&str; 4] = ["Span", "Group", "Option", EACH];
 
+thread_local! {
+    static READ: RefCell<HashMap<&'static str, Rc<[Type]>>> = RefCell::default();
+}
+
 const FORM: Form = Form { on: ANY, arguments: &[], block: None, result: "", at_once: false };
 const BLOCK: Block = Block { holds: Holds::Views, needed: false, gives: &[], only: &[] };
 
@@ -221,8 +229,8 @@ impl Argument {
         self
     }
 
-    pub fn accepts(&self) -> Vec<Type> {
-        Type::alternatives(self.types).unwrap_or_default()
+    pub fn accepts(&self) -> Rc<[Type]> {
+        types(self.types)
     }
 }
 
@@ -328,6 +336,11 @@ pub fn environment(name: &str) -> Option<&'static EnvironmentValue> {
 
 pub fn word(name: &str) -> Option<&'static Word> {
     WORDS.iter().find(|word| word.name == name)
+}
+
+pub fn types(text: &'static str) -> Rc<[Type]> {
+    let read = || Type::alternatives(text).unwrap_or_default().into();
+    READ.with_borrow_mut(|known| known.entry(text).or_insert_with(read).clone())
 }
 
 pub fn entries() -> impl Iterator<Item = &'static Entry> {

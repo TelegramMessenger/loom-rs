@@ -145,7 +145,7 @@ fn preset_value(argument: &Argument, value: &'static str) -> Expr {
     let Some(name) = value.strip_prefix('.') else {
         return expr(Type::Number, ExprKind::Number(value.parse().unwrap_or_default()));
     };
-    let shape = argument.accepts().into_iter().find_map(|ty| match ty {
+    let shape = argument.accepts().iter().find_map(|ty| match *ty {
         Type::BuiltIn(of) => table::shape(of).and_then(|shape| shape.choice(name)).map(|choice| (of, choice.name)),
         _ => None,
     });

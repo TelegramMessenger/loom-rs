@@ -1,4 +1,5 @@
 use std::collections::HashSet;
+use std::rc::Rc;
 
 use super::super::checked::*;
 use super::super::mistake::Mistake;
@@ -72,7 +73,7 @@ impl<'a> Arg<'a> {
 
 pub struct Takes<'f> {
     pub name: &'f str,
-    pub types: Vec<Type>,
+    pub types: Rc<[Type]>,
     pub labelled: bool,
     pub by_name: bool,
     pub place: Option<Place>,
@@ -106,7 +107,7 @@ impl<'f> Takes<'f> {
         let needed = needed && ty != Type::Wrong;
         Takes {
             name,
-            types: vec![ty],
+            types: Rc::new([ty]),
             labelled: false,
             by_name: false,
             place: None,
@@ -293,10 +294,10 @@ impl Fitting<'_> {
 
     fn starts_with_zero(&self, lambda: usize) -> bool {
         let (candidate, at) = &self.all[0];
-        let [Type::Function(_, result)] = candidate.takes[at[lambda]].types.as_slice() else { return false };
+        let [Type::Function(_, result)] = &*candidate.takes[at[lambda]].types else { return false };
         let is_zero = |i: usize| self.values[i].as_deref().is_some_and(|(value, _)| is_late(value));
         matches!(**result, Type::Generic(_))
-            && (0..at.len()).any(|i| candidate.takes[at[i]].types == [(**result).clone()] && is_zero(i))
+            && (0..at.len()).any(|i| *candidate.takes[at[i]].types == [(**result).clone()] && is_zero(i))
     }
 
     fn first_wanted(&self, i: usize) -> Option<Type> {
@@ -709,8 +710,7 @@ impl<'a> Checker<'a> {
                 } else if takes.binding == Binding::Always {
                     "Give it a state with its `$`, such as `$name`".to_owned()
                 } else {
-                    let types: Vec<Type> = takes.types.clone();
-                    format!("It is {}", self.told_types(&types))
+                    format!("It is {}", self.told_types(&takes.types))
                 };
                 self.error(place, format!("{shown} needs {name}"), help);
             }
@@ -1314,8 +1314,8 @@ impl<'a> Checker<'a> {
                 given.push(Some(e));
             }
         }
-        let ty = match Type::read(form.result) {
-            Some(result) => self.given_back(&result, &matched.ties, true, place),
+        let ty = match table::types(form.result).first() {
+            Some(result) => self.given_back(result, &matched.ties, true, place),
             None => Type::Nil,
         };
         if entry.name == "l10n" {

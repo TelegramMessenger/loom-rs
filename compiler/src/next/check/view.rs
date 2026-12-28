@@ -383,7 +383,7 @@ impl<'a> Checker<'a> {
         let candidates = forms.iter().map(|form| {
             let mut takes = Takes::all(&entry.forms[*form]);
             if let ("Option", Some(chosen)) = (entry.name, &self.chosen) {
-                takes[0].types = vec![chosen.clone()];
+                takes[0].types = Rc::new([chosen.clone()]);
             }
             Candidate { form: *form, takes }
         });
@@ -1182,7 +1182,7 @@ pub fn tied(ty: &Type) -> Ties {
 
 fn gives_of(form: &table::Form, ties: &Ties) -> Vec<Option<Type>> {
     let gives = form.block.map_or(&[][..], |block| block.gives);
-    gives.iter().map(|(_, ty)| Type::read(ty).and_then(|ty| ties.filled(&ty))).collect()
+    gives.iter().map(|(_, ty)| ties.filled(table::types(ty).first()?)).collect()
 }
 
 fn chosen_in(only: &[&str], ties: &Ties) -> Option<Type> {
