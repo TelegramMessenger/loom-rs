@@ -2,7 +2,7 @@ use std::cell::Cell;
 use std::mem;
 use std::ops::{Range, RangeInclusive};
 
-use super::{Cx, ENVIRONMENT, Item, Items, NO_ITEM, NONE, Plan, Prop, Role, same, slot_bit};
+use super::{Cx, ENVIRONMENT, Item, Items, NO_ITEM, NONE, Plan, Plans, Prop, Role, same, slot_bit};
 use crate::{Document, FirstOf, Instr, PropValue, Value};
 
 const GIVEN: u32 = 1 << 27;
@@ -33,6 +33,18 @@ struct Known {
 impl Body {
     fn count(&self) -> usize {
         self.given + self.own.len()
+    }
+}
+
+impl Plans {
+    fn kept_or_asked(&self, component: u32, instance: &Instance) -> impl Iterator<Item = usize> {
+        let plan = &self.nodes[instance.node as usize];
+        let body = self.bodies.of(component);
+        let given = if plan.own & ENVIRONMENT != 0 { plan.count as usize } else { 0 };
+        let props = &self.props[plan.first as usize..][..given];
+        let asked = (0..).zip(props).filter(|(_, prop)| prop.mask & ENVIRONMENT != 0).map(|(slot, _)| slot);
+        let own = (body.given..).zip(&body.own).filter(|(_, own)| !own.follows || own.mask & ENVIRONMENT != 0);
+        asked.chain(own.map(|(slot, _)| slot))
     }
 }
 
@@ -153,6 +165,7 @@ struct Tables {
     depth: usize,
     walked: Option<u32>,
     unsettled: Vec<Name>,
+    edited: Vec<(Name, u32, usize)>,
     is_owing: bool,
 }
 
@@ -289,6 +302,86 @@ impl Items {
         let pool = &mut self.instances.tables().pools[name.component as usize];
         let start = name.at as usize * pool.count;
         (mem::take(&mut pool.values), start..start + pool.count)
+    }
+
+    #[inline]
+    pub(super) fn within<R>(&mut self, cx: &mut Cx, at: u32, work: impl FnOnce(&mut Items, &mut Cx) -> R) -> R {
+        let Some(name) = self.instance_around(at) else { return work(self, cx) };
+        cx.machine.see_page(cx.program, cx.slots);
+        let (values, run) = self.take_instance(name);
+        let tables = self.instances.tables();
+        let inside = tables.instance(name).depth as usize + 1;
+        let depth = mem::replace(&mut tables.depth, inside);
+        let Cx { document, plans, program, .. } = *cx;
+        let mut inner = Cx { document, plans, program, machine: cx.machine, slots: &values[run], work: cx.work };
+        let done = work(self, &mut inner);
+        let tables = self.instances.tables();
+        tables.depth = depth;
+        tables.pools[name.component as usize].values = values;
+        done
+    }
+
+    pub(super) fn edits_later(&mut self, at: u32) -> bool {
+        let Some(name) = self.instance_around(at) else { return false };
+        let edit = self.edits.len();
+        let tables = self.instances.tables();
+        tables.edited.push((name, at, edit));
+        tables.note(name, 0);
+        true
+    }
+
+    fn edit_lists_of(&mut self, cx: &mut Cx, name: Name) {
+        let tables = self.instances.tables();
+        let mine: Vec<_> = tables.edited.extract_if(.., |one| one.0 == name).collect();
+        let edits = mem::take(&mut self.edits);
+        for (_, at, edit) in mine {
+            self.edit_rows(cx, at, &edits[edit]);
+        }
+        self.edits = edits;
+    }
+
+    pub(crate) fn find_in_instances<T>(&self, plans: &Plans, found: impl Fn(&Value) -> Option<T>) -> Option<T> {
+        let tables = self.instances.0.as_ref()?;
+        (0..).zip(&tables.pools).filter(|(_, pool)| pool.count > 0).find_map(|(component, pool)| {
+            let live = pool.instances.iter().zip(pool.values.chunks(pool.count)).filter(|(one, _)| one.item != NO_ITEM);
+            live.flat_map(|(one, values)| plans.kept_or_asked(component, one).map(|slot| &values[slot]))
+                .find_map(&found)
+        })
+    }
+
+    pub(crate) fn change_in_instances(&mut self, plans: &Plans, changed: impl Fn(&Value) -> Option<Value>) {
+        let Some(tables) = &mut self.instances.0 else { return };
+        for component in 0..tables.pools.len() as u32 {
+            for at in 0..tables.pools[component as usize].instances.len() as u32 {
+                let pool = &mut tables.pools[component as usize];
+                if pool.instances[at as usize].item == NO_ITEM {
+                    continue;
+                }
+                let start = at as usize * pool.count;
+                let mut slots = 0;
+                for slot in plans.kept_or_asked(component, &pool.instances[at as usize]) {
+                    if let Some(new) = changed(&pool.values[start + slot]) {
+                        pool.values[start + slot] = new;
+                        slots |= slot_bit(slot);
+                    }
+                }
+                if slots != 0 {
+                    tables.note(Name { component, at }, slots);
+                }
+            }
+        }
+    }
+
+    pub(super) fn forget_headings_read(&mut self, changed: u64) {
+        let mut headings = mem::take(&mut self.headings);
+        headings.retain(|h| h.reads & changed == 0 || self.instance_around(h.at).is_some());
+        self.headings = headings;
+    }
+
+    fn forget_headings_in(&mut self, name: Name, changed: u64) {
+        let mut headings = mem::take(&mut self.headings);
+        headings.retain(|h| h.reads & changed == 0 || self.instance_around(h.at) != Some(name));
+        self.headings = headings;
     }
 
     pub(crate) fn put_instance(&mut self, name: Name, values: Vec<Value>, changed: u64) {
@@ -511,7 +604,9 @@ impl Items {
         instance.is_due = false;
         let at = instance.item;
         if at == NO_ITEM {
-            self.instances.tables().free(name);
+            let tables = self.instances.tables();
+            tables.edited.retain(|one| one.0 != name);
+            tables.free(name);
             return;
         }
         let mut changed = mem::take(&mut instance.changed);
@@ -530,11 +625,20 @@ impl Items {
                 changed |= slot_bit(slot);
             }
         }
-        if changed != 0 {
+        let is_edited = self.instances.tables().edited.iter().any(|one| one.0 == name);
+        if changed != 0 || is_edited {
             let Cx { document, plans, program, .. } = *cx;
             let mut inner = Cx { document, plans, program, machine: cx.machine, slots: run, work: cx.work };
+            if !self.headings.is_empty() {
+                self.forget_headings_in(name, changed);
+            }
+            if is_edited {
+                self.edit_lists_of(&mut inner, name);
+            }
             self.instances.tables().walked = Some(at);
-            self.walk.push((at, false));
+            if changed != 0 {
+                self.walk.push((at, false));
+            }
             self.go_through(&mut inner, changed);
             self.instances.tables().walked = None;
         }

@@ -116,6 +116,10 @@ impl Shown {
 
     pub fn over(mut view: View, calls: Rc<Cell<u32>>, faults: Rc<RefCell<Vec<String>>>) -> Shown {
         view.resize(400.0, 600.0, 1.0);
+        Shown::sized(view, calls, faults)
+    }
+
+    pub fn sized(view: View, calls: Rc<Cell<u32>>, faults: Rc<RefCell<Vec<String>>>) -> Shown {
         let mut page =
             Shown { view, now: 10.0, log: String::new(), awaited: Vec::new(), calls, faults, allocations: 0 };
         page.update();
@@ -193,7 +197,7 @@ impl Shown {
         self.update();
     }
 
-    fn at(&mut self, action: u32, button: u32, x: f64, y: f64) {
+    pub fn at(&mut self, action: u32, button: u32, x: f64, y: f64) {
         self.point(Pointer { action, kind: MOUSE, button, clicks: 1, x, y, ..Pointer::default() });
     }
 

@@ -1397,6 +1397,8 @@ fn check_held(view: &View, data: &Shared, revised: &Revised, list: u64, exact: b
     Ok(())
 }
 
+const MOST_BUILT: usize = 400;
+
 fn check_rows(view: &View, data: &Shared, current: u64) -> Result<(), String> {
     let items = view.items();
     let mut stack = vec![items.root()];
@@ -1408,6 +1410,9 @@ fn check_rows(view: &View, data: &Shared, current: u64) -> Result<(), String> {
         let rows = data.get(&id).ok_or("a list the app doesn't have")?;
         if list.len != rows.len() as u64 {
             return Err(format!("the list is {} long, the app's {}", list.len, rows.len()));
+        }
+        if items.children(at).len() > MOST_BUILT {
+            return Err(format!("{} rows of {} are built", items.children(at).len(), list.len));
         }
         let header = items.header(at);
         let mut last = None;

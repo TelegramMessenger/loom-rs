@@ -155,6 +155,7 @@ impl View {
         let mut len = known
             .or_else(|| self.slots.iter().find_map(|v| long_len(v, list)))
             .or_else(|| self.items.long_len(list))
+            .or_else(|| self.items.find_in_instances(&self.logic.plans, |v| long_len(v, list)))
             .ok_or("no long list has that id")?;
         for &(first, removed, added) in changes {
             if first > len || removed > len - first {
@@ -180,6 +181,7 @@ impl View {
                 self.give(s, v);
             }
         }
+        self.items.change_in_instances(&self.logic.plans, |v| with_len(v, list, len));
         Ok(())
     }
 

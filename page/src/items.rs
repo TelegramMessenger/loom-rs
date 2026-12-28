@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 use std::mem;
+use std::ops::Range;
 use std::rc::Rc;
 
 use crate::document::Node;
@@ -1617,7 +1618,9 @@ impl Items {
         cx.machine.see_page(cx.program, cx.slots);
         self.clear_changes();
         self.ahead = None;
-        self.headings.retain(|h| h.reads & changed == 0);
+        if !self.headings.is_empty() {
+            self.forget_headings_read(changed);
+        }
         if self.root == NO_ITEM {
             return;
         }
@@ -2200,9 +2203,6 @@ impl Items {
         while p != NO_ITEM {
             let it = &self.items[p as usize];
             let node = &cx.document.nodes[it.node as usize];
-            if it.role == Role::Instance {
-                return None;
-            }
             if it.role != Role::Row && !node.kind.is_transparent() {
                 return matches!(node.kind, NodeKind::List | NodeKind::Hlist).then_some(node);
             }
@@ -2479,18 +2479,7 @@ impl Items {
                 for row in mem::take(&mut self.items[a as usize].children) {
                     self.remove(row);
                 }
-                self.prefix(cx, a);
-                let start = self.fill.len();
-                for &row in &kept.items[b as usize].children {
-                    let index = kept.row_index(row);
-                    self.build_rows(cx, a, index, index + 1, Came::default());
-                }
-                self.headers.retain(|h| h.0 != a);
-                if let Some(&(_, h, found)) = kept.headers.iter().find(|h| h.0 == b) {
-                    self.headers.push((a, h, found));
-                }
-                self.fill[start..].reverse();
-                self.finish(cx);
+                self.within(cx, a, |items, cx| items.build_like(cx, a, kept, b));
             }
             let (mine, theirs) = (&self.items[a as usize].children, &kept.items[b as usize].children);
             if mine.len() == theirs.len() {
@@ -2499,28 +2488,48 @@ impl Items {
         }
     }
 
-    pub fn find_row(&mut self, cx: &mut Cx, id: &str) -> Option<(u32, u64, NodeKind)> {
-        for o in 0..self.owned.len() {
-            let (at, rows) = (self.owned[o].at, Rc::clone(&self.owned[o].rows));
-            let node = self.items[at as usize].node as usize;
-            if !cx.plans.nodes[node].named {
-                continue;
-            }
-            let body = &cx.document.nodes[node].children;
-            self.prefix(cx, at);
-            let n = self.buffer.len();
-            for (i, row) in rows.iter().enumerate() {
-                self.buffer[n - 2] = row.clone();
-                self.buffer[n - 1] = Value::Int(i as i64);
-                if let Some(kind) = row_has(cx, body, &mut self.buffer, PropKey::Id, Some(id)) {
-                    return Some((at, self.applied(at).map_or(i as u64, |o| o.shown(i as u64)), kind));
-                }
-            }
+    fn build_like(&mut self, cx: &mut Cx, at: u32, kept: &Items, of: u32) {
+        self.prefix(cx, at);
+        let start = self.fill.len();
+        for &row in &kept.items[of as usize].children {
+            let index = kept.row_index(row);
+            self.build_rows(cx, at, index, index + 1, Came::default());
         }
-        None
+        self.headers.retain(|h| h.0 != at);
+        if let Some(&(_, h, found)) = kept.headers.iter().find(|h| h.0 == of) {
+            self.headers.push((at, h, found));
+        }
+        self.fill[start..].reverse();
+        self.finish(cx);
+    }
+
+    pub fn find_row(&mut self, cx: &mut Cx, id: &str) -> Option<(u32, u64, NodeKind)> {
+        (0..self.owned.len()).find_map(|o| {
+            let (at, rows) = (self.owned[o].at, Rc::clone(&self.owned[o].rows));
+            if !cx.plans.nodes[self.items[at as usize].node as usize].named {
+                return None;
+            }
+            let (row, kind) = self.within(cx, at, |items, cx| items.find_row_in(cx, at, &rows, id))?;
+            Some((at, self.applied(at).map_or(row, |o| o.shown(row)), kind))
+        })
+    }
+
+    fn find_row_in(&mut self, cx: &mut Cx, at: u32, rows: &[Value], id: &str) -> Option<(u64, NodeKind)> {
+        let body = &cx.document.nodes[self.items[at as usize].node as usize].children;
+        self.prefix(cx, at);
+        let n = self.buffer.len();
+        (0..).zip(rows).find_map(|(index, row)| {
+            self.buffer[n - 2] = row.clone();
+            self.buffer[n - 1] = Value::Int(index as i64);
+            row_has(cx, body, &mut self.buffer, PropKey::Id, Some(id)).map(|kind| (index, kind))
+        })
     }
 
     pub fn row_with_key(&mut self, cx: &mut Cx, at: u32, key: &Value, unread: &mut u64) -> Option<u64> {
+        self.within(cx, at, |items, cx| items.row_with_key_in(cx, at, key, unread))
+    }
+
+    fn row_with_key_in(&mut self, cx: &mut Cx, at: u32, key: &Value, unread: &mut u64) -> Option<u64> {
         let list = self.lazy(at)?;
         if let Some(o) = self.owned.iter().find(|o| o.at == at) {
             let listed = o.keys.iter().position(|k| equal(k, key))? as u64;
@@ -2801,6 +2810,16 @@ impl Items {
 
     fn read_headings(&mut self, cx: &mut Cx, k: usize, from: u64, to: u64) {
         let Headings { at, list, .. } = self.headings[k];
+        self.within(cx, at, |items, cx| items.read_headings_in(cx, k, (at, list), from..to));
+    }
+
+    fn read_headings_in(
+        &mut self,
+        cx: &mut Cx,
+        k: usize,
+        (at, list): (u32, u64),
+        Range { start: from, end: to }: Range<u64>,
+    ) {
         let mut rows = self.read(cx, list, from, to - from);
         rows.resize((to - from) as usize, Value::Null);
         let body = &cx.document.nodes[self.items[at as usize].node as usize].children;
@@ -3168,7 +3187,7 @@ impl Items {
         let len = mine.and_then(|at| self.lazy(at)).map_or(0, |l| l.len);
         let old = if mine.is_some() { self.unshift(cx) } else { None };
         for at in 0..self.items.len() as u32 {
-            if self.lazy(at).is_some_and(|l| l.id == edit.list) {
+            if self.lazy(at).is_some_and(|l| l.id == edit.list) && !self.edits_later(at) {
                 self.edit_rows(cx, at, &edit);
             }
         }
@@ -3525,6 +3544,10 @@ impl Items {
 
     pub fn window(&mut self, cx: &mut Cx, window: &Window, edits: &[RowEdit]) {
         cx.machine.see_page(cx.program, cx.slots);
+        self.within(cx, window.item, |items, cx| items.window_within(cx, window, edits));
+    }
+
+    fn window_within(&mut self, cx: &mut Cx, window: &Window, edits: &[RowEdit]) {
         let Window { item: at, from, to, keep, pin, top, sticks, scrolls } = *window;
         let pinned = |index: u64| (pin.0..pin.1).contains(&index);
         if self.lazy(at).is_none() {
