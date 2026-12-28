@@ -1,0 +1,603 @@
+use std::alloc::{GlobalAlloc, Layout, System};
+use std::cell::Cell;
+use std::ops::Sub;
+use std::rc::Rc;
+use std::sync::Arc;
+
+use loom_compiler::libraries::Libraries;
+use loom_compiler::next;
+use loom_page::drawing::{Look, Text};
+use loom_page::faults::Fault;
+use loom_page::host::{Format, Host};
+use loom_page::layout::TextSize;
+use loom_page::look::Theme;
+use loom_page::numbers::Counter;
+use loom_page::view::{Event, Logic, View};
+use loom_page::{Document, LongList, Record, Value};
+
+struct Counting;
+
+thread_local! {
+    static ALLOCATIONS: Cell<usize> = const { Cell::new(0) };
+}
+
+unsafe impl GlobalAlloc for Counting {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        ALLOCATIONS.with(|n| n.set(n.get() + 1));
+        unsafe { System.alloc(layout) }
+    }
+
+    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+        unsafe { System.dealloc(ptr, layout) }
+    }
+}
+
+#[global_allocator]
+static ALLOCATOR: Counting = Counting;
+
+const ROWS: u64 = 50_000;
+const LIST: u64 = 7;
+
+#[derive(Default)]
+struct Seen {
+    asked: Cell<u64>,
+    read: Cell<u64>,
+    calls: Cell<u64>,
+    told: Cell<u64>,
+    broken: Cell<Option<u64>>,
+}
+
+struct App(Rc<Seen>);
+
+fn row(id: u64, broken: Option<u64>) -> Value {
+    let pairs = [
+        ("id", Value::Int(id as i64)),
+        ("title", Value::string(&format!("Row {id}"))),
+        ("at", Value::Int(i64::from(broken == Some(id)))),
+    ];
+    Value::Record(Record::from_pairs(pairs.into_iter().map(|(k, v)| (Rc::from(k), v))))
+}
+
+impl Host for App {
+    fn subscribe(&mut self, _: u64, _: u32, _: &[Value]) -> Option<Value> {
+        None
+    }
+
+    fn unsubscribe(&mut self, _: u64) {}
+
+    fn call(&mut self, _: u32, args: &[Value]) -> Value {
+        self.0.calls.set(self.0.calls.get() + 1);
+        args.first().cloned().unwrap_or(Value::Null)
+    }
+
+    fn string(&mut self, _: &str, _: &[Value]) -> Option<Rc<str>> {
+        None
+    }
+
+    fn format(&mut self, _: Format, _: &[Value]) -> Option<Value> {
+        None
+    }
+
+    fn locale(&mut self) {}
+
+    fn read_rows(&mut self, _: u64, first: u64, count: u64) -> Vec<Value> {
+        self.0.asked.set(self.0.asked.get() + 1);
+        self.0.read.set(self.0.read.get() + count);
+        (first..first + count).map(|id| row(id, self.0.broken.get())).collect()
+    }
+
+    fn measure_text(&mut self, _: &Text, _: f64) -> TextSize {
+        TextSize { width: 80.0, height: 20.0, baseline: 16.0, last_baseline: 16.0, lines: 1 }
+    }
+
+    fn measure(&mut self, _: &Look, _: f64, _: f64) -> Option<(f64, f64)> {
+        None
+    }
+
+    fn fault(&mut self, _: &Fault) {
+        self.0.told.set(self.0.told.get() + 1);
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Done {
+    prepared: u64,
+    read: u64,
+    calls: u64,
+    measured: u64,
+    texts: u64,
+    allocations: u64,
+}
+
+impl Sub for Done {
+    type Output = Done;
+
+    fn sub(self, was: Done) -> Done {
+        Done {
+            prepared: self.prepared - was.prepared,
+            read: self.read - was.read,
+            calls: self.calls - was.calls,
+            measured: self.measured - was.measured,
+            texts: self.texts - was.texts,
+            allocations: self.allocations - was.allocations,
+        }
+    }
+}
+
+struct Page {
+    view: View,
+    seen: Rc<Seen>,
+    now: f64,
+}
+
+const TYPES: &str = "type Row { id: int, title: string, at: int }\nextern func asked(n: int) -> int\n";
+
+fn converted(source: &str) -> Document {
+    let source = format!("// converted\n{TYPES}{source}");
+    let options = next::Options { component: Some("Main"), ..next::Options::default() };
+    next::compile(&source, &options).unwrap_or_else(|e| panic!("{e}\n{source}")).document
+}
+
+fn of_today(source: &str) -> Document {
+    let libraries = Libraries::standard();
+    let options = loom_compiler::Options {
+        prelude: None,
+        libraries: &libraries,
+        resolver: None,
+        source_id: None,
+        lints: false,
+        pixels: false,
+    };
+    loom_compiler::compile(source, &options).unwrap_or_else(|e| panic!("{e}\n{source}")).document
+}
+
+fn in_state(rows: u64) -> Value {
+    Value::list((0..rows).map(|id| row(id, None)).collect())
+}
+
+fn long(rows: u64) -> Value {
+    Value::LongList(Rc::new(LongList { id: LIST, len: rows, version: 0 }))
+}
+
+impl Page {
+    fn open(document: Document, given: &[(&str, Value)]) -> Page {
+        Page::with(document, given, None)
+    }
+
+    fn with(document: Document, given: &[(&str, Value)], broken: Option<u64>) -> Page {
+        let seen = Rc::new(Seen::default());
+        seen.broken.set(broken);
+        let mut theme = Theme::default();
+        theme.colors.insert("text".into(), 0xff00_0000);
+        let logic = Arc::new(Logic::prepare(&document));
+        let view = View::counted(Counter::default(), logic, document, Box::new(App(Rc::clone(&seen))), theme);
+        let mut page = Page { view, seen, now: 1.0 };
+        for (name, value) in given {
+            page.view.give(page.slot(name), value.clone());
+        }
+        page.view.resize(300.0, 300.0, 1.0);
+        page.settle();
+        page
+    }
+
+    fn slot(&self, name: &str) -> usize {
+        self.view.slot(name).unwrap_or_else(|| panic!("no state {name}"))
+    }
+
+    fn done(&self) -> Done {
+        let work = self.view.work();
+        Done {
+            prepared: work.rows,
+            read: self.seen.read.get(),
+            calls: self.seen.calls.get(),
+            measured: work.measured,
+            texts: work.texts,
+            allocations: ALLOCATIONS.with(Cell::get) as u64,
+        }
+    }
+
+    fn settle(&mut self) {
+        for _ in 0..16 {
+            self.now += 1.0;
+            self.view.update(self.now);
+            while let Some(event) = self.view.next_event() {
+                if let Event::Scroll { id, to, .. } = event {
+                    self.view.scrolled(id, to, to);
+                }
+            }
+            if !self.view.needs_update() {
+                return;
+            }
+        }
+        panic!("the page never rests");
+    }
+
+    fn during(&mut self, act: impl FnOnce(&mut Page)) -> Done {
+        let before = self.done();
+        act(self);
+        self.settle();
+        self.done() - before
+    }
+
+    fn set(&mut self, name: &str, value: Value) -> Done {
+        self.during(|page| {
+            page.view.give(page.slot(name), value);
+        })
+    }
+
+    fn scroll(&mut self, to: f64) -> Done {
+        self.during(|page| {
+            let layout = page.view.layout().unwrap();
+            let entries = page.view.drawing().unwrap().entries();
+            let scroll = entries.iter().find(|e| layout.extent(e.item).is_some()).expect("something scrolls").id;
+            page.view.scrolled(scroll, to, to);
+        })
+    }
+
+    fn scrolls(&self) -> bool {
+        let layout = self.view.layout().unwrap();
+        self.view.drawing().unwrap().entries().iter().any(|e| layout.extent(e.item).is_some())
+    }
+
+    fn longest_scroll(&self, across: bool) -> f64 {
+        let layout = self.view.layout().unwrap();
+        let scrolls = self.view.drawing().unwrap().entries().iter().filter(|e| layout.extent(e.item).is_some());
+        let lengths = scrolls.map(|e| layout.frame(e.item)).map(|f| if across { f.width } else { f.height });
+        lengths.fold(0.0, f64::max)
+    }
+
+    fn idle(&mut self) -> Done {
+        let before = self.done();
+        self.view.update(self.now);
+        self.done() - before
+    }
+}
+
+const SHOWN: u64 = 60;
+const NOTHING: Done = Done { prepared: 0, read: 0, calls: 0, measured: 0, texts: 0, allocations: 0 };
+
+fn main(states: &str, tree: &str) -> Document {
+    converted(&format!("component Main {{ state rows: [Row] = [] {states} {tree} }}"))
+}
+
+fn showing(states: &str, tree: &str, rows: Value) -> (Page, Done) {
+    let mut page = Page::open(main(states, tree), &[]);
+    let opened = page.set("rows", rows);
+    (page, opened)
+}
+
+fn changed_at(rows: &Value, is_changed: impl Fn(u64) -> bool) -> Value {
+    let new = |id: u64| {
+        Record::from_pairs(
+            [("id", Value::Int(id as i64)), ("title", Value::string("New")), ("at", Value::Int(0))]
+                .map(|(k, v)| (Rc::from(k), v)),
+        )
+    };
+    let rows = rows.as_list().unwrap().iter().zip(0..);
+    Value::list(rows.map(|(row, id)| if is_changed(id) { Value::Record(new(id)) } else { row.clone() }).collect())
+}
+
+fn scrolled_length(page: &Page) -> f64 {
+    let layout = page.view.layout().unwrap();
+    let extent = page.view.drawing().unwrap().entries().iter().find_map(|e| layout.extent(e.item)).unwrap();
+    extent.max - extent.min
+}
+
+#[test]
+fn a_list_costs_what_is_on_the_screen() {
+    for tree in [
+        "List { for r in rows key r.id { Text(r.title) } }",
+        "VStack { Text(\"above\") List { for r in rows key r.id { Text(r.title) } }.grow() }.fillHeight()",
+        "ScrollView { Text(\"above\") List { for r in rows key r.id { Text(r.title) } } }",
+        "List { if n == 0 { Group { for r in rows key r.id { Text(r.title) } } } }",
+    ] {
+        for is_long in [false, true] {
+            let rows = in_state(ROWS);
+            let (mut page, opened) = showing("state n = 0", tree, if is_long { long(ROWS) } else { rows.clone() });
+            assert!(opened.prepared <= SHOWN && opened.read <= SHOWN && opened.texts <= SHOWN, "{tree}: {opened:?}");
+            let scrolled = page.scroll(1000.0);
+            assert!(scrolled.prepared <= SHOWN && scrolled.read <= SHOWN, "{tree}: {scrolled:?}");
+            let changed = if is_long {
+                page.during(|page| page.view.rows_changed(LIST, &[(50, 1, 1)]).unwrap())
+            } else {
+                page.set("rows", changed_at(&rows, |id| id == 50))
+            };
+            assert!(changed.prepared <= SHOWN && changed.read <= SHOWN && changed.texts <= 2, "{tree}: {changed:?}");
+            assert_eq!(page.idle(), NOTHING, "{tree}");
+        }
+    }
+}
+
+#[test]
+#[should_panic(expected = "A3: 50000 pages prepared, 50000 read")]
+fn a_pager_builds_only_the_neighbors_of_its_page() {
+    let (_, opened) = showing("state at = 0", "Pager($at) { for r in rows key r.id { Text(r.title) } }", long(ROWS));
+    let Done { prepared, read, .. } = opened;
+    assert!(prepared <= 3 && read <= 3, "A3: {prepared} pages prepared, {read} read");
+}
+
+#[test]
+#[should_panic(expected = "A4: 50000 rows prepared, 50000 read, 50000 texts measured")]
+fn a_list_beside_a_text_builds_only_what_is_near_the_screen() {
+    let (_, opened) =
+        showing("", "VStack { Text(\"above\") List { for r in rows key r.id { Text(r.title) } } }", long(ROWS));
+    let Done { prepared, read, texts, .. } = opened;
+    assert!(prepared <= SHOWN && read <= SHOWN, "A4: {prepared} rows prepared, {read} read, {texts} texts measured");
+}
+
+#[test]
+#[should_panic(expected = "A4: 50000 rows prepared")]
+fn a_list_in_a_scroll_view_in_another_builds_only_what_is_near_the_screen() {
+    let tree = "ScrollView { ScrollView { Text(\"a\") List { for r in rows key r.id { Text(r.title) } } } }";
+    let (_, Done { prepared, .. }) = showing("", tree, in_state(ROWS));
+    assert!(prepared <= SHOWN, "A4: {prepared} rows prepared");
+}
+
+#[test]
+#[should_panic(expected = "A5: 50000 rows prepared, 50500 texts measured")]
+fn a_grid_with_sections_over_a_list_in_state_builds_only_what_is_near_the_screen() {
+    let source = "state rows = []
+ScrollView { LazyGrid(columns: 3) { for r in rows key r.id { Text(r.title).section(r.id % 100 == 0) } } }";
+    let mut page = Page::open(of_today(source), &[]);
+    let Done { prepared, texts, .. } = page.set("rows", in_state(ROWS));
+    assert!(prepared <= 3 * SHOWN, "A5: {prepared} rows prepared, {texts} texts measured");
+}
+
+#[test]
+#[should_panic(expected = "A6: 50000 rows prepared, 50000 read")]
+fn a_stack_between_a_list_and_its_rows_builds_only_what_is_near_the_screen() {
+    let (_, opened) = showing("", "List { VStack { for r in rows key r.id { Text(r.title) } } }", long(ROWS));
+    let Done { prepared, read, .. } = opened;
+    assert!(prepared <= SHOWN && read <= SHOWN, "A6: {prepared} rows prepared, {read} read");
+}
+
+fn length_lost_by(edits: u64) -> f64 {
+    let rows = in_state(ROWS);
+    let tree = "List { for r in rows key r.id { Text(r.title).frame(height: r.id < 50 ? 100 : 20) } }";
+    let (mut page, _) = showing("", tree, rows.clone());
+    for step in 1..60 {
+        page.scroll(f64::from(step) * 300.0);
+    }
+    let before = scrolled_length(&page);
+    page.set("rows", changed_at(&rows, |id| id % 400 == 1 && id / 400 < edits));
+    (before - scrolled_length(&page)).abs().round()
+}
+
+#[test]
+#[should_panic(expected = "A7: 32 separate edits change the length by 4803, and 33 by 216625")]
+fn many_separate_edits_keep_the_heights_of_the_rows_between() {
+    let (few, more) = (length_lost_by(32), length_lost_by(33));
+    assert!(more <= 2.0 * few, "A7: 32 separate edits change the length by {few}, and 33 by {more}");
+}
+
+#[test]
+#[should_panic(expected = "A8: 50000 keys worked out")]
+fn a_let_above_a_list_that_did_not_change_works_out_no_keys_of_rows_out_of_sight() {
+    let tree = "let twice = n * 2 + n VStack { Text(\"\\(twice) \\(twice)\")
+List { for r in rows key asked(r.id) { Text(r.title) } }.grow() }.fillHeight()";
+    let (mut page, _) = showing("state n = 1", tree, in_state(ROWS));
+    let Done { calls, .. } = page.set("n", Value::Int(2));
+    assert!(calls <= SHOWN, "A8: {calls} keys worked out");
+}
+
+#[test]
+#[should_panic(expected = "A9: 50004 allocations")]
+fn a_change_of_a_long_list_leaves_the_other_lists_alone() {
+    let tree =
+        "VStack { Text(\"\\(others.count())\") List { for r in rows key r.id { Text(r.title) } }.grow() }.fillHeight()";
+    let (mut page, _) = showing("state others: [Row] = []", tree, long(ROWS));
+    page.set("others", in_state(ROWS));
+    let before = page.done();
+    page.view.rows_changed(LIST, &[(0, 0, 1)]).unwrap();
+    let Done { allocations, .. } = page.done() - before;
+    assert!(allocations <= 8, "A9: {allocations} allocations");
+}
+
+#[test]
+#[should_panic(expected = "A10: 34 rows prepared, 1 calls of the app")]
+fn a_state_after_the_sixty_third_changes_only_what_reads_it() {
+    let states: String = (0..90).map(|n| format!("state s{n} = 0\n")).collect();
+    let shown: String = (0..90).map(|n| format!("Text(\"\\(s{n})\")\n")).collect();
+    let tree = format!(
+        "VStack {{ List {{ for r in rows key r.id {{ Text(\"\\(r.title) \\(s88)\") }} }}.grow()
+VStack {{ {shown} }}.frame(height: 10) Text(\"\\(asked(4))\") }}.fillHeight()"
+    );
+    let (mut page, _) = showing(&states, &tree, in_state(ROWS));
+    assert_eq!(page.set("s0", Value::Int(1)).prepared, 0);
+    let Done { prepared, calls, .. } = page.set("s89", Value::Int(1));
+    assert!(prepared == 0 && calls == 0, "A10: {prepared} rows prepared, {calls} calls of the app");
+}
+
+const FAILING: &str = "List { for r in rows key r.id { Text(\"\\(r.title) \\(names[r.at])\") } }";
+
+fn with_a_failed_row() -> Page {
+    let mut page = Page::with(main("state names = [\"a\"]", FAILING), &[], Some(5));
+    page.set("rows", long(ROWS));
+    assert_eq!(page.seen.told.get(), 1);
+    page
+}
+
+#[test]
+#[should_panic(expected = "A11: 2 allocations with a failed row, 6 with a failed page")]
+fn an_update_with_nothing_to_do_allocates_nothing_after_a_failure() {
+    let row = with_a_failed_row().idle().allocations;
+    let mut page =
+        Page::open(converted("component Main { state n = 0 state names = [\"a\"] VStack { Text(names[n]) } }"), &[]);
+    page.set("n", Value::Int(3));
+    let whole = page.idle().allocations;
+    assert!(row == 0 && whole == 0, "A11: {row} allocations with a failed row, {whole} with a failed page");
+}
+
+#[test]
+#[should_panic(expected = "A11: the app is told 4 times")]
+fn scrolling_past_a_failed_row_does_not_tell_the_app_again() {
+    let mut page = with_a_failed_row();
+    for _ in 0..3 {
+        page.scroll(3000.0);
+        page.scroll(0.0);
+    }
+    let told = page.seen.told.get();
+    assert!(told == 1, "A11: the app is told {told} times");
+}
+
+#[test]
+#[should_panic(expected = "N1: 50000 keys worked out")]
+fn one_changed_row_of_a_list_in_state_works_out_only_the_keys_near_it() {
+    let rows = in_state(ROWS);
+    let (mut page, _) = showing("", "List { for r in rows key asked(r.id) { Text(r.title) } }", rows.clone());
+    let Done { calls, .. } = page.set("rows", changed_at(&rows, |id| id == 5));
+    assert!(calls <= SHOWN, "N1: {calls} keys worked out");
+}
+
+#[test]
+#[should_panic(expected = "N2: 37137 rows prepared, 37137 read")]
+fn rows_that_show_nothing_are_not_all_built() {
+    let tree = "List { for r in rows key r.id { if r.id % 1000 == 0 { Text(r.title) } } }";
+    let (_, Done { prepared, read, .. }) = showing("", tree, long(ROWS));
+    assert!(prepared <= SHOWN && read <= SHOWN, "N2: {prepared} rows prepared, {read} read");
+}
+
+struct Random(u64);
+
+impl Random {
+    fn below(&mut self, n: u64) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        (self.0 >> 11) % n
+    }
+
+    fn one_of<'a>(&mut self, of: &[&'a str]) -> &'a str {
+        of[self.below(of.len() as u64) as usize]
+    }
+}
+
+const ROW_BODIES: [&str; 7] = [
+    "Text(r.title).frame(height: 20)",
+    "Text(r.title).padding(4)",
+    "HStack { Text(r.title) Spacer() Text(\"b\") }",
+    "if r.id % 2 == 0 { Text(r.title) } else { Rect().frame(height: 30) }",
+    "Text(r.title).sticky()",
+    "let t = r.title + \"x\" Text(\"\\(t)\\(t)\")",
+    "Text(r.title) Text(\"two\")",
+];
+
+const INSIDE: [&str; 11] = [
+    "@",
+    "@",
+    "@",
+    "if n == 0 { @ }",
+    "Group { @ }",
+    "let m = n + 1 Text(\"\\(m)\\(m)\") @",
+    "VStack { @ }",
+    "HStack { @ }",
+    "ZStack { @ }",
+    "for a in [1] { @ }",
+    "Text(\"above\") @ Text(\"below\")",
+];
+
+const LISTS: [&str; 8] = [
+    "List { @ }",
+    "List(spacing: 4) { @ }",
+    "List(columns: 3) { @ }",
+    "List(columns: .fit(90)) { @ }",
+    "List(anchor: .end) { @ }",
+    "List(.horizontal) { @ }",
+    "Pager($page) { @ }",
+    "List { @ }.padding(8)",
+];
+
+const AROUND: [&str; 17] = [
+    "@",
+    "@.grow()",
+    "VStack { Text(\"a\") @ }",
+    "VStack { Text(\"a\") @.grow() }",
+    "VStack { @ }.fillHeight()",
+    "HStack { Text(\"a\") @ }",
+    "HStack { Text(\"a\") @.grow() }",
+    "ZStack { Text(\"a\") @ }",
+    "ScrollView { Text(\"a\") @ }",
+    "@.frame(height: 100)",
+    "@.frame(maxHeight: 200)",
+    "if n == 0 { @ }",
+    "Group { @ }",
+    "@.fillHeight()",
+    "ScrollView(.horizontal) { @ }",
+    "List { @ }",
+    "@.hidden()",
+];
+
+fn put(outer: &str, inner: &str) -> String {
+    outer.replace('@', inner)
+}
+
+fn asked_for(name: &str, default: u64) -> u64 {
+    std::env::var(name).map_or(default, |n| n.parse().unwrap())
+}
+
+#[test]
+fn a_random_page_with_a_list_builds_about_what_it_shows() {
+    const MANY: u64 = 400;
+    let rounds = asked_for("LOOM_WASTED_ROUNDS", 150);
+    let mut random = Random(asked_for("LOOM_WASTED_SEED", 0x9e37_79b9_7f4a_7c15));
+    let mut looked_at = 0;
+    for _ in 0..rounds {
+        let rows = put("for r in rows key r.id { @ }", random.one_of(&ROW_BODIES));
+        let (list, inside) = (random.one_of(&LISTS), random.one_of(&INSIDE));
+        let (near, far) = (random.one_of(&AROUND), random.one_of(&AROUND));
+        let tree = put(far, &put(near, &put(list, &put(inside, &rows))));
+        let is_long = random.below(2) == 0;
+        if list.starts_with("Pager") || inside.contains("Stack {") {
+            continue;
+        }
+        let source = format!("// converted\n{TYPES}component Main {{ state rows: [Row] = [] state n = 0 {tree} }}");
+        let options = next::Options { component: Some("Main"), ..next::Options::default() };
+        let Ok(compiled) = next::compile(&source, &options) else { continue };
+        let mut page = Page::open(compiled.document, &[]);
+        let all = in_state(3000);
+        let opened = page.set("rows", if is_long { long(3000) } else { all.clone() });
+        if page.longest_scroll(list.contains("horizontal")) > 300.0 {
+            continue;
+        }
+        looked_at += 1;
+        assert!(opened.prepared <= MANY && opened.read <= MANY, "opened: {opened:?}\n{tree}");
+        if page.scrolls() {
+            let scrolled = page.scroll(900.0);
+            assert!(scrolled.prepared <= MANY && scrolled.read <= MANY, "scrolled: {scrolled:?}\n{tree}");
+        }
+        let changed = if is_long {
+            page.during(|page| page.view.rows_changed(LIST, &[(50, 1, 1), (2000, 0, 5)]).unwrap())
+        } else {
+            page.set("rows", changed_at(&all, |id| id == 50 || id == 2000))
+        };
+        assert!(changed.prepared <= MANY && changed.read <= MANY, "changed: {changed:?}\n{tree}");
+        if tree.contains(".hidden()") {
+            continue;
+        }
+        let idle = page.idle();
+        assert_eq!((idle.prepared, idle.read, idle.measured, idle.texts), (0, 0, 0, 0), "{tree}");
+        assert!(idle.allocations == 0 || tree.contains("horizontal"), "{idle:?}\n{tree}");
+    }
+    assert!(looked_at >= rounds / 4, "only {looked_at} pages of {rounds} had a list that isn't known to build all");
+}
+
+#[test]
+#[should_panic(expected = "N3: 1 allocations in a horizontal list, 1 in a scroll view")]
+fn an_update_with_nothing_to_do_allocates_nothing_in_what_scrolls_sideways() {
+    let tree = "List(.horizontal) { for r in rows key r.id { Text(r.title) } }";
+    let list = showing("", tree, in_state(3000)).0.idle().allocations;
+    let source = "component Main { ScrollView(.horizontal) { Text(\"wide\").frame(width: 900) } }";
+    let view = Page::open(converted(source), &[]).idle().allocations;
+    assert!(list == 0 && view == 0, "N3: {list} allocations in a horizontal list, {view} in a scroll view");
+}
+
+#[test]
+#[should_panic(expected = "N4: 117 allocations")]
+fn an_update_with_nothing_to_do_allocates_nothing_in_a_hidden_page() {
+    let tree = "List { for r in rows key r.id { Text(r.title) } }.hidden(n == 1)";
+    let (mut page, _) = showing("state n = 0", tree, in_state(ROWS));
+    page.set("n", Value::Int(1));
+    page.idle();
+    let Done { allocations, .. } = page.idle();
+    assert!(allocations == 0, "N4: {allocations} allocations");
+}
