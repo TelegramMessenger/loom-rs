@@ -472,3 +472,19 @@ fn an_async_function_keeps_the_value_that_it_was_called_with() {
     page.wait(1.5);
     assert_eq!(page.texts(), ["go", "wider", "7 7, 7 9 9"]);
 }
+
+#[test]
+fn an_async_function_reads_anew_what_only_the_app_sets() {
+    let mut page = whole(
+        "
+        environment gap: number = 4
+        environment name: string = \"a\"
+        async func late() -> string { let first = env.gap; await sleep(1); return \"\\(first) \\(env.gap) \\(env.name)\" }
+        component Part($told: string) { Text(\"go\").onTap { told = await late() } }
+        component Main { state told = \"\" VStack { VStack { Part($told) }.environment(name: \"b\") Text(told) } }",
+    );
+    page.click("go");
+    surround(&mut page, |_, around| around.values = vec![("gap".into(), Value::Int(8))]);
+    page.wait(1.5);
+    assert_eq!(page.texts(), ["go", "4 8 b"]);
+}

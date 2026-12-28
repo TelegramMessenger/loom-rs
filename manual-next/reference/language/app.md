@@ -178,7 +178,7 @@ The app gives the values by name, and may change them while the page is open. Th
 
 - **The default stands on its own.** It is worked out before the page opens, so it can't read `env` or ask the app.
 - **A name is declared once.** Put a value that several files read into one file, and import that file.
-- **The app has to give a value of the declared type.** Otherwise the page doesn't open. That counts for each item of a list and each field of a record too. An `int` takes no 2.5, and only an optional value takes `nil`.
+- **The app has to give a value of the declared type.** Otherwise the page doesn't open. That counts for each item of a list and each field of your own types too. An `int` takes no 2.5, and only an optional value takes `nil`.
 
 ### `.environment`
 
@@ -212,7 +212,7 @@ component Page {
 - **The view itself reads what is around it**, in its arguments and its other modifiers. So `.environment(gap: env.gap * 2)` doubles the gap for what is inside.
 - **What a component is given reads what is around its place** in the component: its `content` and its slots.
 - **A component's own `let`, `state` and `func` read what is around the component.** A function or a `let` of a file reads what is around the place that uses it.
-- **An `async func` of a file keeps the values that it was called with**, also after an `await`. An action and a component's own function read the new value after one.
+- **After an `await`, an action and a component's own function read the new value.** An `async func` of a file keeps what it was called with, for each value that the page sets with `.environment`. A value that only the app or the system sets, it reads anew.
 - **A page sets only values that a file declares.** The others come from the user and the system. For two of them there is a modifier: [`.disabled`](input.md#disabled) and [`.direction`](layout.md#direction).
 - **`env.enabled` follows the `.disabled` that counts.** One that you write on a component replaces the one on the view it shows, so after `.disabled(false)` it is `true` inside.
 - **`env.rightToLeft` is the direction of the whole page**, also inside a `.direction`.
