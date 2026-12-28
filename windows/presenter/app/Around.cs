@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using Loom.Views;
+using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 
 namespace Loom
@@ -38,6 +39,11 @@ namespace Loom
             });
 
             Themes();
+            if (Environment.UserName == "WDAGUtilityAccount")
+            {
+                Watched();
+            }
+
             Renewals();
         }
 
@@ -161,7 +167,41 @@ namespace Loom
             Ui(() => { alone.Window.Theme(false, Marks(InPink, InPink), Look.Fonts); });
             Marked("a page that had a theme before its window keeps it", (InBlue, InBlue), (InGreen, InBlue), (InBlue, InBlue), (InRed, InGreen));
 
+            if (Environment.UserName == "WDAGUtilityAccount")
+            {
+                string Said() => Ui(() =>
+                {
+                    FrameworkElementAutomationPeer.CreatePeerForElement(first.Element).GetChildren();
+                    return string.Join(" | ", Says(first.Handle));
+                });
+                foreach (var (on, wanted) in new[] { (false, "less motion"), (true, "all motion") })
+                {
+                    Animations(on);
+                    Ui(() => window.Theme(false, Marks(InBlue, InBlue), Look.Fonts));
+                    Right($"the same theme again tells of {wanted}", Comes(() => Said().Contains(wanted)), Said());
+                }
+            }
+
             Ui(() => { foreach (var page in new[] { first, second, third, alone }) page.Close(); _row.Children.Clear(); });
+        }
+
+        private void Watched()
+        {
+            LoomPresenter page = null;
+            Ui(() => page = Beside(new LoomWindow(_given)));
+            Thread.Sleep(500);
+            Ui(() =>
+            {
+                page.Window.Theme(false, [new("text", 0xff000000), new("mark", InGreen, material: new LoomMaterial(InRed, 1, 1)), new("other", InBlue)], Look.Fonts);
+                page.Open(new AroundLoom());
+            });
+            System.Drawing.Color Mark() => Pixels(40, 10, 40, 10)[0];
+            Right("a material of the window's theme is drawn", Comes(() => Mark() is { R: > 230, G: < 25 }), Mark().ToString());
+            Transparency(false);
+            Right("and gives way in a page that was loaded before it", Comes(() => Mark() is { R: < 5, G: > 250 }), Mark().ToString());
+            Transparency(true);
+            Right("and comes back", Comes(() => Mark() is { R: > 230, G: < 25 }), Mark().ToString());
+            Ui(() => { page.Close(); _row.Children.Clear(); });
         }
     }
 }

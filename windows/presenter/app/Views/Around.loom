@@ -1,5 +1,8 @@
 title "Around"
 import faults
+import motion
+
+state reduced = false from motion.reduced()
 
 VStack(spacing: 0, alignment: .leading) {
     HStack {}.frame(width: 140, height: 20).background("mark")
@@ -8,5 +11,6 @@ VStack(spacing: 0, alignment: .leading) {
     Text(l10n("InAppSounds")).frame(height: 20)
     Image("picture").frame(width: 30, height: 30)
     Text("").font("fileIcon").frame(width: 30, height: 30)
+    Text(reduced ? "less motion" : "all motion")
     Spacer()
 }

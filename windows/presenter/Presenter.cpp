@@ -244,6 +244,10 @@ namespace loom
         ElementCompositionPreview::SetElementChildVisual(m_page, m_root);
         m_width = m_height = 0;
         m_materials_due = false;
+        if (m_loaded)
+        {
+            WatchEffects();
+        }
         m_renderer = std::make_unique<Renderer>(Window().Renderer(), m_root, MaterialsNow());
         m_renderer->UseTexts(&Context().Words(), TextWay::Coverage);
         m_renderer->Listen([this] { Plan(); });

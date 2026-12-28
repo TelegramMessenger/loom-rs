@@ -153,6 +153,7 @@ namespace loom
     {
         if (m_theme && m_theme->Is(environment) && m_materials == materials)
         {
+            Walk([](Presenter& page) { page.Surround(); });
             return LOOM_OK;
         }
         auto theme = std::make_unique<OwnedSurroundings>();
