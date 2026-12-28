@@ -5,7 +5,7 @@ use super::{
     Aim, Anchors, Env, INF, LINE, Layout, Motion, NEAR, NO_ROW, NONE, PAGE_OVERLAP, Paged, Region, Sticky, Stood,
     Window,
 };
-use crate::items::{NO_ITEM, RowEdit, added_rows};
+use crate::items::{NO_ITEM, Piece, RowEdit, added_rows, edited};
 use crate::{LongList, NodeKind, PropKey, Value};
 
 impl Layout {
@@ -70,12 +70,15 @@ impl Layout {
                     continue;
                 }
                 let item = region.item;
-                self.inserted.extend(added_rows(region.list.len, &edit.changes).map(|(from, to)| (item, from, to)));
-                if columns == 1 {
-                    for &(first, removed, added) in &edit.changes {
-                        region.heights.remove(first, removed);
-                        region.heights.insert(first, added);
-                    }
+                let pieces = edited(region.list.len, &edit.changes);
+                self.inserted.extend(added_rows(&pieces).map(|(from, to)| (item, from, to)));
+                if let [(first, removed, added)] = edit.changes[..]
+                    && columns == 1
+                {
+                    region.heights.remove(first, removed);
+                    region.heights.insert(first, added);
+                } else if columns == 1 {
+                    region.heights.edit(&pieces);
                 } else {
                     let line = edit.changes.iter().map(|c| c.0).min().unwrap_or(0) / columns;
                     let lines = region.heights.len();
@@ -87,7 +90,7 @@ impl Layout {
                 if host != NONE {
                     self.remark.push(host);
                 }
-                self.move_rows(r as u32, key, &edit.changes);
+                self.move_rows(r as u32, key, &pieces);
             }
         }
     }
@@ -124,14 +127,17 @@ impl Layout {
         }
     }
 
-    fn move_rows(&mut self, region: u32, key: u64, changes: &[(u64, u64, u64)]) {
-        let moved = |mut row: u64| {
-            for &(first, removed, added) in changes {
-                if row >= first && row != NO_ROW {
-                    row = if row < first + removed { NO_ROW } else { row - removed + added };
-                }
-            }
-            row
+    fn move_rows(&mut self, region: u32, key: u64, pieces: &[Piece]) {
+        let mut place = 0;
+        let kept = pieces.iter().filter_map(|&(is_kept, first, len)| {
+            place += len;
+            is_kept.then_some((first, len, place - len))
+        });
+        let kept: Vec<(u64, u64, u64)> = kept.collect();
+        let moved = |row: u64| {
+            let k = kept.partition_point(|piece| piece.0 <= row);
+            let piece = k.checked_sub(1).map(|k| kept[k]).filter(|&(first, len, _)| row < first + len);
+            piece.map_or(NO_ROW, |(first, _, place)| place + row - first)
         };
         for inner in &mut self.regions {
             if !inner.free && inner.parent.0 == region {

@@ -358,11 +358,11 @@ impl Came<'_> {
     }
 }
 
-type Piece = (bool, u64, u64);
+pub(crate) type Piece = (bool, u64, u64);
 
-pub fn added_rows(len: u64, changes: &[(u64, u64, u64)]) -> impl Iterator<Item = (u64, u64)> {
+pub(crate) fn added_rows(pieces: &[Piece]) -> impl Iterator<Item = (u64, u64)> {
     let mut end = 0;
-    edited(len, changes).into_iter().filter_map(move |(kept, _, len)| {
+    pieces.iter().filter_map(move |&(kept, _, len)| {
         end += len;
         (!kept).then_some((end - len, end))
     })
@@ -406,7 +406,7 @@ fn moved_to(segments: &[Piece], old: u64) -> Option<u64> {
     None
 }
 
-fn edited(len: u64, changes: &[(u64, u64, u64)]) -> Vec<Piece> {
+pub(crate) fn edited(len: u64, changes: &[(u64, u64, u64)]) -> Vec<Piece> {
     let mut blocks = vec![(len, vec![(true, 0, len)])];
     for &(first, removed, added) in changes {
         replace(&mut blocks, first, removed, added);

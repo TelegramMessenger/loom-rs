@@ -1,4 +1,9 @@
+use std::mem;
+
+use crate::items::edited;
 use crate::value::Value;
+
+const ALL_ROWS: u64 = 1 << 62;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Heading {
@@ -99,21 +104,29 @@ impl Headings {
         if self.numbered {
             self.forget();
         }
-        for &(first, removed, added) in changes {
-            let gone = first + removed;
-            let mut known = Vec::with_capacity(self.known.len() + 1);
-            for &(from, to) in &self.known {
-                join(&mut known, (from, to.min(first)));
-                join(&mut known, (from.max(gone) - removed + added, to.max(gone) - removed + added));
-            }
-            self.known = known;
-            self.found.retain_mut(|h| {
-                if h.index >= gone {
-                    h.index = h.index - removed + added;
-                    return true;
+        if self.known.is_empty() {
+            return;
+        }
+        let known = mem::take(&mut self.known);
+        let found = mem::take(&mut self.found);
+        let (mut ranges, mut headings) = (known.into_iter().peekable(), found.into_iter().peekable());
+        let mut place = 0;
+        for (is_kept, first, len) in edited(ALL_ROWS, changes) {
+            let end = first + len;
+            let moved = |row: u64| row.max(first) - first + place;
+            while let Some(&(from, to)) = ranges.peek().filter(|range| is_kept && range.0 < end) {
+                join(&mut self.known, (moved(from), moved(to.min(end))));
+                if to > end {
+                    break;
                 }
-                h.index < first
-            });
+                ranges.next();
+            }
+            while let Some(heading) = headings.next_if(|heading| is_kept && heading.index < end) {
+                if heading.index >= first {
+                    self.found.push(Heading { index: moved(heading.index), ..heading });
+                }
+            }
+            place += len;
         }
     }
 }
@@ -132,6 +145,32 @@ mod tests {
 
     fn state(headings: &Headings) -> (Vec<(u64, u64)>, Vec<u64>) {
         (headings.known.clone(), headings.found.iter().map(|h| h.index).collect())
+    }
+
+    #[test]
+    fn changes_at_once_do_what_they_do_one_after_the_other() {
+        let mut seed = 0x9e37_79b9_7f4a_7c15u64;
+        let mut below = |n: u64| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed % n
+        };
+        for _ in 0..2000 {
+            let mut one = Headings::default();
+            let mut from = below(5);
+            for _ in 0..below(6) {
+                let to = from + 1 + below(12);
+                let found: Vec<Heading> = (from..to).filter(|_| below(4) == 0).map(heading).collect();
+                one.note(from, to, &found);
+                from = to + below(9);
+            }
+            let mut all = known(&one.known, &state(&one).1);
+            let changes: Vec<_> = (0..below(12)).map(|_| (below(70), below(6), below(6))).collect();
+            changes.iter().for_each(|&change| one.edit(&[change]));
+            all.edit(&changes);
+            assert_eq!(state(&all), state(&one), "{changes:?}");
+        }
     }
 
     #[test]

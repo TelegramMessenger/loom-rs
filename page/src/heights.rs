@@ -1,3 +1,8 @@
+use std::mem;
+use std::vec::IntoIter;
+
+use crate::items::Piece;
+
 const LEAF: usize = 128;
 const GUESS: f64 = 44.0;
 const SAME: f32 = 0.01;
@@ -54,6 +59,82 @@ impl Leaf {
             }
         }
         sum
+    }
+}
+
+#[derive(Default)]
+struct Joined {
+    leaves: Vec<Leaf>,
+    open: Vec<f32>,
+}
+
+impl Joined {
+    fn close(&mut self) {
+        if !self.open.is_empty() {
+            self.leaves.push(Leaf::of(mem::take(&mut self.open)));
+        }
+    }
+
+    fn push(&mut self, leaf: Leaf) {
+        let len = leaf.heights.len();
+        if self.open.len() + len > LEAF || self.open.is_empty() && len >= LEAF / 2 {
+            self.close();
+            self.leaves.push(leaf);
+        } else {
+            self.open.extend(leaf.heights);
+        }
+    }
+
+    fn copy(&mut self, mut heights: &[f32]) {
+        while !heights.is_empty() {
+            let (now, later) = heights.split_at(heights.len().min(LEAF - self.open.len()));
+            self.open.extend_from_slice(now);
+            if self.open.len() == LEAF {
+                self.close();
+            }
+            heights = later;
+        }
+    }
+
+    fn guess(&mut self, mut rows: u64) {
+        while rows > 0 {
+            let now = rows.min((LEAF - self.open.len()) as u64);
+            self.open.resize(self.open.len() + now as usize, f32::NAN);
+            if self.open.len() == LEAF {
+                self.close();
+            }
+            rows -= now;
+        }
+    }
+}
+
+struct Reading {
+    leaves: IntoIter<Leaf>,
+    leaf: Leaf,
+    at: usize,
+    row: u64,
+}
+
+impl Reading {
+    fn go_to(&mut self, row: u64, mut into: Option<&mut Joined>) {
+        while self.row < row {
+            if self.at == self.leaf.heights.len() {
+                let Some(leaf) = self.leaves.next() else { return };
+                (self.leaf, self.at) = (leaf, 0);
+            }
+            let len = self.leaf.heights.len();
+            let end = len.min(self.at + usize::try_from(row - self.row).unwrap_or(len));
+            self.row += (end - self.at) as u64;
+            match &mut into {
+                Some(into) if (self.at, end) == (0, len) => {
+                    into.push(mem::take(&mut self.leaf));
+                    continue;
+                }
+                Some(into) => into.copy(&self.leaf.heights[self.at..end]),
+                None => {}
+            }
+            self.at = end;
+        }
     }
 }
 
@@ -268,6 +349,23 @@ impl Heights {
         self.rebuild();
     }
 
+    pub fn edit(&mut self, pieces: &[Piece]) {
+        let leaves = mem::take(&mut self.leaves).into_iter();
+        let mut old = Reading { leaves, leaf: Leaf::default(), at: 0, row: 0 };
+        let mut new = Joined::default();
+        for &(is_kept, first, len) in pieces {
+            if is_kept {
+                old.go_to(first, None);
+                old.go_to(first + len, Some(&mut new));
+            } else {
+                new.guess(len);
+            }
+        }
+        new.close();
+        self.leaves = new.leaves;
+        self.rebuild();
+    }
+
     pub fn shift(&mut self, from: u64, to: u64) {
         let (Some((a, i)), Some((b, j))) = (self.locate(from), self.locate(to)) else { return };
         if from == to {
@@ -384,6 +482,7 @@ impl Heights {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::items::edited;
 
     struct Model {
         heights: Vec<Option<f64>>,
@@ -448,9 +547,26 @@ mod tests {
         let mut seed = 0x2545_f491_4f6c_dd1d;
         let mut h = Heights::new(0);
         let mut m = Model { heights: Vec::new() };
-        for step in 0..4000 {
+        for step in 0..5000 {
             let len = m.heights.len() as u64;
-            match next(&mut seed) % 7 {
+            match next(&mut seed) % 8 {
+                7 => {
+                    let mut changes = Vec::new();
+                    for _ in 0..next(&mut seed) % 60 {
+                        let len = m.heights.len() as u64;
+                        let first = next(&mut seed) % (len + 1);
+                        let removed = (next(&mut seed) % 5).min(len - first);
+                        let added = next(&mut seed) % if step % 40 == 0 { 300 } else { 5 };
+                        changes.push((first, removed, added));
+                        let range = first as usize..(first + removed) as usize;
+                        m.heights.splice(range, (0..added).map(|_| None));
+                    }
+                    h.edit(&edited(len, &changes));
+                    assert!(h.leaves.len() <= 2 * m.heights.len().div_ceil(LEAF) + 8);
+                    for (row, height) in (0..).zip(&m.heights) {
+                        assert_eq!(h.height(row), *height, "row {row} after {changes:?}");
+                    }
+                }
                 6 if len > 0 => {
                     let (from, to) = (next(&mut seed) % len, next(&mut seed) % len);
                     let to = if step % 3 == 0 { to } else { (from + to % 300).min(len - 1) };
