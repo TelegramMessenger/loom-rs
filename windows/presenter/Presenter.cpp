@@ -92,7 +92,7 @@ namespace loom
         attempt([this] {
             if (m_present)
             {
-                Window().Present(nullptr, false);
+                Window().Present(false);
             }
         });
         attempt([this] { m_speech->Detach(); });
@@ -622,7 +622,11 @@ namespace loom
         if (m_present != m_loaded)
         {
             m_present = m_loaded;
-            Window().Present(m_rooted, m_present);
+            Window().Present(m_present);
+        }
+        if (m_loaded)
+        {
+            Window().Follow(m_rooted);
         }
         if (m_rooted)
         {

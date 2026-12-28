@@ -97,7 +97,8 @@ namespace loom
 
         void Wake();
         void Laid();
-        void Present(winrt::UIXaml::XamlRoot const& root, bool isPresent);
+        void Present(bool isPresent);
+        void Follow(winrt::UIXaml::XamlRoot const& root);
         void Plan();
         void Rest();
         bool Update();
@@ -109,7 +110,6 @@ namespace loom
         void Retheme();
         LoomStatus Revalue();
         LoomStatus Give(LoomEnvironment const& environment);
-        void Follow(winrt::Microsoft::UI::WindowId window);
         void Unfollow();
         void Activated();
         void Stop();

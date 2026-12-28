@@ -263,6 +263,27 @@ namespace Loom
             Tells("and that another one is now", "active false");
             Ui(() => { front.Close(); _window.Activate(); });
             Tells("and that it is in front again", "active true");
+            Ui(() =>
+            {
+                front = new Microsoft.UI.Xaml.Window { Content = new StackPanel() };
+                front.Activate();
+            });
+            Tells("a page is in a window that isn't in front", "active false");
+            Ui(() =>
+            {
+                _row.Children.Remove(page.Element);
+                ((StackPanel)front.Content).Children.Add(page.Element);
+            });
+            Tells("and knows of the one that it is moved to", "active true");
+            Ui(() => _window.Activate());
+            Tells("which it follows from then on", "active false");
+            Ui(() =>
+            {
+                ((StackPanel)front.Content).Children.Remove(page.Element);
+                _row.Children.Insert(0, page.Element);
+            });
+            Tells("and of the first one when it comes back", "active true");
+            Ui(() => { front.Close(); _window.Activate(); });
 
             Ui(() => LoomView.PowerSaving = true);
             Tells("the app can say that power is saved", "saving true");

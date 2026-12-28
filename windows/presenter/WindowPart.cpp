@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <chrono>
 #include <exception>
+#include <unordered_map>
 #include <utility>
 
 namespace loom
@@ -29,6 +30,25 @@ namespace loom
         {
             BOOL speaks = FALSE;
             return SystemParametersInfoW(SPI_GETSCREENREADER, 0, &speaks, 0) && speaks;
+        }
+
+        void KeepUntilDestroyed(XamlRoot const& root, winrt::Microsoft::UI::WindowId window)
+        {
+            thread_local auto& kept = *new std::unordered_map<uint64_t, XamlRoot>;
+            auto closes = kept.contains(window.Value) ? nullptr : winrt::Microsoft::UI::Windowing::AppWindow::GetFromWindowId(window);
+            if (!closes)
+            {
+                return;
+            }
+            kept.emplace(window.Value, root);
+            closes.Destroying([window](auto const&, auto const&) {
+                auto gone = kept.extract(window.Value);
+                auto queue = winrt::UIDispatching::DispatcherQueue::GetForCurrentThread();
+                if (queue && !gone.empty())
+                {
+                    queue.TryEnqueue([root = gone.mapped()] {});
+                }
+            });
         }
     }
 
@@ -378,22 +398,19 @@ namespace loom
         }
     }
 
-    void WindowPart::Present(XamlRoot const& root, bool isPresent)
+    void WindowPart::Present(bool isPresent)
     {
         m_present += isPresent ? 1 : -1;
-        if (isPresent)
+        if (!m_present)
         {
-            auto around = root ? root.ContentIslandEnvironment() : nullptr;
-            Follow(around ? around.AppWindowId() : winrt::Microsoft::UI::WindowId{});
-        }
-        else if (!m_present)
-        {
-            Follow({});
+            Follow(nullptr);
         }
     }
 
-    void WindowPart::Follow(winrt::Microsoft::UI::WindowId window)
+    void WindowPart::Follow(XamlRoot const& root)
     {
+        auto around = root ? root.ContentIslandEnvironment() : nullptr;
+        auto window = around ? around.AppWindowId() : winrt::Microsoft::UI::WindowId{};
         if (window == m_followed)
         {
             return;
@@ -403,6 +420,7 @@ namespace loom
         m_activation = window.Value ? winrt::UIInput::InputActivationListener::GetForWindowId(window) : nullptr;
         if (m_activation)
         {
+            KeepUntilDestroyed(root, window);
             m_activations = m_activation.InputActivationChanged([this](auto const&, auto const&) { Activated(); });
         }
         Activated();
