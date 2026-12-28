@@ -422,11 +422,11 @@ fn a_first_value_the_app_gave_is_not_worked_out() {
 
 #[test]
 fn a_first_value_that_gives_nothing_leaves_the_state_as_it_is() {
-    let states = "state title = once(lookup(user)) state after = once(title)";
+    let states = "state title = once(lookup(user)) state after = once(\"\\(title)!\")";
     let mut page = Page::open(totals(r#"user: string = "nobody""#, states));
     page.update();
     let value = |name: &str| page.view.slots()[page.view.slot(name).unwrap()].clone();
-    assert_eq!((value("title"), value("after")), (Value::string(""), Value::string("")));
+    assert_eq!((value("title"), value("after")), (Value::string(""), Value::string("!")));
 }
 
 #[test]
