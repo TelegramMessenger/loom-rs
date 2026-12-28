@@ -82,6 +82,7 @@ namespace loom
     private:
         template <typename Body> void Walk(Body const& body);
         void Settle();
+        void Renew();
         void Stop();
         void Frame();
         void Fail(LoomStatus status);

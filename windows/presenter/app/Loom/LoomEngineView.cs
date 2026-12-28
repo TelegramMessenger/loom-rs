@@ -25,7 +25,7 @@ namespace Loom
 
         private static double Now => Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
 
-        private bool HasFailed => LoomNative.loom_port_rows_changed(_context, _port, Now, ulong.MaxValue, null, 0) == LoomStatus.Failed;
+        private bool HasFailed => LoomNative.loom_port_rows_changed(_context, _port, Now, ulong.MaxValue, null, 0) is LoomStatus.Failed or LoomStatus.Gone;
 
         public LoomStatus Reload(nint from, nint to)
         {

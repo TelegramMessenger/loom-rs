@@ -82,9 +82,10 @@ namespace loom
         {
             return LOOM_BAD_CALL;
         }
+        Renew();
         if (m_renderer)
         {
-            return LOOM_OK;
+            return Root();
         }
         bool speaks = m_speaks || Reads();
         bool changes = m_root && speaks != m_settings.screen_reader;
@@ -107,6 +108,24 @@ namespace loom
         m_renderer = std::make_unique<WindowRenderer>(compositor, scale, m_devices->Shared(), m_context->ImagesOf());
         m_renderer->Run(Now());
         return LOOM_OK;
+    }
+
+    void WindowPart::Renew()
+    {
+        if (!m_root || m_context->IsBusy())
+        {
+            return;
+        }
+        auto status = loom_root_settings(m_context->Handle(), m_root, &m_settings);
+        if (status != LOOM_FAILED && status != LOOM_GONE)
+        {
+            return;
+        }
+        auto self = shared_from_this();
+        Fail(status);
+        Walk([](Presenter& page) { page.Starts(); });
+        loom_frame_free(std::exchange(m_frame, nullptr));
+        loom_root_free(m_context->Handle(), std::exchange(m_root, 0));
     }
 
     void WindowPart::End()

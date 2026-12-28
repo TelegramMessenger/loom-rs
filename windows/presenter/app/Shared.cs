@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using Loom.Views;
 using Microsoft.UI.Dispatching;
@@ -98,6 +99,21 @@ namespace Loom
             Right("a page that comes back shows what it was given", Comes(() => Shows(first).Contains("name hidden 4") && Shows(first).Contains("typed")), Shows(first));
             Right("where it was scrolled", Ui(() => Math.Abs(first.ScrollPosition - 440) < 1), $"{Ui(() => first.ScrollPosition)}");
             Shot("shared-back");
+
+            var failures = new List<string>();
+            var ended = Ui(() =>
+            {
+                right.UpdateFailed += failures.Add;
+                var root = left.Engine.Root;
+                left.Engine.EndRoot();
+                first.Open(left = new TestView(page, null));
+                left.Give("name", "new");
+                return root;
+            });
+            Right("a page opens after the window's root has ended", Comes(() => Shows(first).Contains("name new")) && Ui(() => left.Engine.Root != ended), Shows(first));
+            Right("the other page is told once", Comes(() => Ui(() => failures.Count > 0)) && Ui(() => failures.Count == 1), Ui(() => string.Join(" | ", failures)));
+            Ui(() => { second.Open(right = new TestView(page, null)); right.Give("name", "new too"); });
+            Right("and opens again beside the first", Comes(() => Shows(second).Contains("name new too")) && Ui(() => left.Engine.Root == right.Engine.Root), Shows(second));
 
             Ui(() => { first.Close(); second.Close(); side.Children.Clear(); });
             LoomView.Localize = localize;
