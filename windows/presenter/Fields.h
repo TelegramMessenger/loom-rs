@@ -56,6 +56,7 @@ namespace loom
         bool Focus(LoomId id);
         bool Owns(winrt::Windows::Foundation::IInspectable const& element) const;
         bool Press(LoomId id, uint32_t key, LoomModifiers modifiers, bool repeats);
+        bool Sends(LoomId id, uint32_t key, LoomModifiers modifiers) const;
 
         bool Stale() const
         {

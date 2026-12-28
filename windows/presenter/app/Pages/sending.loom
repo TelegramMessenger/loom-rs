@@ -1,0 +1,13 @@
+title "Sending"
+import ui
+meta fieldsKeepReturn = true
+state name = ""
+state note = ""
+state sent = ""
+on fieldKey(key, id, send) { emit("key", key, id, send); ui.pass() }
+VStack(spacing: 8, alignment: .leading) {
+    TextField("Note", text: $note).lineLimit(4).padding(h: 10, v: 8).background("#eceff1").frame(width: 320).onChange { emit("note", newValue) }.id("note")
+    TextField("Sent", text: $sent).lineLimit(4).padding(h: 10, v: 8).background("#eceff1").frame(width: 320).onTap { emit("sent", sent) }.id("sent")
+    TextField("Name", text: $name).padding(h: 10, v: 8).background("#eceff1").frame(width: 320).id("name")
+    Spacer()
+}.padding(16).frame(width: 372, alignment: .topLeading)

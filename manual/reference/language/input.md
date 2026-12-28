@@ -193,7 +193,7 @@ Text("\(count)")
 | --- | --- |
 | `on key(name, modifiers)` | When a key is pressed while the page has the keyboard. `modifiers` may be left out. |
 | `on keyUp(name)` | When a key that went to `on key` is let go. |
-| `on fieldKey(name, id, send, modifiers)` | When a key is pressed in one of the page's fields. `id` is the `.id` of the field, or of the nearest view around it that has one. `send` is `true` for the Return that sends what was typed, by the user's settings. The presenter for Windows doesn't say so yet: there it is always `false`. |
+| `on fieldKey(name, id, send, modifiers)` | When a key is pressed in one of the page's fields. `id` is the `.id` of the field, or of the nearest view around it that has one. `send` is `true` for the Return that sends what was typed. On Windows that is each Return, except one that repeats because it is held, and one with Shift or Alt in a field of several lines. |
 
 A key's name is one of these, or a single character in lower case:
 

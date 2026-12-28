@@ -12,7 +12,7 @@ namespace Loom
 {
     internal sealed partial class Check
     {
-        private const string Asking = "Pages/entering.loom", Still = "Pages/still.loom", Returned = "Pages/returned.loom", Typed = "Pages/typing.loom", Below = "Pages/below.loom", Passed = "Pages/passed.loom", OnlyMarked = "Pages/marked.loom";
+        private const string Asking = "Pages/entering.loom", Still = "Pages/still.loom", Returned = "Pages/returned.loom", Typed = "Pages/typing.loom", Below = "Pages/below.loom", Passed = "Pages/passed.loom", OnlyMarked = "Pages/marked.loom", Sending = "Pages/sending.loom";
         private const double FirstTop = 60, SecondTop = 104;
 
         public void Entering()
@@ -82,6 +82,7 @@ namespace Loom
                 Expect($"the field takes what is typed, opened by {(byKey ? "Return" : "a click")}", () => _input.Type("x"), "query x");
             }
 
+            Sends();
             Comes();
 
             Log("a page whose first item is below what is in view");
@@ -200,6 +201,27 @@ namespace Loom
                 _menu.ShowAt(_window.Before);
             });
             Thread.Sleep(500);
+        }
+
+        private void Sends()
+        {
+            Log("a page that hears Return in its fields");
+            Arrive(Sending, true);
+            Expect("the first field takes what is typed", () => _input.Type("a"), "note a");
+            Once("Return in a field of several lines without an action goes to the page, as one that sends", () => _input.Key(13), "key return note true");
+            Once("held, it sends once, and the page doesn't get the rest", () => _input.Repeat(13, 3), "key return note true");
+            Once("Shift Return adds a line, and the page doesn't get it", () => _input.Key(0x10, 13), "note a\n");
+            Once("nor Alt Return", () => _input.Key(0x12, 13), "note a\n\n");
+            Once("an arrow doesn't send", () => _input.Key(0x26), "key up note false");
+            Once("nor does Tab", () => _input.Key(9), "key tab note false");
+            _input.Type("b");
+            Once("Return in one with an action is the field's", () => _input.Key(13), "sent b");
+            _input.Key(9);
+            Once("Return in a field of one line goes to the page", () => _input.Key(13), "key return name true");
+            Once("Shift Return too", () => _input.Key(0x10, 13), "key return name true");
+            Expect("held, it says that it sends", () => _input.Repeat(13, 2), "key return name true");
+            Right("but only the first time", Heard().SequenceEqual(["key return name true", "key return name false", "key return name false"]), string.Join(", ", Heard()));
+            Once("Escape doesn't send", () => _input.Key(27), "key escape name false");
         }
 
         private void PassedBy()

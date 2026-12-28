@@ -488,6 +488,12 @@ namespace loom
         return std::any_of(m_fields.begin(), m_fields.end(), [&](auto const& one) { return one.second->box == element; });
     }
 
+    bool Fields::Sends(LoomId id, uint32_t key, LoomModifiers modifiers) const
+    {
+        auto found = m_fields.find(id);
+        return key == VK_RETURN && found != m_fields.end() && !(found->second->form.several && (modifiers & (LOOM_SHIFT | LOOM_ALT)));
+    }
+
     bool Fields::Press(LoomId id, uint32_t key, LoomModifiers modifiers, bool repeats)
     {
         auto found = m_fields.find(id);
@@ -505,7 +511,7 @@ namespace loom
         {
             return false;
         }
-        if (field->form.several && (modifiers & (LOOM_SHIFT | LOOM_ALT)))
+        if (!Sends(id, key, modifiers))
         {
             auto box = field->box.as<TextBox>();
             box.SelectedText(L"\r");

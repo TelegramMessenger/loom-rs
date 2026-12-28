@@ -166,6 +166,22 @@ namespace Loom
             Thread.Sleep(50);
         }
 
+        public void Repeat(int key, int times)
+        {
+            _check.Ui(() =>
+            {
+                var target = Focused();
+                Post(target, key, true);
+                for (int i = 0; i < times; i++)
+                {
+                    Post(target, key, true, true);
+                }
+
+                Post(target, key, false);
+            });
+            Thread.Sleep(150);
+        }
+
         public void Send(int key)
         {
             var target = Focused();
@@ -205,11 +221,11 @@ namespace Loom
             SetKeyboardState(state);
         }
 
-        private static void Post(nint target, int key, bool down)
+        private static void Post(nint target, int key, bool down, bool again = false)
         {
             var scan = MapVirtualKey((uint)key, 0);
             var extended = key is 0x5d or 0x2d or 0x2e or 0x21 or 0x22 or 0x23 or 0x24 or 0x25 or 0x26 or 0x27 or 0x28 ? 1u << 24 : 0;
-            var flags = 1u | scan << 16 | extended | (down ? 0 : 3u << 30);
+            var flags = 1u | scan << 16 | extended | (down ? again ? 1u << 30 : 0 : 3u << 30);
             PostMessage(target, down ? 0x100u : 0x101u, (nint)key, (nint)flags);
         }
 

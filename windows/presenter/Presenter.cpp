@@ -1407,6 +1407,7 @@ namespace loom
             }
         }
         press.field = m_editing;
+        press.sends = down && !press.repeats && m_fields->Sends(m_editing, press.key, press.modifiers);
         auto result = m_keyboard->Press(press, GetKeyboardLayout(0));
         if (down && result == LOOM_KEY_USED)
         {
