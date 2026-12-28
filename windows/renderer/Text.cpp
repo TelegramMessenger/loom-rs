@@ -439,6 +439,39 @@ namespace loom
             return parts;
         }
 
+        double LineEndOf(
+            IDWriteTextLayout* layout, LoomText const& text, double width, std::vector<DWRITE_LINE_METRICS> const& lines, size_t last)
+        {
+            bool backwards = layout->GetReadingDirection() == DWRITE_READING_DIRECTION_RIGHT_TO_LEFT;
+            if (text.align == LOOM_ALIGN_CENTER || OnTheRight(text, backwards) != text.right_to_left)
+            {
+                return INFINITY;
+            }
+            if (lines.size() == 1)
+            {
+                return width;
+            }
+            UINT32 start = 0;
+            for (size_t i = 0; i < last; ++i)
+            {
+                start += lines[i].length;
+            }
+            auto const& line = lines[last];
+            UINT32 length = line.isTrimmed ? line.length : line.length - line.trailingWhitespaceLength;
+            if (length == 0)
+            {
+                return 0;
+            }
+            double left = INFINITY;
+            double right = -INFINITY;
+            for (auto const& part : PartsOf(layout, start, length, {}))
+            {
+                left = std::min(left, double(part.left));
+                right = std::max(right, double(part.left) + part.width);
+            }
+            return right - left;
+        }
+
         constexpr float Unbounded = 1e6f;
         constexpr size_t KeptWidths = 4;
     }
@@ -1438,6 +1471,7 @@ namespace loom
             top += lines[i].height;
         }
         size.height = top;
+        size.line_end = shown > 0 ? LineEndOf(layout, text, metrics.width, lines, shown - 1) : 0;
         return size;
     }
 }

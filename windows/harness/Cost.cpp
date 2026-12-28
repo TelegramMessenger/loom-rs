@@ -562,6 +562,8 @@ bool loom_windows_measure_texts(const LoomWindowsTextCase* cases, size_t count, 
             text.truncation = one.truncation;
             text.max_lines = one.max_lines;
             text.line_height = one.line_height;
+            text.align = one.align;
+            text.right_to_left = one.right_to_left;
             texts.Enlarge(one.text_scale);
             texts.Measure(text, sizes[i]);
         }

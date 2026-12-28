@@ -5,8 +5,9 @@ use std::path::Path;
 use std::ptr::NonNull;
 
 use loom_engine::ffi::{
-    LOOM_NO_INDEX, LoomApp, LoomFocus, LoomId, LoomKeyResult, LoomModifiers, LoomNamedColor, LoomPointer,
-    LoomPointerResult, LoomRect, LoomString, LoomTextSize, LoomValue,
+    LOOM_ALIGN_CENTER, LOOM_ALIGN_END, LOOM_ALIGN_NATURAL, LOOM_ALIGN_START, LOOM_NO_INDEX, LoomAlign, LoomApp,
+    LoomFocus, LoomId, LoomKeyResult, LoomModifiers, LoomNamedColor, LoomPointer, LoomPointerResult, LoomRect,
+    LoomString, LoomTextSize, LoomValue,
 };
 
 #[repr(C)]
@@ -106,6 +107,8 @@ struct RawTextCase {
     line_height: f64,
     family: LoomString,
     text_scale: f64,
+    align: LoomAlign,
+    right_to_left: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -120,6 +123,8 @@ pub struct TextCase {
     pub line_height: f64,
     pub family: String,
     pub text_scale: f64,
+    pub align: LoomAlign,
+    pub right_to_left: bool,
 }
 
 impl TextCase {
@@ -136,6 +141,8 @@ impl TextCase {
             line_height: 0.0,
             family: String::new(),
             text_scale: 1.0,
+            align: LOOM_ALIGN_START,
+            right_to_left: false,
         };
         for word in head.split_whitespace() {
             match word {
@@ -144,6 +151,10 @@ impl TextCase {
                 "digits" => case.flags |= 4,
                 "middle" => case.truncation = 1,
                 "start" => case.truncation = 2,
+                "centred" => case.align = LOOM_ALIGN_CENTER,
+                "end" => case.align = LOOM_ALIGN_END,
+                "natural" => case.align = LOOM_ALIGN_NATURAL,
+                "rtl" => case.right_to_left = true,
                 _ => match word.split_once('=') {
                     Some(("size", v)) => case.size = v.parse().ok()?,
                     Some(("weight", v)) => case.weight = v.parse().ok()?,
@@ -169,6 +180,8 @@ impl TextCase {
             line_height: self.line_height,
             family: text(&self.family),
             text_scale: self.text_scale,
+            align: self.align,
+            right_to_left: self.right_to_left,
         }
     }
 }

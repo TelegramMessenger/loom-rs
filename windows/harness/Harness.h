@@ -94,6 +94,8 @@ typedef struct LoomWindowsTextCase {
     double line_height;
     LoomString family;
     double text_scale;
+    LoomAlign align;
+    bool right_to_left;
 } LoomWindowsTextCase;
 
 #define LOOM_WINDOWS_MATERIAL_FLAT 0u

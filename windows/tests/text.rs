@@ -3,8 +3,11 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use loom_engine::ffi::{LOOM_VALUE_BOOL, LOOM_VALUE_NUMBER, LoomValue, LoomValueAs};
-use loom_windows::{Session, TextCase, compare_near, measure_texts, text_cases, use_fonts};
+use loom_engine::ffi::{
+    LOOM_CONTROL_SEGMENTS, LOOM_CONTROL_SWITCH, LOOM_ITEM_CONTROL, LOOM_ITEM_IMAGE, LOOM_VALUE_BOOL, LOOM_VALUE_NUMBER,
+    LoomControl, LoomImage, LoomMeasure, LoomMeasureAs, LoomString, LoomTextSize, LoomValue, LoomValueAs,
+};
+use loom_windows::{Session, TextCase, Texts, compare_near, measure_texts, text_cases, use_fonts};
 
 const TOLERANCE: u8 = 2;
 const NOW: f64 = 1_750_000_000.0;
@@ -401,4 +404,133 @@ fn a_text_turns_with_its_part() {
     session.update(NOW + 1.0).unwrap();
     assert!(session.capture().unwrap().pixels() != before.pixels(), "it stays where it was");
     session.check_against_fresh().unwrap();
+}
+
+enum End {
+    After(&'static str),
+    Cut,
+    Empty,
+    Elsewhere,
+}
+
+const LAST_LINES: [(&str, &str, &str, End); 31] = [
+    ("left to right", "", "Notifications and all the sounds", End::After("all the sounds")),
+    ("one line", "", "Sounds", End::After("Sounds")),
+    ("right to left in its own direction", "rtl", "הגדרות התראות וצלילים של כולם", End::After("וצלילים של כולם")),
+    ("the same, at its own side", "rtl natural", "הגדרות התראות וצלילים של כולם", End::After("וצלילים של כולם")),
+    ("right to left at the item's side", "", "הגדרות התראות וצלילים של כולם", End::After("וצלילים של כולם")),
+    ("right to left at its own side", "natural", "הגדרות התראות וצלילים של כולם", End::Elsewhere),
+    ("one line of it", "natural", "הגדרות", End::Elsewhere),
+    ("left to right at the item's side", "rtl", "Notifications and all the sounds", End::After("all the sounds")),
+    ("left to right at its own side", "rtl natural", "Notifications and all the sounds", End::Elsewhere),
+    ("digits in an item from right to left", "rtl natural", "1234567\n89", End::After("89")),
+    ("centred", "centred", "Notifications and all the sounds", End::Elsewhere),
+    ("one line, centred", "centred", "Sounds", End::Elsewhere),
+    ("at the end", "end", "Notifications and all the sounds", End::Elsewhere),
+    ("at the end, from right to left", "rtl end", "הגדרות התראות וצלילים של כולם", End::Elsewhere),
+    ("empty", "", "Notifications\n", End::Empty),
+    ("only spaces", "", "Notifications\n   ", End::Empty),
+    ("empty, from right to left", "rtl", "הגדרות\n", End::Empty),
+    ("empty, centred", "centred", "Notifications\n", End::Elsewhere),
+    ("spaces at the end", "", "Notifications and all the sounds   ", End::After("all the sounds")),
+    ("spaces at the end, from right to left", "rtl", "הגדרות התראות וצלילים של כולם   ", End::After("וצלילים של כולם")),
+    ("spaces after another direction", "", "Notifications and all שלום   ", End::After("all שלום")),
+    ("another direction at the end", "", "Notifications\nabc שלום עולם", End::After("abc שלום עולם")),
+    ("another direction at the end, in an item from right to left", "rtl", "הגדרות\nשלום abc", End::After("שלום abc")),
+    ("cut", "lines=2", "Notifications and sounds of all the chats and more", End::Cut),
+    ("cut after one line", "lines=1", "Notifications and sounds of all the chats", End::Cut),
+    ("the first of two paragraphs", "lines=1", "Chats\nNotifications and more", End::After("Chats")),
+    ("cut in the middle", "lines=2 middle", "Notifications and sounds of all the chats and more", End::Cut),
+    ("cut at the start", "lines=2 start", "Notifications and sounds of all the chats and more", End::Cut),
+    ("cut after a whole line", "lines=2", "Chats\nNotifications and sounds of all the chats", End::Cut),
+    ("cut, from right to left", "rtl lines=2", "הגדרות התראות וצלילים של כל הצאטים שלך עכשיו", End::Cut),
+    ("cut in another direction", "lines=2", "Notifications שלום עולם הגדרות התראות וצלילים", End::Cut),
+];
+
+#[test]
+fn a_text_says_where_its_last_line_ends() {
+    const WIDE: f64 = 130.0;
+    const HIGH: f64 = 200.0;
+    const SCALE: f64 = 2.0;
+    let mut wrong = Vec::new();
+    for (name, words, text, end) in LAST_LINES {
+        for text_scale in [1.0, 1.5, 2.0] {
+            let head = format!("size=16 height=24 width={WIDE} {words}");
+            let whole = TextCase { text: text.into(), text_scale, ..TextCase::parse(&format!("{head} | ")).unwrap() };
+            let size = measure_texts(std::slice::from_ref(&whole)).unwrap()[0];
+            let mut expect = |holds: bool, what: String| {
+                if !holds {
+                    wrong.push(format!("{name} at {text_scale}: {what}, and says {}", size.line_end));
+                }
+            };
+
+            let backwards = whole.right_to_left;
+            let align = ["leading", "center", "trailing", "natural"][whole.align as usize];
+            let direction = if backwards { "rightToLeft" } else { "leftToRight" };
+            let limit = if whole.max_lines > 0 { format!(".lineLimit({})", whole.max_lines) } else { String::new() };
+            let truncation = ["end", "middle", "start"][whole.truncation as usize];
+            let source = format!(
+                "Text(\"{}\").truncation(.{truncation}).font(size: 16).lineHeight(points: 24).foreground(\"#000000\").textAlign(.{align}){limit}\
+                 .frame(width: {WIDE}, height: {HIGH}).background(\"#ffffff\").layoutDirection(.{direction})",
+                text.replace('\n', "\\n")
+            );
+            let mut session = Session::open(&source, WIDE, HIGH, SCALE).unwrap();
+            session.enlarge(text_scale).unwrap();
+            session.update(NOW).unwrap();
+            let line = size.height / f64::from(size.lines);
+            let bottom = ((HIGH - size.height) / 2.0).round() + size.height;
+            let rows = ((bottom - line) * SCALE).round() as u32..(bottom * SCALE).round() as u32;
+            let ink = ink_across(&session.capture().unwrap(), rows).map(|(left, right)| {
+                if backwards { WIDE - f64::from(left) / SCALE } else { f64::from(right + 1) / SCALE }
+            });
+
+            match end {
+                End::Elsewhere => expect(size.line_end == f64::INFINITY, "nothing can follow it".into()),
+                End::Empty => {
+                    expect(size.line_end == 0.0 && ink.is_none(), format!("it is empty, with ink to {ink:?}"))
+                }
+                End::After(_) | End::Cut => {
+                    let ink = ink.unwrap_or(f64::NAN);
+                    expect((ink - size.line_end).abs() < 1.0 + 1.5 * text_scale, format!("its ink ends at {ink}"));
+                }
+            }
+            if let End::After(last) = end {
+                let alone = TextCase { text: last.into(), max_width: f64::INFINITY, ..whole.clone() };
+                let width = widths(&[alone])[0];
+                if text_scale == 1.0 {
+                    expect((width - size.line_end).abs() < 0.1, format!("{last:?} is {width} wide"));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    let unbounded = TextCase { text: "Notifications\nSounds".into(), ..case("", "", 16.0, 1.0) };
+    let sizes = measure_texts(&[unbounded, case("", "Sounds", 16.0, 1.0)]).unwrap();
+    assert!((sizes[0].line_end - sizes[1].width).abs() < 0.01, "without a limit {}", sizes[0].line_end);
+}
+
+#[test]
+fn what_has_no_text_has_no_lines() {
+    let string = |s: &'static str| LoomString { data: s.as_ptr().cast(), size: s.len() };
+    let titles = [string("One"), string("Two")];
+    let mut switch = unsafe { std::mem::zeroed::<LoomControl>() };
+    switch.kind = LOOM_CONTROL_SWITCH;
+    let segments = LoomControl { kind: LOOM_CONTROL_SEGMENTS, titles: titles.as_ptr(), title_count: 2, ..switch };
+    let mut image = unsafe { std::mem::zeroed::<LoomImage>() };
+    image.name = string("glyph-e003");
+
+    let texts = Texts::open().unwrap();
+    let app = texts.app();
+    for (name, kind, as_) in [
+        ("a switch", LOOM_ITEM_CONTROL, LoomMeasureAs { control: &switch }),
+        ("segments", LOOM_ITEM_CONTROL, LoomMeasureAs { control: &segments }),
+        ("an image", LOOM_ITEM_IMAGE, LoomMeasureAs { image: &image }),
+    ] {
+        let what = LoomMeasure { kind, as_, max_width: 300.0, max_height: f64::INFINITY };
+        let mut size =
+            LoomTextSize { width: 0.0, height: 0.0, baseline: 5.0, last_baseline: 5.0, lines: 5, line_end: 5.0 };
+        assert!(unsafe { app.measure.unwrap()(app.context, std::ptr::null(), &what, &mut size) }, "{name} has no size");
+        assert!(size.width > 0.0 && size.height > 0.0, "{name} is empty");
+        assert_eq!(size.lines, 0, "{name}");
+    }
 }
