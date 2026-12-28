@@ -64,8 +64,9 @@ fn app(context: &Cell<u32>) -> LoomApp {
 }
 
 fn compiled(source: &str) -> *mut LoomPage {
+    let source = format!("// converted\n{source}");
     let compile = LoomCompile {
-        source: text(source),
+        source: text(&source),
         name: text(""),
         prelude: text(""),
         libraries: ptr::null(),
@@ -143,16 +144,42 @@ unsafe fn removed(update: &LoomUpdate) -> &[LoomId] {
     }
 }
 
-const MOVING: &str = "title \"Moving\"\nstate lifted = 0\nstate shown = true\n\
-on lift() { withAnimation(0.4) { lifted = 40 } }\non hide() { withAnimation(0.3) { shown = false } }\n\
-VStack(spacing: 0) {\n\
-    Rect().frame(width: 40, height: 40).keyframes(x: [0, 10, 0], duration: 1, repeat: true).id(\"drift\")\n\
-    Rect().frame(width: 40, height: lifted + 10).id(\"grows\")\n\
-    if shown { Rect().frame(width: 100, height: 20).transition(\"grow|shrink\").id(\"card\") }\n\
-    Rect().frame(width: 40, height: 40).id(\"below\")\n}\n";
+const MOVING: &str = r#"component Page {
+    state lifted = 0
+    state shown = true
+    public func lift() { withAnimation(.ease(0.4)) { lifted = 40 } }
+    public func hide() { withAnimation(.ease(0.3)) { shown = false } }
 
-const HELD: &str = "title \"Held\"\nstate rows = range(3)\nVStack(spacing: 0) {\n\
-    for r in rows key r { Rect().frame(width: 100, height: 40).id(\"row-\\(r)\") }.onMove { emit(\"moved\", from, to) }\n}\n";
+    VStack(alignment: .center) {
+        Rectangle()
+            .frame(width: 40, height: 40)
+            .keyframes(x: [0, 10, 0], duration: 1, repeat: .forever)
+            .id("drift")
+        Rectangle().frame(width: 40, height: lifted + 10).id("grows")
+        if shown {
+            Rectangle()
+                .frame(width: 100, height: 20)
+                .transition(.scale(from: 0.2) + .fade, .easeInOut(0.2))
+                .id("card")
+        }
+        Rectangle().frame(width: 40, height: 40).id("below")
+    }.justify(.center)
+}"#;
+
+const HELD: &str = r#"component Page(rows: [int] = range(3)) {
+    event moved(from: int, to: int)
+
+    VStack(alignment: .center) {
+        for r in rows {
+            Rectangle().frame(width: 100, height: 40).id("row-\(r)")
+        }.onMove { e =>
+            let from = rows.findIndex(item => item == e.key)
+            let next = rows.findIndex(item => item == e.before)
+            let to = next < 0 ? rows.count() - 1 : next > from ? next - 1 : next
+            emit moved(from, to)
+        }
+    }.justify(.center)
+}"#;
 
 unsafe fn touch(view: *mut LoomView, action: LoomPointerAction, id: u32, y: f64, time: f64) -> LoomPointerFlags {
     let pointer = LoomPointer {
@@ -227,8 +254,13 @@ fn a_finger_on_a_row_wakes_the_app_for_the_hold_and_is_kept_until_it_is_up() {
     }
 }
 
-const MENU: &str = "title \"Menu\"\n\
-VStack(spacing: 0) {\n    Rect().frame(width: 100, height: 40).id(\"row\").onMenu { emit(\"menu\") }\n}\n";
+const MENU: &str = r#"component Page {
+    event menu()
+
+    VStack(alignment: .center) {
+        Rectangle().frame(width: 100, height: 40).id("row").onMenu { emit menu() }
+    }.justify(.center)
+}"#;
 
 unsafe fn named(view: *mut LoomView) -> Vec<String> {
     let mut names = Vec::new();
@@ -309,10 +341,25 @@ fn nothing_is_asked_while_the_app_plays_animations() {
 
 fn rows(count: usize) -> String {
     format!(
-        "title \"Rows\"\nstate people = map(range({count}), i => [id: i, name: \"Person \\(i)\"])\n\
-         ScrollView {{\n    VStack {{\n        for p in people key p.id {{\n            HStack {{\n                \
-         Text(p.name)\n                Rect().frame(width: 10, height: 10).background(.card).keyframes(opacity: [1, 0.5, 1], \
-         duration: 1, repeat: true)\n            }}\n        }}\n    }}\n}}\n"
+        r#"extern color card
+
+type Person {{ id: int, name: string }}
+
+component Page {{
+    state people = range({count}).map(i => Person(id: i, name: "Person \(i)"))
+
+    ScrollView {{
+        VStack(spacing: 8, alignment: .center) {{
+            for p in people key p.id {{
+                HStack(spacing: 8) {{
+                    Text(p.name)
+                    Rectangle().frame(width: 10, height: 10).background(.card)
+                        .keyframes(opacity: [1, 0.5, 1], duration: 1, repeat: .forever)
+                }}
+            }}
+        }}
+    }}
+}}"#
     )
 }
 
@@ -337,8 +384,15 @@ fn an_update_with_nothing_to_do_allocates_nothing_whatever_the_page() {
     }
 }
 
-const COUNTER: &str = "title \"Counter\"\nstate count = 0\non add() { count += 1 }\n\
-VStack {\n    Text(\"\\(count)\").padding(8).background(\"#ff0000\").cornerRadius(4).id(\"count\")\n    Text(\"still\")\n}\n";
+const COUNTER: &str = r#"component Page {
+    state count = 0
+    public func add() { count += 1 }
+
+    VStack(spacing: 8, alignment: .center) {
+        Text("\(count)").padding(8).background(#f00).cornerRadius(4).id("count")
+        Text("still")
+    }.justify(.center)
+}"#;
 
 #[test]
 fn a_tap_that_changes_one_text_changes_only_that_text() {
@@ -362,11 +416,22 @@ fn a_tap_that_changes_one_text_changes_only_that_text() {
     }
 }
 
-const LEAVING: &str = "title \"Leaving\"\nstate shown = true\nstate count = 0\n\
-on hide() { withAnimation(0.3) { shown = false } }\non add() { count += 1 }\n\
-VStack(spacing: 0) {\n\
-    if shown { Rect().frame(width: 100, height: 20).transition(\"grow|shrink\").id(\"card\") }\n\
-    Text(\"\\(count)\").id(\"count\")\n}\n";
+const LEAVING: &str = r#"component Page {
+    state shown = true
+    state count = 0
+    public func hide() { withAnimation(.ease(0.3)) { shown = false } }
+    public func add() { count += 1 }
+
+    VStack(alignment: .center) {
+        if shown {
+            Rectangle()
+                .frame(width: 100, height: 20)
+                .transition(.scale(from: 0.2) + .fade, .easeInOut(0.2))
+                .id("card")
+        }
+        Text("\(count)").id("count")
+    }.justify(.center)
+}"#;
 
 #[test]
 fn an_input_while_an_item_leaves_wakes_the_app() {
@@ -387,9 +452,17 @@ fn an_input_while_an_item_leaves_wakes_the_app() {
 #[test]
 fn an_update_with_nothing_to_do_allocates_nothing_on_a_page_that_animates_its_rows() {
     let woken = Cell::new(0);
-    let page = "title \"Rows\"\nmeta structuralAnimation = 0.2\n\
-        state people = map(range(40), i => [id: i, name: \"Person \\(i)\"])\n\
-        ScrollView {\n    VStack {\n        for p in people key p.id { Text(p.name) }\n    }\n}\n";
+    let page = r#"type PeopleItem { id: int, name: string }
+
+component Page(people: [PeopleItem] = range(40).map(i => PeopleItem(id: i, name: "Person \(i)"))) {
+    ScrollView {
+        VStack(spacing: 8, alignment: .center) {
+            for p in people key p.id {
+                Text(p.name)
+            }
+        }
+    }.contentAnimation(.easeOut(0.2))
+}"#;
     unsafe {
         let view = open(page, &woken);
         for _ in 0..3 {
@@ -405,9 +478,27 @@ fn an_update_with_nothing_to_do_allocates_nothing_on_a_page_that_animates_its_ro
     }
 }
 
-const REORDERED: &str = "title \"Reordered\"\nstate people = map(range(40), i => [id: i, name: \"Person \\(i)\"])\n\
-ScrollView {\n    VStack(spacing: 0) {\n        for p in people key p.id { Text(p.name).frame(width: 200, height: 40).id(\"p\\(p.id)\") }\
-.onMove { people.move(from: from, to: to) }\n    }\n}\n";
+const REORDERED: &str = r#"type PeopleItem { id: int, name: string }
+
+component Page {
+    state people = range(40).map(i => PeopleItem(id: i, name: "Person \(i)"))
+
+    ScrollView {
+        VStack(alignment: .center) {
+            for p in people key p.id {
+                Text(p.name).frame(width: 200, height: 40).id("p\(p.id)")
+            }
+            .onMove { e =>
+                people.move(
+                    from: people.findIndex(item => item.id == e.key),
+                    before: e.before == nil
+                        ? people.count()
+                        : people.findIndex(item => item.id == e.before)
+                )
+            }
+        }
+    }
+}"#;
 
 unsafe fn point(view: *mut LoomView, action: LoomPointerAction, y: f64, time: f64) {
     unsafe { press(view, action, y, time, false) }
@@ -554,7 +645,8 @@ fn a_port_that_moves_every_item_allocates_no_more_for_a_longer_page_when_the_app
     let settings = ffi::LoomRootSettings { scale: 1.0, ..unsafe { core::mem::zeroed() } };
     let allocated = |count: usize, holds: bool| unsafe {
         let page = compiled(&format!(
-            "title \"Wide\"\nVStack {{ for i in range({count}) {{ Rect().frame(height: 10).background(.card) }} }}\n"
+            "extern color card\ncomponent Page {{ VStack(spacing: 8) {{ for i in range({count}) {{ \
+             Rectangle().frame(height: 10).background(.card) }} }} }}"
         ));
         let (mut context, mut root, mut port, mut update) = (ptr::null_mut(), 0, 0, ptr::null());
         assert_eq!(loom_context_create(LOOM_INTERFACE, &app, &mut context), LOOM_OK);

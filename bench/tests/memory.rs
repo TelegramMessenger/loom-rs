@@ -4,11 +4,11 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use loom_compiler::libraries::Libraries;
-use loom_compiler::{Options, compile};
+use loom_compiler::{Options, compile, next};
 use loom_page::host::NoHost;
 use loom_page::look::Theme;
 use loom_page::view::{Logic, View};
-use loom_page::{Record, Value};
+use loom_page::{Document, Record, Value};
 
 struct Counting;
 
@@ -36,60 +36,87 @@ unsafe impl GlobalAlloc for Counting {
 #[global_allocator]
 static ALLOCATOR: Counting = Counting;
 
+fn compiled(source: &str) -> Document {
+    let options = next::Options { component: Some("Page"), ..next::Options::default() };
+    next::compile(source, &options).unwrap_or_else(|e| panic!("{e}\n{source}")).document
+}
+
 fn live() -> isize {
     LIVE.with(Cell::get)
 }
 
-const ROW: &str = r#"
-        HStack(spacing: 10) {
-            ZStack {
-                Circle().frame(width: 54, height: 54).background(c.id % 7 == 0 ? "red" : c.id % 7 == 1 ? "orange" : "blue")
-                Text(initials(c.name)).fontSize(20).foreground(.white)
-            }
-            VStack(spacing: 2, align: .leading) {
-                HStack {
-                    Text(c.name).font(.headline).lineLimit(1)
-                    Spacer()
-                    Text(stamp(c.date)).foreground(.secondary)
-                }
-                HStack {
-                    Text(c.draft != "" ? "Draft: " + c.draft : c.text).foreground(c.draft != "" ? "red" : .secondary).lineLimit(2)
-                    Spacer()
-                    if c.unread > 0 {
-                        Text(str(c.unread)).fontSize(12).padding(horizontal: 6, vertical: 2).background(c.muted ? .secondary : .accent).cornerRadius(10)
+const CHATS: &str = r#"
+extern color accent, blue, orange, red, secondary, surface, white
+extern font headline
+
+type Chat {
+    id: int,
+    name: string,
+    text: string,
+    date: int,
+    unread: int,
+    muted: bool,
+    pinned: bool,
+    draft: string
+}
+
+func initials(name: string) -> string {
+    let parts = name.split(" ")
+    return (parts[0].substring(0, 1) + (parts.count() > 1 ? parts[1].substring(0, 1) : "")).upper()
+}
+
+component Page(chats: [Chat] = [], now: int = 1765540800) {
+    state selected = -1
+
+    func stamp(date: int) -> string {
+        let age = now - date
+        return age < 3600 ? "\(age / 60) min" : "\(age / 3600) h"
+    }
+
+    ScrollView {
+        VStack(spacing: 8, alignment: .center) {
+            for c in chats key c.id {
+                HStack(spacing: 10) {
+                    ZStack {
+                        Circle()
+                            .frame(width: 54, height: 54)
+                            .background(c.id % 7 == 0 ? .red : c.id % 7 == 1 ? .orange : .blue)
+                        Text(initials(c.name)).font(size: 20).foreground(.white)
+                    }
+                    VStack(spacing: 2) {
+                        HStack(spacing: 8) {
+                            Text(c.name).font(.headline).lineLimit(1)
+                            Spacer()
+                            Text(stamp(c.date)).foreground(.secondary)
+                        }
+                        HStack(spacing: 8) {
+                            Text(c.draft != "" ? "Draft: " + c.draft : c.text)
+                                .foreground(c.draft != "" ? .red : .secondary)
+                                .lineLimit(2)
+                            Spacer()
+                            if c.unread > 0 {
+                                Text("\(c.unread)")
+                                    .font(size: 12)
+                                    .padding(h: 6, v: 2)
+                                    .background(c.muted ? .secondary : .accent)
+                                    .cornerRadius(10)
+                            }
+                        }
                     }
                 }
+                .padding(h: 10, v: 6)
+                .background(selected == c.id ? .accent : c.pinned ? .surface : .clear)
+                .onTap { selected = c.id }
             }
         }
-        .padding(horizontal: 10, vertical: 6)
-        .background(selected == c.id ? .accent : c.pinned ? .surface : "clear")
-        .onTap { selected = c.id }
+    }
+}
 "#;
 
+const EAGER: &str = "VStack(spacing: 8, alignment: .center)";
+
 fn page(container: &str) -> String {
-    format!(
-        r#"title "Chats"
-state chats = []
-state selected = -1
-state now = 1765540800
-
-func initials(name) {{
-    let parts = split(name, " ")
-    return upper(substring(parts[0], 0, 1) + (count(parts) > 1 ? substring(parts[1], 0, 1) : ""))
-}}
-
-func stamp(date) {{
-    let age = now - date
-    return age < 3600 ? "\(age / 60) min" : "\(age / 3600) h"
-}}
-
-ScrollView {{
-    {container} {{
-        for c in chats key c.id {{{ROW}}}
-    }}
-}}
-"#
-    )
+    CHATS.replace(EAGER, container)
 }
 
 fn chats(n: usize) -> Value {
@@ -123,10 +150,7 @@ struct Measured {
 }
 
 fn measure(source: &str, rows: usize) -> Measured {
-    let libraries = Libraries::standard();
-    let options =
-        Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false, pixels: false };
-    let document = compile(source, &options).unwrap().document;
+    let document = compiled(source);
     let logic = Arc::new(Logic::prepare(&document));
     let data = {
         let at = live();
@@ -170,10 +194,7 @@ fn measure(source: &str, rows: usize) -> Measured {
 
 #[test]
 fn a_dropped_view_frees_everything() {
-    let libraries = Libraries::standard();
-    let options =
-        Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false, pixels: false };
-    let document = compile(&page("VStack"), &options).unwrap().document;
+    let document = compiled(&page(EAGER));
     let logic = Arc::new(Logic::prepare(&document));
     let data = chats(1000);
     let round = || {
@@ -236,7 +257,7 @@ fn a_dropped_benchmark_view_frees_everything() {
 
 #[test]
 fn what_a_page_costs_in_memory() {
-    let eager = page("VStack");
+    let eager = page(EAGER);
     let lazy = page("List");
     let none = measure(&eager, 0);
     let all = measure(&eager, 1000);

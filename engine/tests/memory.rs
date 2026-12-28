@@ -33,56 +33,76 @@ fn live() -> isize {
     LIVE.with(Cell::get)
 }
 
-const ROW: &str = r#"
-        HStack(spacing: 10) {
-            ZStack {
-                Circle().frame(width: 54, height: 54).background(c.id % 7 == 0 ? "red" : c.id % 7 == 1 ? "orange" : "blue")
-                Text(initials(c.name)).fontSize(20).foreground(.white)
-            }
-            VStack(spacing: 2, align: .leading) {
-                HStack {
-                    Text(c.name).font(.headline).lineLimit(1)
-                    Spacer()
-                    Text(stamp(c.date)).foreground(.secondary)
-                }
-                HStack {
-                    Text(c.draft != "" ? "Draft: " + c.draft : c.text).foreground(c.draft != "" ? "red" : .secondary).lineLimit(2)
-                    Spacer()
-                    if c.unread > 0 {
-                        Text(str(c.unread)).fontSize(12).padding(horizontal: 6, vertical: 2).background(c.muted ? .secondary : .accent).cornerRadius(10)
+const CHATS: &str = r#"
+extern color accent, blue, orange, red, secondary, surface, white
+extern font headline
+
+type Chat {
+    id: int,
+    name: string,
+    text: string,
+    date: int,
+    unread: int,
+    muted: bool,
+    pinned: bool,
+    draft: string
+}
+
+func initials(name: string) -> string {
+    let parts = name.split(" ")
+    return (parts[0].substring(0, 1) + (parts.count() > 1 ? parts[1].substring(0, 1) : "")).upper()
+}
+
+component Page(chats: [Chat] = [], now: int = 1765540800) {
+    state selected = -1
+
+    func stamp(date: int) -> string {
+        let age = now - date
+        return age < 3600 ? "\(age / 60) min" : "\(age / 3600) h"
+    }
+
+    ScrollView {
+        VStack(spacing: 8, alignment: .center) {
+            for c in chats key c.id {
+                HStack(spacing: 10) {
+                    ZStack {
+                        Circle()
+                            .frame(width: 54, height: 54)
+                            .background(c.id % 7 == 0 ? .red : c.id % 7 == 1 ? .orange : .blue)
+                        Text(initials(c.name)).font(size: 20).foreground(.white)
+                    }
+                    VStack(spacing: 2) {
+                        HStack(spacing: 8) {
+                            Text(c.name).font(.headline).lineLimit(1)
+                            Spacer()
+                            Text(stamp(c.date)).foreground(.secondary)
+                        }
+                        HStack(spacing: 8) {
+                            Text(c.draft != "" ? "Draft: " + c.draft : c.text)
+                                .foreground(c.draft != "" ? .red : .secondary)
+                                .lineLimit(2)
+                            Spacer()
+                            if c.unread > 0 {
+                                Text("\(c.unread)")
+                                    .font(size: 12)
+                                    .padding(h: 6, v: 2)
+                                    .background(c.muted ? .secondary : .accent)
+                                    .cornerRadius(10)
+                            }
+                        }
                     }
                 }
+                .padding(h: 10, v: 6)
+                .background(selected == c.id ? .accent : c.pinned ? .surface : .clear)
+                .onTap { selected = c.id }
             }
         }
-        .padding(horizontal: 10, vertical: 6)
-        .background(selected == c.id ? .accent : c.pinned ? .surface : "clear")
-        .onTap { selected = c.id }
+    }
+}
 "#;
 
 fn page(container: &str) -> String {
-    format!(
-        r#"title "Chats"
-state chats = []
-state selected = -1
-state now = 1765540800
-
-func initials(name) {{
-    let parts = split(name, " ")
-    return upper(substring(parts[0], 0, 1) + (count(parts) > 1 ? substring(parts[1], 0, 1) : ""))
-}}
-
-func stamp(date) {{
-    let age = now - date
-    return age < 3600 ? "\(age / 60) min" : "\(age / 3600) h"
-}}
-
-ScrollView {{
-    {container} {{
-        for c in chats key c.id {{{ROW}}}
-    }}
-}}
-"#
-    )
+    CHATS.replace("VStack(spacing: 8, alignment: .center)", container)
 }
 
 fn text(s: &str) -> LoomString {
@@ -156,6 +176,7 @@ unsafe fn from_source(source: &str, library: &str, page: &mut *mut LoomPage) -> 
 }
 
 fn view_bytes(source: &str, rows: Option<usize>) -> (isize, usize) {
+    let source = &format!("// converted\n{source}");
     let mut page = ptr::null_mut();
     let status = unsafe { from_source(source, r#"{"name": "app", "functions": []}"#, &mut page) };
     let error = loom_error();
@@ -233,7 +254,7 @@ fn view_bytes(source: &str, rows: Option<usize>) -> (isize, usize) {
 
 #[test]
 fn what_a_view_costs_in_memory() {
-    let eager = page("VStack");
+    let eager = page("VStack(spacing: 8, alignment: .center)");
     let (empty, _) = view_bytes(&eager, Some(0));
     let (all, drawn) = view_bytes(&eager, Some(1000));
     let (lazy, shown) = view_bytes(&page("List"), Some(1000));
@@ -250,8 +271,8 @@ fn what_a_view_costs_in_memory() {
 fn a_list_that_is_full_at_the_start_builds_only_what_is_near() {
     let opened = |rows: usize| {
         let source = format!(
-            "title \"Rows\"\nstate rows = range({rows})\nScrollView {{\n    List {{\n        for i in rows key i {{\n            \
-             HStack {{ Rect().frame(width: 40, height: 40).fill(\"red\") }}.padding(6)\n        }}\n    }}\n}}\n"
+            "component Page {{ state rows = range({rows})\n ScrollView {{ List {{ for i in rows {{ \
+             HStack(spacing: 8) {{ Rectangle().frame(width: 40, height: 40).fill(#f00) }}.padding(6) }} }} }} }}"
         );
         view_bytes(&source, None)
     };

@@ -3,8 +3,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use loom_compiler::libraries::Libraries;
-use loom_compiler::{Options, compile};
+use loom_compiler::next;
 use loom_page::drawing::{Kind, Look, Text};
 use loom_page::host::{Format, Host, NoHost};
 use loom_page::layout::TextSize;
@@ -12,7 +11,7 @@ use loom_page::look::Theme;
 use loom_page::machine::{Machine, Program};
 use loom_page::pointer::{DOWN, LEFT, MOUSE, MOVE, Pointer, UP};
 use loom_page::view::{Event, Logic, View};
-use loom_page::{LongList, Record, Value};
+use loom_page::{Document, LongList, Record, Value};
 
 struct Counting;
 
@@ -34,33 +33,39 @@ unsafe impl GlobalAlloc for Counting {
 #[global_allocator]
 static ALLOCATOR: Counting = Counting;
 
-const PAGE: &str = r#"
-title "Scalars"
-state n = 7
-state x = 2.5
-state on = true
-state rocks = map(range(12), i => [x: i * 8.0, y: i % 4 * 13.0])
-state p = [x: 1.5, y: 2]
+fn compiled(source: &str) -> Document {
+    let options = next::Options { component: Some("Page"), ..next::Options::default() };
+    next::compile(source, &options).unwrap_or_else(|e| panic!("{e}\n{source}")).document
+}
 
-VStack(spacing: n * 2) {
-    if on && n % 3 == 1 { Spacer() }
-    if p.x + p.y > x { Spacer() }
-    if n > 5 ? x < 3.0 : on { Spacer() }
-    if p.z == null { Spacer() }
-    if count(rocks, r => r.x > x) > 3 { Spacer() }
-    if any(rocks, r => (p.x - r.x) * (p.x - r.x) + (p.y - r.y) * (p.y - r.y) < 16) { Spacer() }
-    if sum(rocks, r => r.y) > 10 { Spacer() }
-    if all(rocks, r => r.y >= 0) { Spacer() }
-    Spacer().frame(width: x * 4 + 1, height: abs(-n))
+const PAGE: &str = r#"
+type Rock { x: number, y: number }
+type Place { x: number, y: number, z: number? = nil }
+
+component Page {
+    state n = 7
+    state x = 2.5
+    state on = true
+    state rocks = range(12).map(i => Rock(x: i * 8.0, y: i % 4 * 13.0))
+    state p = Place(x: 1.5, y: 2)
+
+    VStack(spacing: n * 2) {
+        if on && n % 3 == 1 { Spacer() }
+        if p.x + p.y > x { Spacer() }
+        if n > 5 ? x < 3.0 : on { Spacer() }
+        if p.z == nil { Spacer() }
+        if rocks.count(r => r.x > x) > 3 { Spacer() }
+        if rocks.any(r => (p.x - r.x) * (p.x - r.x) + (p.y - r.y) * (p.y - r.y) < 16) { Spacer() }
+        if rocks.sum(r => r.y) > 10 { Spacer() }
+        if rocks.all(r => r.y >= 0) { Spacer() }
+        Rectangle().frame(width: x * 4 + 1, height: (-n).abs())
+    }
 }
 "#;
 
 #[test]
 fn numbers_bools_and_null_allocate_nothing() {
-    let libraries = Libraries::standard();
-    let options =
-        Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false, pixels: false };
-    let document = compile(PAGE, &options).unwrap().document;
+    let document = compiled(PAGE);
     let program = Program::prepare(&document.exprs);
     let mut machine = Machine::new(&program);
     let slots: Vec<Value> = document.state.iter().map(|s| s.initial.clone()).collect();
@@ -81,35 +86,36 @@ fn numbers_bools_and_null_allocate_nothing() {
     assert!(checked >= 10, "only {checked} expressions gave a number, a bool or null");
 }
 
-const LAID_OUT: &str = r#"
-title "Laid out"
-state chats = map(range(40), i => [id: i, name: "Chat \(i)", unread: i % 4])
-state selected = 3
-ScrollView {
-    List {
-        for c in chats key c.id {
-            HStack(spacing: 10) {
-                Circle().frame(width: 40, height: 40).background(.accent)
-                VStack(spacing: 2, align: .leading) {
-                    Text(c.name).font(.headline).lineLimit(1)
-                    Text("Unread: \(c.unread)").foreground(.secondary)
+const LAID_OUT: &str = r#"extern color accent, secondary
+extern font headline
+
+type Chat { id: int, name: string, unread: int }
+
+component Page(chats: [Chat] = range(40).map(i => Chat(id: i, name: "Chat \(i)", unread: i % 4))) {
+    state selected = 3
+
+    ScrollView {
+        List {
+            for c in chats key c.id {
+                HStack(spacing: 10) {
+                    Circle().frame(width: 40, height: 40).background(.accent)
+                    VStack(spacing: 2) {
+                        Text(c.name).font(.headline).lineLimit(1)
+                        Text("Unread: \(c.unread)").foreground(.secondary)
+                    }
+                    Spacer()
                 }
-                Spacer()
+                .padding(8)
+                .background(selected == c.id ? .accent : .clear)
+                .onTap { selected = c.id }
+                .onHover { selected = c.id }
             }
-            .padding(8)
-            .background(selected == c.id ? .accent : "clear")
-            .onTap { selected = c.id }
-            .onHover { selected = c.id }
         }
     }
-}
-"#;
+}"#;
 
 fn idle_allocations(page: &str, screen_reader: bool, materials: bool) -> usize {
-    let libraries = Libraries::standard();
-    let options =
-        Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false, pixels: false };
-    let document = compile(page, &options).unwrap().document;
+    let document = compiled(page);
     let mut view = View::with_host(Arc::new(Logic::prepare(&document)), document, Box::new(NoHost));
     let mut theme = Theme { screen_reader, ..Theme::default() };
     theme.colors.insert("text".into(), 0xff00_0000);
@@ -141,24 +147,31 @@ fn an_update_with_nothing_to_do_allocates_nothing() {
     assert_eq!(idle_allocations(REORDERED, true, false), 0);
 }
 
-const REORDERED: &str = r#"
-title "Reordered"
-state chats = map(range(40), i => [id: i, name: "Chat \(i)"])
-ScrollView {
-    List {
-        for c in chats key c.id {
-            Text(c.name).frame(height: 40)
-        }.onMove { chats.move(from: from, to: to) }
+const REORDERED: &str = r#"type Chat { id: int, name: string }
+
+component Page {
+    state chats = range(40).map(i => Chat(id: i, name: "Chat \(i)"))
+
+    ScrollView {
+        List {
+            for c in chats key c.id {
+                Text(c.name).frame(height: 40)
+            }
+            .onMove { e =>
+                chats.move(
+                    from: chats.findIndex(item => item.id == e.key),
+                    before: e.before == nil
+                        ? chats.count()
+                        : chats.findIndex(item => item.id == e.before)
+                )
+            }
+        }
     }
-}
-"#;
+}"#;
 
 #[test]
 fn a_drag_that_doesnt_move_the_slot_allocates_nothing() {
-    let libraries = Libraries::standard();
-    let options =
-        Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false, pixels: false };
-    let document = compile(REORDERED, &options).unwrap().document;
+    let document = compiled(REORDERED);
     let mut view = View::with_host(Arc::new(Logic::prepare(&document)), document, Box::new(NoHost));
     let mut theme = Theme::default();
     theme.colors.insert("text".into(), 0xff00_0000);
@@ -205,13 +218,11 @@ fn a_drag_that_doesnt_move_the_slot_allocates_nothing() {
 }
 
 const LONG: &str = r#"
-title "Long"
-state chats = []
-ScrollView {
-    List {
-        for c in chats key c.id {
-            Text(c.name).frame(height: 40)
-        }
+type Chat { id: int, name: string }
+
+component Page(chats: [Chat] = []) {
+    ScrollView {
+        List { for c in chats key c.id { Text(c.name).frame(height: 40) } }
     }
 }
 "#;
@@ -257,10 +268,7 @@ impl Host for Chats {
 }
 
 fn scroll_allocations(source: &str) -> (usize, View) {
-    let libraries = Libraries::standard();
-    let options =
-        Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false, pixels: false };
-    let document = compile(source, &options).unwrap().document;
+    let document = compiled(source);
     let mut view = View::with_host(Arc::new(Logic::prepare(&document)), document, Box::new(Chats));
     let mut theme = Theme::default();
     theme.colors.insert("text".into(), 0xff00_0000);
@@ -288,8 +296,8 @@ fn scroll_allocations(source: &str) -> (usize, View) {
 #[test]
 fn a_scroll_whose_offset_the_page_keeps_allocates_no_more_than_another() {
     let bound = LONG
-        .replace("state chats", "meta structuralAnimation = 0.2\nstate scrolled = 0.0\nstate chats")
-        .replace("ScrollView {", "ScrollView(offset: $scrolled) {");
+        .replace("    ScrollView {", "    state scrolled = 0.0\n    ScrollView(offset: $scrolled) {")
+        .replace("\n    }\n}", "\n    }.contentAnimation(.easeOut(0.2))\n}");
     let (plain, view) = scroll_allocations(LONG);
     assert_eq!(view.next(), f64::INFINITY);
     let (kept, mut view) = scroll_allocations(&bound);
@@ -314,10 +322,7 @@ fn held_allocations(view: &View) -> (usize, usize) {
 
 #[test]
 fn asking_which_rows_are_held_allocates_nothing() {
-    let libraries = Libraries::standard();
-    let options =
-        Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false, pixels: false };
-    let document = compile(LONG, &options).unwrap().document;
+    let document = compiled(LONG);
     let mut view = View::with_host(Arc::new(Logic::prepare(&document)), document, Box::new(Chats));
     let mut theme = Theme::default();
     theme.colors.insert("text".into(), 0xff00_0000);
@@ -336,11 +341,8 @@ fn asking_which_rows_are_held_allocates_nothing() {
 
 #[test]
 fn a_glide_allocates_no_more_than_scrolling_does() {
-    let libraries = Libraries::standard();
-    let options =
-        Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false, pixels: false };
     let reports = |lifts: bool| {
-        let document = compile(REORDERED, &options).unwrap().document;
+        let document = compiled(REORDERED);
         let mut view = View::with_host(Arc::new(Logic::prepare(&document)), document, Box::new(NoHost));
         let mut theme = Theme::default();
         theme.colors.insert("text".into(), 0xff00_0000);

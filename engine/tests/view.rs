@@ -17,11 +17,34 @@ const LIBRARY: &str = r#"{"name": "app", "functions": [
      "timeout": null}
 ], "modifiers": [{"name": "sheen", "parameters": ["color"], "optional": 1}]}"#;
 
-const WORDS: &str = "title \"Words\"\nimport app\nstate n = 1\n\
-on look() { emit(\"seen\", app.lookup(n)) }\n\
-VStack {\n    Text(l10n(\"hi %@\", n))\n    Text(\"\\(app.lookup(n))\")\n    Text(l10n(\"hi %@\", n))\n}\n";
+const WORDS: &str = r#"
+extern library app { func lookup(n: int) -> int }
 
-const FORMATS: &str = "title \"Formats\"\nimport time\nimport format\nstate n = 1234\n\
+component Page(n: int = 1) {
+    event seen(value: int)
+    public func look() { emit seen(app.lookup(n)) }
+
+    VStack {
+        Text(l10n("hi %@", n))
+        Text("\(app.lookup(n))")
+        Text(l10n("hi %@", n))
+    }
+}
+"#;
+
+const FORMATS: &str = r#"
+component Page(n: int = 1234) {
+    event seen(number: string, offset: number)
+    public func look(at: date) { emit seen(format.number(n), time.parts(at).offset) }
+
+    VStack {
+        Text(format.number(n))
+        Text(format.number(n))
+    }
+}
+"#;
+
+const OLD_FORMATS: &str = "title \"Formats\"\nimport time\nimport format\nstate n = 1234\n\
 on look() { emit(\"seen\", format.number(n), time.tzOffset(5)) }\n\
 VStack {\n    Text(format.number(n))\n    Text(format.number(n))\n    Text(\"\\(time.tzOffset())\")\n}\n";
 
@@ -78,11 +101,34 @@ unsafe extern "C" fn translate(
     unsafe { loom_answer(answer, &hej) };
 }
 
-const FETCH: &str = "title \"Fetch\"\nimport app\n\
-on first() {\n    let v = await race(app.fetch(1), app.fetch(2))\n    emit(\"got\", v)\n}\nText(\"x\")\n";
+const FETCH: &str = r#"
+extern library app { async func fetch(id: int) -> int }
 
-const FEED: &str = "title \"Feed\"\nimport app\nstate topic = \"news\"\nstate feed = 0 from app.feed(topic)\n\
-on change(name) { app.ping(feed) }\nText(\"\\(feed)\")\n";
+component Page {
+    event got(value: int)
+    public func ask() {
+        let v = await race(app.fetch(1), app.fetch(2))
+        emit got(v)
+    }
+
+    Text("x")
+}
+"#;
+
+const FEED: &str = r#"
+extern library app {
+    source feed(topic: string) -> int
+    action ping(n: int)
+}
+
+component Page {
+    state topic = "news"
+    state feed = 0 from app.feed(topic)
+    on change(of: feed) { app.ping(feed) }
+
+    Text("\(feed)")
+}
+"#;
 
 #[derive(Default)]
 struct Feeds {
@@ -114,10 +160,25 @@ unsafe extern "C" fn unsubscribe(context: *mut c_void, subscription: u64) {
     feeds.log.borrow_mut().push(format!("unsubscribe {subscription}"));
 }
 
-const PAGE: &str = "title \"View\"\nimport app\nstate count = 0\nstate name = \"\"\n\
-on add(n) {\n    count += n\n    app.ping(count)\n    emit(\"added\", count, \"x\")\n}\n\
-on quiet() { count = count }\non later() { debounce(\"later\", 0.5) { emit(\"done\", count) } }\n\
-Text(\"\\(count) \\(name)\")\n";
+const PAGE: &str = r#"
+extern library app { action ping(n: int) }
+
+component Page {
+    event added(count: int, word: string)
+    event done(count: int)
+    state count = 0
+    state name = ""
+    public func add(n: int) {
+        count += n
+        app.ping(count)
+        emit added(count, "x")
+    }
+    public func quiet() { count = count }
+    public func later() { debounce(0.5) { emit done(count) } }
+
+    Text("\(count) \(name)")
+}
+"#;
 
 fn text(s: &str) -> LoomString {
     LoomString { data: s.as_ptr().cast(), size: s.len() }
@@ -178,6 +239,10 @@ unsafe fn from_source(source: &str, library: &str, page: &mut *mut LoomPage) -> 
 }
 
 fn compiled(source: &str) -> *mut LoomPage {
+    old_compiled(&format!("// converted\n{source}"))
+}
+
+fn old_compiled(source: &str) -> *mut LoomPage {
     let mut page = ptr::null_mut();
     assert_eq!(unsafe { from_source(source, LIBRARY, &mut page) }, LOOM_OK, "{}", error());
     page
@@ -236,7 +301,7 @@ fn a_shadow_that_fades_out_keeps_its_color_until_the_animation_ends() {
             r#"state on = false
 HStack {{ }}.frame(width: 40, height: 20){more}.shadow({shadow}).animation(duration: 1, curve: "linear")"#
         );
-        let page = compiled(&source);
+        let page = old_compiled(&source);
         let woken = Cell::new(0);
         let app = app(&woken, &[]);
         let mut view = ptr::null_mut();
@@ -270,7 +335,7 @@ HStack {{ }}.frame(width: 40, height: 20){more}.shadow({shadow}).animation(durat
 
 #[test]
 fn each_shadow_that_fades_out_ends_at_its_own_time() {
-    let page = compiled(
+    let page = old_compiled(
         r#"state gone = [false, false, false]
 on toggle(i) { gone[i] = !gone[i] }
 VStack { for i in range(0, 3) {
@@ -401,7 +466,7 @@ fn waits_for_the_app_s_answers() {
     unsafe {
         assert_eq!(loom_view_create(LOOM_INTERFACE, page, &app, &mut view), LOOM_OK, "{}", error());
         loom_page_free(page);
-        assert_eq!(loom_view_send(view, 0.0, text("first"), ptr::null(), 0), LOOM_OK);
+        assert_eq!(loom_view_send(view, 0.0, text("ask"), ptr::null(), 0), LOOM_OK);
         assert_eq!(woken.get(), 1, "the timeout is due");
         let one = *loom_view_next_event(view);
         assert_eq!((one.kind, one.function, (*one.arguments).as_.integer), (LOOM_EVENT_CALL, 0, 1));
@@ -421,7 +486,7 @@ fn waits_for_the_app_s_answers() {
         let deep = LoomValue { kind: 99, as_: LoomValueAs { integer: 0 } };
         assert_eq!(loom_view_answer(view, 0.0, one.call, &deep, true), LOOM_BAD_CALL);
 
-        assert_eq!(loom_view_send(view, 0.0, text("first"), ptr::null(), 0), LOOM_OK);
+        assert_eq!(loom_view_send(view, 0.0, text("ask"), ptr::null(), 0), LOOM_OK);
         let three = (*loom_view_next_event(view)).call;
         assert!(!loom_view_next_event(view).is_null());
         let offline = LoomValue { kind: LOOM_VALUE_STRING, as_: LoomValueAs { string: text("offline") } };
@@ -472,7 +537,7 @@ fn asks_the_app_for_values_and_strings() {
 
 #[test]
 fn asks_the_app_to_format() {
-    let page = compiled(FORMATS);
+    let page = old_compiled(OLD_FORMATS);
     let words = Words::default();
     let app =
         LoomApp { context: ptr::from_ref(&words).cast_mut().cast(), format: Some(format), ..app(&words.woken, &[]) };
@@ -499,6 +564,32 @@ fn asks_the_app_to_format() {
         assert_eq!(loom_view_locale(view), LOOM_OK);
         assert_eq!(loom_view_update(view, 1.0, 1.0, &mut update), LOOM_OK);
         assert_eq!(words.strings.borrow()[3..], [number, now]);
+        loom_view_free(view);
+    }
+}
+
+#[test]
+fn a_page_asks_the_app_for_the_offset_of_a_date() {
+    let page = compiled(FORMATS);
+    let words = Words::default();
+    let app =
+        LoomApp { context: ptr::from_ref(&words).cast_mut().cast(), format: Some(format), ..app(&words.woken, &[]) };
+    let mut view = ptr::null_mut();
+    let number = format!("{LOOM_FORMAT_NUMBER} {LOOM_VALUE_INT}");
+    let at = format!("{LOOM_FORMAT_UTC_OFFSET} {LOOM_VALUE_NUMBER}");
+    unsafe {
+        assert_eq!(loom_view_create(LOOM_INTERFACE, page, &app, &mut view), LOOM_OK, "{}", error());
+        loom_page_free(page);
+        assert_eq!(*words.strings.borrow(), std::slice::from_ref(&number), "the same number is asked once");
+        let date = LoomValue { kind: LOOM_VALUE_NUMBER, as_: LoomValueAs { number: 5.0 } };
+        assert_eq!(loom_view_send(view, 1.0, text("look"), &date, 1), LOOM_OK);
+        let seen = &*loom_view_next_event(view);
+        let args = core::slice::from_raw_parts(seen.arguments, seen.argument_count);
+        assert_eq!((string(args[0].as_.string), args[1].as_.integer), ("1,234".to_string(), 7200));
+        assert_eq!(*words.strings.borrow(), [number.clone(), at.clone()], "the number came from the cache");
+        assert_eq!(loom_view_locale(view), LOOM_OK);
+        update(view, 1.0);
+        assert_eq!(words.strings.borrow()[2..], [number]);
         loom_view_free(view);
     }
 }
@@ -544,9 +635,20 @@ fn belongs_to_its_thread() {
     unsafe { loom_view_free(view) };
 }
 
-const MOVES: &str = "title \"Moves\"\nimport motion\nstate tall = false\nstate reduce = false from motion.reduced()\n\
-on grow() { withAnimation(0.4) { tall = !tall } }\non jump() { tall = !tall }\non check() { emit(\"reduced\", reduce) }\n\
-VStack(spacing: 0) {\n    Rect().frame(width: 100, height: tall ? 100 : 20).id(\"top\")\n    Rect().frame(width: 100, height: 20).id(\"below\")\n}\n";
+const MOVES: &str = r#"
+component Page {
+    event reduced(is_on: bool)
+    state tall = false
+    public func grow() { withAnimation(.easeOut(0.4)) { tall = !tall } }
+    public func jump() { tall = !tall }
+    public func check() { emit reduced(env.reducedMotion) }
+
+    VStack {
+        Rectangle().frame(width: 100, height: tall ? 100 : 20).id("top")
+        Rectangle().frame(width: 100, height: 20).id("below")
+    }.justify(.center)
+}
+"#;
 
 const TEXT: [LoomNamedColor; 1] = [LoomNamedColor {
     name: LoomString { data: b"text".as_ptr().cast(), size: 4 },
@@ -611,7 +713,13 @@ unsafe fn emitted(view: *mut LoomView) -> bool {
 
 #[test]
 fn the_smallest_corners_come_back_when_an_item_grows_from_nothing() {
-    let page = compiled("title \"Corners\"\nRect().cornerRadius(0.5).background(.text).id(\"a\")\n");
+    let page = compiled(
+        r#"
+extern color text
+
+component Page { Rectangle().cornerRadius(0.5).background(.text).id("a") }
+"#,
+    );
     let woken = Cell::new(0);
     let app = app(&woken, &[]);
     let mut view = ptr::null_mut();
@@ -630,8 +738,13 @@ fn the_smallest_corners_come_back_when_an_item_grows_from_nothing() {
 
 #[test]
 fn a_border_gets_the_gradient_of_its_color() {
-    let page =
-        compiled("title \"Edge\"\nVStack { Rect().frame(width: 20, height: 20).border(.text, width: 2).id(\"a\") }\n");
+    let page = compiled(
+        r#"
+extern color text
+
+component Page { VStack { Rectangle().frame(width: 20, height: 20).border(.text, 2).id("a") } }
+"#,
+    );
     let woken = Cell::new(0);
     let app = app(&woken, &[]);
     let mut view = ptr::null_mut();
@@ -677,7 +790,16 @@ fn a_border_gets_the_gradient_of_its_color() {
 #[test]
 fn a_slider_says_how_far_apart_its_ticks_are() {
     let page = compiled(
-        "title \"Ticks\"\nstate apart = -1\nVStack {\n    Slider(2, max: 6, step: 1, ticks: 1).id(\"a\")\n    Slider(2, max: 6, step: 1).id(\"b\")\n    Slider(2).ticks(0.25).id(\"c\")\n    Slider(2, ticks: apart).id(\"d\")\n}\n",
+        r#"
+component Page(apart: number = -1) {
+    VStack {
+        Slider(2, max: 6, step: 1, ticks: 1).id("a")
+        Slider(2, max: 6, step: 1).id("b")
+        Slider(2, ticks: 0.25).id("c")
+        Slider(2, ticks: apart).id("d")
+    }
+}
+"#,
     );
     let woken = Cell::new(0);
     let app = app(&woken, &[]);
@@ -699,31 +821,53 @@ fn a_slider_says_how_far_apart_its_ticks_are() {
 #[test]
 fn a_border_is_dashed_from_where_its_phase_says() {
     let page = compiled(
+        r#"
+extern color text
+
+component Page {
+    VStack {
+        Rectangle().frame(width: 20, height: 20).stroke(.text, width: 2, dash: [6, 3]).id("a")
+        Rectangle().frame(width: 20, height: 20).border(.text, top: 2).id("b")
+    }
+}
+"#,
+    );
+    let old_page = old_compiled(
         "title \"Dashes\"\nVStack {\n    Rect().frame(width: 20, height: 20).border(.text, width: 2).dash([\"pattern\": [6, 3], \"phase\": 4]).id(\"a\")\n    Rect().frame(width: 20, height: 20).borderSides([\"top\": 2]).dash([6, 3]).id(\"b\")\n}\n",
     );
-    let woken = Cell::new(0);
-    let app = app(&woken, &[]);
-    let mut view = ptr::null_mut();
-    unsafe {
-        assert_eq!(loom_view_create(LOOM_INTERFACE, page, &app, &mut view), LOOM_OK, "{}", error());
-        loom_page_free(page);
-        assert_eq!(loom_view_resize(view, 200.0, 400.0, 1.0), LOOM_OK);
-        let first = update(view, 1.0);
-        let dashes = |name: &str| {
-            let border = &*(*item(first, loom_view_find(view, text(name))).1.style).border;
-            (border.dash, border.gap, border.dash_start)
-        };
-        assert_eq!(dashes("a"), (6.0, 3.0, 4.0));
-        assert_eq!(dashes("b"), (0.0, 0.0, 0.0));
-        loom_view_free(view);
+    for (page, start) in [(page, 0.0), (old_page, 4.0)] {
+        let woken = Cell::new(0);
+        let app = app(&woken, &[]);
+        let mut view = ptr::null_mut();
+        unsafe {
+            assert_eq!(loom_view_create(LOOM_INTERFACE, page, &app, &mut view), LOOM_OK, "{}", error());
+            loom_page_free(page);
+            assert_eq!(loom_view_resize(view, 200.0, 400.0, 1.0), LOOM_OK);
+            let first = update(view, 1.0);
+            let dashes = |name: &str| {
+                let border = &*(*item(first, loom_view_find(view, text(name))).1.style).border;
+                (border.dash, border.gap, border.dash_start)
+            };
+            assert_eq!(dashes("a"), (6.0, 3.0, start));
+            assert_eq!(dashes("b"), (0.0, 0.0, 0.0));
+            loom_view_free(view);
+        }
     }
 }
 
 #[test]
 fn a_background_gets_the_material_of_its_color() {
     let page = compiled(
-        "title \"Materials\"\nVStack {\n    Rect().frame(width: 20, height: 20).background(.header).id(\"a\")\n    \
-         Rect().frame(width: 20, height: 20).background(.text).id(\"b\")\n}\n",
+        r#"
+extern color header, text
+
+component Page {
+    VStack {
+        Rectangle().frame(width: 20, height: 20).background(.header).id("a")
+        Rectangle().frame(width: 20, height: 20).background(.text).id("b")
+    }
+}
+"#,
     );
     let woken = Cell::new(0);
     let app = app(&woken, &[]);
@@ -850,11 +994,24 @@ fn sends_what_moves_and_where_it_is() {
     }
 }
 
-const GLIDES: &str = "title \"Glides\"\nstate wide = false\non widen() { wide = true }\n\
-VStack(alignment: .leading, spacing: 0) {\n    VStack(alignment: .leading, spacing: 0) {\n\
-        for i in range(200) key i {\n\
-            Rect().fill(\"red\").frame(width: 20, height: 4).margin(leading: wide ? i : 0).animation(duration: 1)\n\
-        }\n    }.frame(width: wide ? 400 : 100).animation(duration: 1).id(\"glides\")\n    Spacer()\n}\n";
+const GLIDES: &str = r#"
+extern color red
+
+component Page {
+    state wide = false
+    public func widen() { wide = true }
+
+    VStack {
+        VStack {
+            for i in range(200) {
+                Rectangle().fill(.red).frame(width: 20, height: 4).margin(leading: wide ? i : 0)
+                    .animation(.easeOut(1), for: .all)
+            }
+        }.frame(width: wide ? 400 : 100).animation(.easeOut(1), for: .all).id("glides")
+        Spacer()
+    }
+}
+"#;
 
 #[test]
 fn the_animations_of_a_gliding_container_s_children_stay_until_the_next_update() {
@@ -887,8 +1044,20 @@ fn the_animations_of_a_gliding_container_s_children_stay_until_the_next_update()
     }
 }
 
-const LEVELS: &str = "title \"Levels\"\nstate level = 0.25\nstate on = false\non slide() { withAnimation(0.4) { level = 0.75; on = true } }\n\
-on jump() { level = 0 }\nVStack {\n    Slider(value: $level).id(\"slider\")\n    Progress(value: level).id(\"progress\")\n    Toggle(isOn: $on).id(\"switch\")\n}\n";
+const LEVELS: &str = r#"
+component Page {
+    state level = 0.25
+    state on = false
+    public func slide() { withAnimation(.easeOut(0.4)) { level = 0.75; on = true } }
+    public func jump() { level = 0 }
+
+    VStack {
+        Slider($level).id("slider")
+        Progress(level).id("progress")
+        Toggle($on).id("switch")
+    }
+}
+"#;
 
 #[test]
 fn the_value_of_a_control_is_animated() {
@@ -924,11 +1093,25 @@ fn the_value_of_a_control_is_animated() {
     }
 }
 
-const LEAVES: &str = "title \"Leaves\"\nstate shown = true\n\
-on hide() { withAnimation(0.3) { shown = false } }\non show() { shown = true }\n\
-VStack(spacing: 0) {\n    if shown {\n        VStack { Rect().frame(width: 10, height: 10).transition(.pop).id(\"badge\") }\n\
-        .frame(width: 100, height: 20).transition(\"grow|shrink\").id(\"card\")\n    }\n\
-    Rect().frame(width: 100, height: 20).pressScale(0.9).onTap { shown = true }.id(\"below\")\n}\n";
+const LEAVES: &str = r#"
+component Page {
+    state shown = true
+    public func hide() { withAnimation(.easeOut(0.3)) { shown = false } }
+    public func show() { shown = true }
+
+    VStack(alignment: .center) {
+        if shown {
+            VStack(alignment: .center) {
+                Rectangle().frame(width: 10, height: 10)
+                    .transition(.scale(from: 0.6) + .fade, out: .fade, .easeOut(0.3)).id("badge")
+            }
+            .justify(.center).frame(width: 100, height: 20)
+            .transition(.scale(from: 0.2) + .fade, .easeInOut(0.2)).id("card")
+        }
+        Rectangle().frame(width: 100, height: 20).scale(1, press: 0.9).onTap { shown = true }.id("below")
+    }.justify(.center)
+}
+"#;
 
 unsafe fn removed(update: &LoomUpdate) -> &[LoomId] {
     if update.removed_count == 0 {
@@ -969,9 +1152,14 @@ unsafe fn point(view: *mut LoomView, action: LoomPointerAction, x: f64, y: f64, 
     result
 }
 
-const POINTS: &str = "title \"Points\"\nVStack(spacing: 0) {\n\
-    Rect().frame(width: 100, height: 40).id(\"hand\").cursor(\"pointingHand\")\n\
-    Rect().frame(width: 100, height: 40).id(\"plain\")\n}\n";
+const POINTS: &str = r#"
+component Page {
+    VStack {
+        Rectangle().frame(width: 100, height: 40).id("hand").cursor(.hand)
+        Rectangle().frame(width: 100, height: 40).id("plain")
+    }
+}
+"#;
 
 #[test]
 fn a_pointer_move_says_the_cursor_without_waiting_for_an_update() {
@@ -996,7 +1184,22 @@ fn a_pointer_move_says_the_cursor_without_waiting_for_an_update() {
     }
 }
 
-const RIPPLES: &str = "title \"Ripples\"\nimport app\nstate on = false\non flip() { on = !on }\n\
+const RIPPLES: &str = r#"
+extern modifier sheen(color: string? = nil)
+
+component Page {
+    state on = false
+    public func flip() { on = !on }
+
+    VStack {
+        Rectangle().frame(width: 100, height: 20).id("plain").sheen()
+        Rectangle().frame(width: 100, height: 20).id("tab").sheen(on ? "lightButtonBgOver" : "windowBgOver")
+        Rectangle().frame(width: 100, height: 20).id("none")
+    }
+}
+"#;
+
+const OLD_RIPPLES: &str = "title \"Ripples\"\nimport app\nstate on = false\non flip() { on = !on }\n\
 VStack(spacing: 0) {\n    Rect().frame(width: 100, height: 20).id(\"plain\").sheen()\n\
     Rect().frame(width: 100, height: 20).id(\"tab\").sheen(on ? \"lightButtonBgOver\" : \"windowBgOver\")\n\
     Rect().frame(width: 100, height: 20).id(\"none\")\n}\n";
@@ -1012,37 +1215,40 @@ unsafe fn modifiers(item: &LoomItem) -> Vec<Vec<String>> {
         .map(|m| {
             assert_eq!(m.kind, LOOM_VALUE_ITEMS);
             let values = unsafe { core::slice::from_raw_parts(m.as_.items.data, m.as_.items.size) };
-            values.iter().map(|v| unsafe { string(v.as_.string) }).collect()
+            let said =
+                |v: &LoomValue| if v.kind == LOOM_VALUE_NONE { "none".into() } else { unsafe { string(v.as_.string) } };
+            values.iter().map(said).collect()
         })
         .collect()
 }
 
 #[test]
 fn carries_the_app_s_own_modifiers() {
-    let page = compiled(RIPPLES);
-    let woken = Cell::new(0);
-    let app = app(&woken, &[]);
-    let mut view = ptr::null_mut();
-    unsafe {
-        assert_eq!(loom_view_create(LOOM_INTERFACE, page, &app, &mut view), LOOM_OK, "{}", error());
-        loom_page_free(page);
-        assert_eq!(loom_view_theme(view, &theme(false)), LOOM_OK);
-        assert_eq!(loom_view_resize(view, 200.0, 400.0, 1.0), LOOM_OK);
-        let first = update(view, 1.0);
-        let find = |name: &str| loom_view_find(view, text(name));
-        let (plain, tab, none) = (find("plain"), find("tab"), find("none"));
-        assert_eq!(modifiers(item(first, plain).1), [["sheen"]]);
-        assert_eq!(modifiers(item(first, tab).1), [["sheen", "windowBgOver"]]);
-        assert!(item(first, none).1.modifiers.is_null());
+    for (page, bare) in [(compiled(RIPPLES), [vec!["sheen", "none"]]), (old_compiled(OLD_RIPPLES), [vec!["sheen"]])] {
+        let woken = Cell::new(0);
+        let app = app(&woken, &[]);
+        let mut view = ptr::null_mut();
+        unsafe {
+            assert_eq!(loom_view_create(LOOM_INTERFACE, page, &app, &mut view), LOOM_OK, "{}", error());
+            loom_page_free(page);
+            assert_eq!(loom_view_theme(view, &theme(false)), LOOM_OK);
+            assert_eq!(loom_view_resize(view, 200.0, 400.0, 1.0), LOOM_OK);
+            let first = update(view, 1.0);
+            let find = |name: &str| loom_view_find(view, text(name));
+            let (plain, tab, none) = (find("plain"), find("tab"), find("none"));
+            assert_eq!(modifiers(item(first, plain).1), bare);
+            assert_eq!(modifiers(item(first, tab).1), [["sheen", "windowBgOver"]]);
+            assert!(item(first, none).1.modifiers.is_null());
 
-        assert_eq!(loom_view_send(view, 0.0, text("flip"), ptr::null(), 0), LOOM_OK);
-        let flipped = update(view, 2.0);
-        let (at, changed) = item(flipped, tab);
-        assert_eq!(modifiers(changed), [["sheen", "lightButtonBgOver"]]);
-        let changes = core::slice::from_raw_parts(flipped.changes, flipped.change_count);
-        assert!(changes.iter().any(|c| c.index == at && c.what & LOOM_CHANGE_CONTENT != 0), "the app hears of it");
-        assert_eq!(modifiers(item(flipped, plain).1), [["sheen"]]);
-        loom_view_free(view);
+            assert_eq!(loom_view_send(view, 0.0, text("flip"), ptr::null(), 0), LOOM_OK);
+            let flipped = update(view, 2.0);
+            let (at, changed) = item(flipped, tab);
+            assert_eq!(modifiers(changed), [["sheen", "lightButtonBgOver"]]);
+            let changes = core::slice::from_raw_parts(flipped.changes, flipped.change_count);
+            assert!(changes.iter().any(|c| c.index == at && c.what & LOOM_CHANGE_CONTENT != 0), "the app hears of it");
+            assert_eq!(modifiers(item(flipped, plain).1), bare);
+            loom_view_free(view);
+        }
     }
 }
 
@@ -1125,7 +1331,28 @@ fn leaving_items_stay_until_their_exit_ends() {
     }
 }
 
-const SWAPS: &str = "title \"Swaps\"\nstate count = 1\nstate shakes = 0\nstate lifted = 0\n\
+const SWAPS: &str = r#"
+component Page {
+    state count = 1
+    state shakes = 0
+    state lifted: number = 0
+    public func bump() { count = count + 1 }
+    public func shake() { shakes = shakes + 1 }
+    public func lift() { withAnimation(.easeOut(0.3)) { lifted = 10 } }
+
+    VStack(spacing: 8, alignment: .center) {
+        Text("\(count)").textTransition(.push).keyframes(y: [0, -4, 0], duration: 1, repeat: .forever).id("count")
+        Rectangle().frame(width: 40, height: 40)
+            .keyframes(scale: [1, 1.2, 1], opacity: [1, 0.5], duration: 0.4, repeat: 2, reverses: true, restart: shakes)
+            .id("shake")
+        Rectangle().frame(width: 40, height: 40).keyframes(x: [0, 10], y: [0, -5, 0], duration: 1).id("pair")
+        Rectangle().frame(width: 40, height: 40).offset(y: lifted)
+            .keyframes(x: [0, 10, 0], duration: 1, repeat: .forever).id("drift")
+    }.justify(.center)
+}
+"#;
+
+const OLD_SWAPS: &str = "title \"Swaps\"\nstate count = 1\nstate shakes = 0\nstate lifted = 0\n\
 on bump() { count = count + 1 }\non shake() { shakes = shakes + 1 }\n\
 on lift() { withAnimation(0.3) { lifted = 10 } }\n\
 VStack {\n    Text(\"\\(count)\").contentTransition(\"push\").keyframes(y: [0, -4, 0], duration: 1, repeat: true)\
@@ -1149,114 +1376,122 @@ unsafe extern "C" fn line(_: *mut c_void, _: *const LoomText, size: *mut LoomTex
 
 #[test]
 fn key_frames_and_changed_texts_play() {
-    let page = compiled(SWAPS);
-    let woken = Cell::new(0);
-    let app = LoomApp { measure_text: Some(line), ..app(&woken, &[]) };
-    let mut view = ptr::null_mut();
-    unsafe {
-        assert_eq!(loom_view_create(LOOM_INTERFACE, page, &app, &mut view), LOOM_OK, "{}", error());
-        loom_page_free(page);
-        assert_eq!(loom_view_theme(view, &theme(false)), LOOM_OK);
-        assert_eq!(loom_view_resize(view, 200.0, 400.0, 1.0), LOOM_OK);
-        let first = update(view, 1.0);
-        let shake = loom_view_find(view, text("shake"));
-        let played = animations(find(first, shake).unwrap());
-        let mut properties: Vec<u32> = played.iter().map(|a| a.property).collect();
-        properties.sort_unstable();
-        assert_eq!(properties, [LOOM_PROPERTY_OPACITY, LOOM_PROPERTY_SCALE]);
-        for a in played {
-            assert_eq!((a.start, a.duration, a.times, a.reverses), (1.0, 0.4, 4.0, true));
-        }
-        let scale = played.iter().find(|a| a.property == LOOM_PROPERTY_SCALE).unwrap();
-        let scales: Vec<(f64, f64)> = keys(scale).iter().map(|k| (k.at, k.value[0])).collect();
-        assert_eq!(scales, [(0.0, 1.0), (0.5, 1.2), (1.0, 1.0)]);
-        let opacity = played.iter().find(|a| a.property == LOOM_PROPERTY_OPACITY).unwrap();
-        assert_eq!(keys(opacity).iter().map(|k| k.value[0]).collect::<Vec<_>>(), [1.0, 0.5]);
-        assert_eq!(scale.components, 0b11);
-        let pair = animations(find(first, loom_view_find(view, text("pair"))).unwrap());
-        assert_eq!(components(pair, LOOM_PROPERTY_OFFSET), [0b1, 0b10], "x and y play apart");
-        let x = pair.iter().find(|a| a.components == 0b1).unwrap();
-        let y = pair.iter().find(|a| a.components == 0b10).unwrap();
-        assert_eq!(keys(x).iter().map(|k| k.value[0]).collect::<Vec<_>>(), [0.0, 10.0]);
-        assert_eq!(keys(x)[0].curve.kind, LOOM_CURVE_BEZIER, "on its own curve");
-        assert_eq!(
-            keys(y).iter().map(|k| (k.at, k.value[1])).collect::<Vec<_>>(),
-            [(0.0, 0.0), (0.5, -5.0), (1.0, 0.0)]
-        );
-        assert_eq!(keys(y)[0].curve.kind, LOOM_CURVE_LINEAR);
+    for (page, x_curve) in [(compiled(SWAPS), LOOM_CURVE_LINEAR), (old_compiled(OLD_SWAPS), LOOM_CURVE_BEZIER)] {
+        let woken = Cell::new(0);
+        let app = LoomApp { measure_text: Some(line), ..app(&woken, &[]) };
+        let mut view = ptr::null_mut();
+        unsafe {
+            assert_eq!(loom_view_create(LOOM_INTERFACE, page, &app, &mut view), LOOM_OK, "{}", error());
+            loom_page_free(page);
+            assert_eq!(loom_view_theme(view, &theme(false)), LOOM_OK);
+            assert_eq!(loom_view_resize(view, 200.0, 400.0, 1.0), LOOM_OK);
+            let first = update(view, 1.0);
+            let shake = loom_view_find(view, text("shake"));
+            let played = animations(find(first, shake).unwrap());
+            let mut properties: Vec<u32> = played.iter().map(|a| a.property).collect();
+            properties.sort_unstable();
+            assert_eq!(properties, [LOOM_PROPERTY_OPACITY, LOOM_PROPERTY_SCALE]);
+            for a in played {
+                assert_eq!((a.start, a.duration, a.times, a.reverses), (1.0, 0.4, 4.0, true));
+            }
+            let scale = played.iter().find(|a| a.property == LOOM_PROPERTY_SCALE).unwrap();
+            let scales: Vec<(f64, f64)> = keys(scale).iter().map(|k| (k.at, k.value[0])).collect();
+            assert_eq!(scales, [(0.0, 1.0), (0.5, 1.2), (1.0, 1.0)]);
+            let opacity = played.iter().find(|a| a.property == LOOM_PROPERTY_OPACITY).unwrap();
+            assert_eq!(keys(opacity).iter().map(|k| k.value[0]).collect::<Vec<_>>(), [1.0, 0.5]);
+            assert_eq!(scale.components, 0b11);
+            let pair = animations(find(first, loom_view_find(view, text("pair"))).unwrap());
+            assert_eq!(components(pair, LOOM_PROPERTY_OFFSET), [0b1, 0b10], "x and y play apart");
+            let x = pair.iter().find(|a| a.components == 0b1).unwrap();
+            let y = pair.iter().find(|a| a.components == 0b10).unwrap();
+            assert_eq!(keys(x).iter().map(|k| k.value[0]).collect::<Vec<_>>(), [0.0, 10.0]);
+            assert_eq!(keys(x)[0].curve.kind, x_curve, "on its own curve");
+            assert_eq!(
+                keys(y).iter().map(|k| (k.at, k.value[1])).collect::<Vec<_>>(),
+                [(0.0, 0.0), (0.5, -5.0), (1.0, 0.0)]
+            );
+            assert_eq!(keys(y)[0].curve.kind, LOOM_CURVE_LINEAR);
 
-        let still = update(view, 1.5);
-        assert!(
-            find(still, shake).is_none_or(|i| animations(i).iter().all(|a| a.start == 1.0)),
-            "an unchanged record doesn't restart"
-        );
-        assert_eq!(loom_view_send(view, 0.0, text("shake"), ptr::null(), 0), LOOM_OK);
-        let again = update(view, 3.0);
-        assert!(animations(find(again, shake).unwrap()).iter().all(|a| a.start == 3.0), "a new record restarts");
+            let still = update(view, 1.5);
+            assert!(
+                find(still, shake).is_none_or(|i| animations(i).iter().all(|a| a.start == 1.0)),
+                "an unchanged record doesn't restart"
+            );
+            assert_eq!(loom_view_send(view, 0.0, text("shake"), ptr::null(), 0), LOOM_OK);
+            let again = update(view, 3.0);
+            assert!(animations(find(again, shake).unwrap()).iter().all(|a| a.start == 3.0), "a new record restarts");
 
-        let drift = loom_view_find(view, text("drift"));
-        assert_eq!(loom_view_send(view, 0.0, text("lift"), ptr::null(), 0), LOOM_OK);
-        let lifted = animations(find(update(view, 3.5), drift).unwrap());
-        assert_eq!(components(lifted, LOOM_PROPERTY_OFFSET), [0b1, 0b10], "the lift moves y while x key frames play");
-        let lift = lifted.iter().find(|a| a.components == 0b10).unwrap();
-        assert_eq!((lift.start, lift.duration, keys(lift)[0].value[1], keys(lift)[1].value[1]), (3.5, 0.3, 0.0, 10.0));
+            let drift = loom_view_find(view, text("drift"));
+            assert_eq!(loom_view_send(view, 0.0, text("lift"), ptr::null(), 0), LOOM_OK);
+            let lifted = animations(find(update(view, 3.5), drift).unwrap());
+            assert_eq!(
+                components(lifted, LOOM_PROPERTY_OFFSET),
+                [0b1, 0b10],
+                "the lift moves y while x key frames play"
+            );
+            let lift = lifted.iter().find(|a| a.components == 0b10).unwrap();
+            assert_eq!(
+                (lift.start, lift.duration, keys(lift)[0].value[1], keys(lift)[1].value[1]),
+                (3.5, 0.3, 0.0, 10.0)
+            );
 
-        let count = loom_view_find(view, text("count"));
-        let bob = |list: &[LoomAnimation]| {
-            let found: Vec<(u8, f64, f64)> = list
+            let count = loom_view_find(view, text("count"));
+            let bob = |list: &[LoomAnimation]| {
+                let found: Vec<(u8, f64, f64)> = list
+                    .iter()
+                    .filter(|a| a.property == LOOM_PROPERTY_OFFSET)
+                    .map(|a| (a.components, a.start, a.times))
+                    .collect();
+                assert_eq!(found, [(0b10, 1.0, f64::INFINITY)], "the bob plays on");
+            };
+            let place = corners(view, 3.0, count);
+            assert_eq!(loom_view_send(view, 0.0, text("bump"), ptr::null(), 0), LOOM_OK);
+            let bumped = update(view, 4.0);
+            let new = find(bumped, count).expect("the text keeps its item");
+            bob(animations(new));
+            let push = animations(new).iter().find(|a| a.property == LOOM_PROPERTY_SHIFT).expect("it pushes in");
+            let [from, to] = keys(push) else { panic!("two keys") };
+            let height = place[2].1 - place[0].1;
+            assert_eq!(height, 16.0);
+            assert_eq!((push.property, push.duration), (LOOM_PROPERTY_SHIFT, 0.22));
+            assert_eq!((from.value[1], to.value[1]), (-height, 0.0));
+            let old: Vec<&LoomItem> = core::slice::from_raw_parts(bumped.items, bumped.item_count)
                 .iter()
-                .filter(|a| a.property == LOOM_PROPERTY_OFFSET)
-                .map(|a| (a.components, a.start, a.times))
+                .filter(|i| i.flags & LOOM_IS_LEAVING != 0)
                 .collect();
-            assert_eq!(found, [(0b10, 1.0, f64::INFINITY)], "the bob plays on");
-        };
-        let place = corners(view, 3.0, count);
-        assert_eq!(loom_view_send(view, 0.0, text("bump"), ptr::null(), 0), LOOM_OK);
-        let bumped = update(view, 4.0);
-        let new = find(bumped, count).expect("the text keeps its item");
-        bob(animations(new));
-        let push = animations(new).iter().find(|a| a.property == LOOM_PROPERTY_SHIFT).expect("it pushes in");
-        let [from, to] = keys(push) else { panic!("two keys") };
-        let height = place[2].1 - place[0].1;
-        assert_eq!(height, 16.0);
-        assert_eq!((push.property, push.duration), (LOOM_PROPERTY_SHIFT, 0.22));
-        assert_eq!((from.value[1], to.value[1]), (-height, 0.0));
-        let old: Vec<&LoomItem> = core::slice::from_raw_parts(bumped.items, bumped.item_count)
-            .iter()
-            .filter(|i| i.flags & LOOM_IS_LEAVING != 0)
-            .collect();
-        let [old] = old[..] else { panic!("the old text leaves") };
-        bob(animations(old));
-        let out = animations(old).iter().find(|a| a.property == LOOM_PROPERTY_SHIFT).expect("it pushes out");
-        let [from, to] = keys(out) else { panic!("two keys") };
-        assert_eq!((out.property, from.value[1], to.value[1]), (LOOM_PROPERTY_SHIFT, 0.0, height));
-        assert_eq!(corners(view, 4.0, old.id), place, "it stays where it was");
-        assert!(bumped.next <= 4.22 + 1e-9, "next is {}", bumped.next);
-        let old = old.id;
-        let later = update(view, 4.1);
-        let held = find(later, old).expect("it is still leaving");
-        assert!(animations(held).iter().any(|a| a.property == LOOM_PROPERTY_SHIFT), "it keeps its exit");
-        let gone = update(view, 4.3);
-        assert_eq!(removed(gone), [old]);
+            let [old] = old[..] else { panic!("the old text leaves") };
+            bob(animations(old));
+            let out = animations(old).iter().find(|a| a.property == LOOM_PROPERTY_SHIFT).expect("it pushes out");
+            let [from, to] = keys(out) else { panic!("two keys") };
+            assert_eq!((out.property, from.value[1], to.value[1]), (LOOM_PROPERTY_SHIFT, 0.0, height));
+            assert_eq!(corners(view, 4.0, old.id), place, "it stays where it was");
+            assert!(bumped.next <= 4.22 + 1e-9, "next is {}", bumped.next);
+            let old = old.id;
+            let later = update(view, 4.1);
+            let held = find(later, old).expect("it is still leaving");
+            assert!(animations(held).iter().any(|a| a.property == LOOM_PROPERTY_SHIFT), "it keeps its exit");
+            let gone = update(view, 4.3);
+            assert_eq!(removed(gone), [old]);
 
-        assert_eq!(loom_view_send(view, 0.0, text("bump"), ptr::null(), 0), LOOM_OK);
-        update(view, 5.0);
-        assert_eq!(loom_view_send(view, 0.0, text("bump"), ptr::null(), 0), LOOM_OK);
-        let twice = update(view, 5.11);
-        let leaving = core::slice::from_raw_parts(twice.items, twice.item_count);
-        assert_eq!(leaving.iter().filter(|i| i.flags & LOOM_IS_LEAVING != 0).count(), 2, "both old texts leave");
-        let [old] = core::slice::from_raw_parts(twice.items, twice.item_count)
-            .iter()
-            .filter(|i| i.flags & LOOM_IS_LEAVING != 0)
-            .filter(|i| animations(i).iter().any(|a| a.property == LOOM_PROPERTY_SHIFT && a.start == 5.11))
-            .collect::<Vec<_>>()[..]
-        else {
-            panic!("the text that was coming in leaves")
-        };
-        let out = animations(old).iter().find(|a| a.property == LOOM_PROPERTY_SHIFT && a.start == 5.11).unwrap();
-        let from = keys(out)[0].value[1];
-        assert!(-height < from && from < 0.0, "it leaves from where it was coming in: {from}");
-        loom_view_free(view);
+            assert_eq!(loom_view_send(view, 0.0, text("bump"), ptr::null(), 0), LOOM_OK);
+            update(view, 5.0);
+            assert_eq!(loom_view_send(view, 0.0, text("bump"), ptr::null(), 0), LOOM_OK);
+            let twice = update(view, 5.11);
+            let leaving = core::slice::from_raw_parts(twice.items, twice.item_count);
+            assert_eq!(leaving.iter().filter(|i| i.flags & LOOM_IS_LEAVING != 0).count(), 2, "both old texts leave");
+            let [old] = core::slice::from_raw_parts(twice.items, twice.item_count)
+                .iter()
+                .filter(|i| i.flags & LOOM_IS_LEAVING != 0)
+                .filter(|i| animations(i).iter().any(|a| a.property == LOOM_PROPERTY_SHIFT && a.start == 5.11))
+                .collect::<Vec<_>>()[..]
+            else {
+                panic!("the text that was coming in leaves")
+            };
+            let out = animations(old).iter().find(|a| a.property == LOOM_PROPERTY_SHIFT && a.start == 5.11).unwrap();
+            let from = keys(out)[0].value[1];
+            assert!(-height < from && from < 0.0, "it leaves from where it was coming in: {from}");
+            loom_view_free(view);
+        }
     }
 }
 
@@ -1299,15 +1534,22 @@ fn a_wait_counts_from_the_input() {
         assert_eq!(loom_view_create(LOOM_INTERFACE, page, &app, &mut view), LOOM_OK, "{}", error());
         loom_page_free(page);
         assert_eq!(loom_view_update(view, 100.0, 100.0, &mut update), LOOM_OK, "{}", error());
-        assert_eq!(loom_view_send(view, 500.0, text("first"), ptr::null(), 0), LOOM_OK);
+        assert_eq!(loom_view_send(view, 500.0, text("ask"), ptr::null(), 0), LOOM_OK);
         assert_eq!(loom_view_update(view, 500.0, 500.0, &mut update), LOOM_OK);
         assert_eq!((*update).next, 560.0);
         loom_view_free(view);
     }
 }
 
-const CLOCK: &str = "title \"Clock\"\nimport time\nstate t = 0 from time.now(1000)\n\
-on look() { emit(\"t\", t) }\nText(\"x\")\n";
+const CLOCK: &str = r#"
+component Page {
+    event t(time: date)
+    state now = time.now() from time.now(every: 1)
+    public func look() { emit t(now) }
+
+    Text("x")
+}
+"#;
 
 unsafe fn seen(view: *mut LoomView, now: f64) -> f64 {
     assert_eq!(unsafe { loom_view_send(view, now, text("look"), ptr::null(), 0) }, LOOM_OK);
@@ -1364,7 +1606,13 @@ fn a_pointer_finds_what_is_there_at_its_time() {
     }
 }
 
-const DATED: &str = "title \"Dated\"\nimport format\nstate t = 0\nText(format.date(t, \"relative\"))\n";
+const DATED: &str = r#"
+component Page {
+    state t = once(time.now())
+
+    Text(format.date(t, .relative))
+}
+"#;
 
 #[test]
 fn a_relative_date_is_asked_again_when_the_day_changes() {
@@ -1398,56 +1646,81 @@ fn a_relative_date_is_asked_again_when_the_day_changes() {
 
 #[test]
 fn a_page_without_relative_dates_never_wakes_at_midnight() {
-    let page = compiled(FORMATS);
-    let words = Words::default();
-    let app =
-        LoomApp { context: ptr::from_ref(&words).cast_mut().cast(), format: Some(format), ..app(&words.woken, &[]) };
-    let mut view = ptr::null_mut();
-    let mut update = ptr::null();
-    unsafe {
-        assert_eq!(loom_view_create(LOOM_INTERFACE, page, &app, &mut view), LOOM_OK, "{}", error());
-        loom_page_free(page);
-        assert_eq!(loom_view_update(view, 10.0, 1_700_000_000.0, &mut update), LOOM_OK, "{}", error());
-        assert_eq!((*update).next, f64::INFINITY);
-        loom_view_free(view);
+    for page in [compiled(FORMATS), old_compiled(OLD_FORMATS)] {
+        let words = Words::default();
+        let app = LoomApp {
+            context: ptr::from_ref(&words).cast_mut().cast(),
+            format: Some(format),
+            ..app(&words.woken, &[])
+        };
+        let mut view = ptr::null_mut();
+        let mut update = ptr::null();
+        unsafe {
+            assert_eq!(loom_view_create(LOOM_INTERFACE, page, &app, &mut view), LOOM_OK, "{}", error());
+            loom_page_free(page);
+            assert_eq!(loom_view_update(view, 10.0, 1_700_000_000.0, &mut update), LOOM_OK, "{}", error());
+            assert_eq!((*update).next, f64::INFINITY);
+            loom_view_free(view);
+        }
     }
 }
 
-const FOREVER: &str = "title \"Forever\"\nimport app\n\
-on first() {\n    let v = await app.forever(1)\n    emit(\"got\", v)\n}\n\
+const FOREVER: &str = r#"
+extern library app { async func forever(n: int) -> int }
+
+component Page {
+    event got(value: int)
+    public func ask() {
+        let v = await(timeout: nil) app.forever(1)
+        emit got(v)
+    }
+    public func second() {
+        let v = await(timeout: 5) app.forever(2)
+        emit got(v)
+    }
+
+    Text("x")
+}
+"#;
+
+const OLD_FOREVER: &str = "title \"Forever\"\nimport app\n\
+on ask() {\n    let v = await app.forever(1)\n    emit(\"got\", v)\n}\n\
 on second() {\n    let v = await(timeout: 5) app.forever(2)\n    emit(\"got\", v)\n}\nText(\"x\")\n";
 
 #[test]
 fn a_function_without_a_timeout_is_awaited_as_long_as_it_takes() {
-    let page = compiled(FOREVER);
-    let woken = Cell::new(0);
-    let functions = [text("app.forever")];
-    let app = app(&woken, &functions);
-    let mut view = ptr::null_mut();
-    let mut update = ptr::null();
-    unsafe {
-        assert_eq!(loom_view_create(LOOM_INTERFACE, page, &app, &mut view), LOOM_OK, "{}", error());
-        loom_page_free(page);
-        assert_eq!(loom_view_update(view, 100.0, 100.0, &mut update), LOOM_OK, "{}", error());
-        assert_eq!(loom_view_send(view, 100.0, text("first"), ptr::null(), 0), LOOM_OK);
-        let call = (*loom_view_next_event(view)).call;
-        assert_eq!(loom_view_update(view, 100.0, 100.0, &mut update), LOOM_OK);
-        assert_eq!((*update).next, f64::INFINITY);
-        assert_eq!(loom_view_update(view, 100_000.0, 100_000.0, &mut update), LOOM_OK);
-        assert!(loom_view_next_event(view).is_null());
-        assert_eq!(loom_view_answer(view, 100_000.0, call, &int(4), false), LOOM_OK);
-        let got = &*loom_view_next_event(view);
-        assert_eq!((string(got.name), (*got.arguments).as_.integer), ("got".to_string(), 4));
+    for page in [compiled(FOREVER), old_compiled(OLD_FOREVER)] {
+        let woken = Cell::new(0);
+        let functions = [text("app.forever")];
+        let app = app(&woken, &functions);
+        let mut view = ptr::null_mut();
+        let mut update = ptr::null();
+        unsafe {
+            assert_eq!(loom_view_create(LOOM_INTERFACE, page, &app, &mut view), LOOM_OK, "{}", error());
+            loom_page_free(page);
+            assert_eq!(loom_view_update(view, 100.0, 100.0, &mut update), LOOM_OK, "{}", error());
+            assert_eq!(loom_view_send(view, 100.0, text("ask"), ptr::null(), 0), LOOM_OK);
+            let call = (*loom_view_next_event(view)).call;
+            assert_eq!(loom_view_update(view, 100.0, 100.0, &mut update), LOOM_OK);
+            assert_eq!((*update).next, f64::INFINITY);
+            assert_eq!(loom_view_update(view, 100_000.0, 100_000.0, &mut update), LOOM_OK);
+            assert!(loom_view_next_event(view).is_null());
+            assert_eq!(loom_view_answer(view, 100_000.0, call, &int(4), false), LOOM_OK);
+            let got = &*loom_view_next_event(view);
+            assert_eq!((string(got.name), (*got.arguments).as_.integer), ("got".to_string(), 4));
 
-        assert_eq!(loom_view_send(view, 100_000.0, text("second"), ptr::null(), 0), LOOM_OK);
-        assert!(!loom_view_next_event(view).is_null());
-        assert_eq!(loom_view_update(view, 100_000.0, 100_000.0, &mut update), LOOM_OK);
-        assert_eq!((*update).next, 100_005.0, "a page's own timeout still holds");
-        loom_view_free(view);
+            assert_eq!(loom_view_send(view, 100_000.0, text("second"), ptr::null(), 0), LOOM_OK);
+            assert!(!loom_view_next_event(view).is_null());
+            assert_eq!(loom_view_update(view, 100_000.0, 100_000.0, &mut update), LOOM_OK);
+            assert_eq!((*update).next, 100_005.0, "a page's own timeout still holds");
+            loom_view_free(view);
+        }
     }
 }
 
-const TALL: &str = "title \"Tall\"\nScrollView { Rect().frame(width: 40, height: 1200) }\n";
+const TALL: &str = r#"
+component Page { ScrollView { Rectangle().frame(width: 40, height: 1200) } }
+"#;
 
 #[test]
 fn an_arrow_scrolls_as_far_and_as_fast_as_xaml_s() {
@@ -1482,8 +1755,16 @@ fn an_arrow_scrolls_as_far_and_as_fast_as_xaml_s() {
     }
 }
 
-const PICTURE: &str = "title \"Picture\"\nVStack(spacing: 0) {\n    Image(\"star\").id(\"picture\")\n\
-    Rect().frame(width: 10, height: 10).id(\"below\")\n}\n";
+const PICTURE: &str = r#"
+extern image star
+
+component Page {
+    VStack {
+        Image(.star).id("picture")
+        Rectangle().frame(width: 10, height: 10).id("below")
+    }
+}
+"#;
 
 #[repr(C)]
 #[derive(Default)]
@@ -1539,11 +1820,10 @@ fn an_item_whose_size_changed_is_measured_again_once() {
     }
 }
 
-const LONG: &str = r#"title "Long"
-state chats = []
-ScrollView {
-    List(spacing: 0) {
-        for c in chats key c { Image("\(c)") }
+const LONG: &str = r#"
+component Page(chats: [int] = []) {
+    ScrollView {
+        List { for c in chats key c { Image("\(c)") } }
     }
 }
 "#;
@@ -1627,6 +1907,21 @@ fn a_row_whose_size_changed_moves_the_rows_after_it() {
 #[test]
 fn an_image_s_content_mode_is_its_fit() {
     let page = compiled(
+        r#"
+extern image none, fit, aspectFill, resize, center
+
+component Page {
+    VStack {
+        Image(.none)
+        Image(.fit).fit(.contain)
+        Image(.aspectFill).fit(.cover)
+        Image(.resize).fit(.stretch)
+        Image(.center).fit(.center)
+    }
+}
+"#,
+    );
+    let old_page = old_compiled(
         r#"title "Fits"
 VStack {
     Image("none")
@@ -1640,42 +1935,51 @@ VStack {
 }
 "#,
     );
-    let woken = Cell::new(0);
-    let mut view = ptr::null_mut();
-    unsafe {
-        assert_eq!(loom_view_create(LOOM_INTERFACE, page, &app(&woken, &[]), &mut view), LOOM_OK, "{}", error());
-        loom_page_free(page);
-        assert_eq!(loom_view_theme(view, &theme(false)), LOOM_OK);
-        assert_eq!(loom_view_resize(view, 200.0, 400.0, 1.0), LOOM_OK);
-        let update = update(view, 1.0);
-        let items = core::slice::from_raw_parts(update.items, update.item_count);
-        let fits: Vec<(String, LoomFit)> = items
-            .iter()
-            .filter(|i| i.kind == LOOM_ITEM_IMAGE)
-            .map(|i| (string((*i.as_.image).name), (*i.as_.image).fit))
-            .collect();
-        let expected = [
-            ("none", LOOM_FIT_INSIDE),
-            ("fit", LOOM_FIT_INSIDE),
-            ("fill", LOOM_FIT_FILL),
-            ("aspectFill", LOOM_FIT_FILL),
-            ("stretch", LOOM_FIT_STRETCH),
-            ("resize", LOOM_FIT_STRETCH),
-            ("slice", LOOM_FIT_STRETCH),
-            ("center", LOOM_FIT_CENTER),
-        ];
-        assert_eq!(fits, expected.map(|(n, f)| (n.to_string(), f)));
-        loom_view_free(view);
+    let modes = [
+        ("none", LOOM_FIT_INSIDE),
+        ("fit", LOOM_FIT_INSIDE),
+        ("fill", LOOM_FIT_FILL),
+        ("aspectFill", LOOM_FIT_FILL),
+        ("stretch", LOOM_FIT_STRETCH),
+        ("resize", LOOM_FIT_STRETCH),
+        ("slice", LOOM_FIT_STRETCH),
+        ("center", LOOM_FIT_CENTER),
+    ];
+    let old_names = modes.map(|(name, _)| name);
+    for (page, names) in [(page, &["none", "fit", "aspectFill", "resize", "center"][..]), (old_page, &old_names)] {
+        let woken = Cell::new(0);
+        let mut view = ptr::null_mut();
+        unsafe {
+            assert_eq!(loom_view_create(LOOM_INTERFACE, page, &app(&woken, &[]), &mut view), LOOM_OK, "{}", error());
+            loom_page_free(page);
+            assert_eq!(loom_view_theme(view, &theme(false)), LOOM_OK);
+            assert_eq!(loom_view_resize(view, 200.0, 400.0, 1.0), LOOM_OK);
+            let update = update(view, 1.0);
+            let items = core::slice::from_raw_parts(update.items, update.item_count);
+            let fits: Vec<(String, LoomFit)> = items
+                .iter()
+                .filter(|i| i.kind == LOOM_ITEM_IMAGE)
+                .map(|i| (string((*i.as_.image).name), (*i.as_.image).fit))
+                .collect();
+            let expected = modes.iter().filter(|(name, _)| names.contains(name));
+            let expected: Vec<(String, LoomFit)> = expected.map(|&(name, fit)| (name.to_string(), fit)).collect();
+            assert_eq!(fits, expected);
+            loom_view_free(view);
+        }
     }
 }
 
 #[test]
 fn an_aspect_takes_the_side_a_view_fills() {
     let page = compiled(
-        r#"title "Aspect"
-VStack(spacing: 0, alignment: .leading) {
-    Rect().fill(.accent).fillWidth().aspect(0.5).id("wide")
-    HStack(spacing: 0) { Rect().fill(.accent).fillHeight().aspect(2).id("tall") }.frame(height: 50)
+        r#"
+extern color accent
+
+component Page {
+    VStack {
+        Rectangle().fill(.accent).fillWidth().aspect(0.5).id("wide")
+        HStack { Rectangle().fill(.accent).fillHeight().aspect(2).id("tall") }.frame(height: 50)
+    }
 }
 "#,
     );
@@ -1700,16 +2004,21 @@ VStack(spacing: 0, alignment: .leading) {
 #[test]
 fn what_the_app_draws_goes_inside_its_padding() {
     let page = compiled(
-        r#"title "Inside"
-state pad = 4
-state wide = 100
-state name = ""
-on pads() { pad = 10 }
-on widens() { wide = 150 }
-VStack {
-    Image("a").padding(h: pad, v: 6).frame(width: wide, height: 40).id("image")
-    TextField("", text: $name).padding(h: pad, v: 6).frame(width: wide, height: 40).id("field")
-    Slider(0.5).padding(h: pad, v: 6).frame(width: wide, height: 40).id("slider")
+        r#"
+extern image a
+
+component Page {
+    state pad = 4
+    state wide = 100
+    state name = ""
+    public func pads() { pad = 10 }
+    public func widens() { wide = 150 }
+
+    VStack {
+        Image(.a).padding(h: pad, v: 6).frame(width: wide, height: 40).id("image")
+        TextField($name, placeholder: "").padding(h: pad, v: 6).frame(width: wide, height: 40).id("field")
+        Slider(0.5).padding(h: pad, v: 6).frame(width: wide, height: 40).id("slider")
+    }
 }
 "#,
     );
@@ -1748,7 +2057,7 @@ VStack {
 
 #[test]
 fn a_page_hears_which_return_sends() {
-    let page = compiled(
+    let page = old_compiled(
         r#"title "Sends"
 state name = ""
 on fieldKey(key, id, send) { emit("heard", send) }
@@ -1797,10 +2106,16 @@ unsafe extern "C" fn forget_kept(context: *mut c_void, layout: u64) {
 
 #[test]
 fn texts_that_change_or_go_are_forgotten() {
-    for leaving in ["", ".transition(.opacity)"] {
+    for leaving in ["", ".transition(.fade)"] {
         forgets(&format!(
-            "title \"Texts\"\nstate n = 0\nstate shown = 10\n\nVStack {{\n    for i in range(shown) key i {{\n        \
-             Text(\"Row \\(i) of \\(n)\"){leaving}\n    }}\n}}\n"
+            r#"
+component Page {{
+    state n = 0
+    state shown = 10
+
+    VStack {{ for i in range(shown) {{ Text("Row \(i) of \(n)"){leaving} }} }}
+}}
+"#
         ));
     }
 }
@@ -1808,7 +2123,13 @@ fn texts_that_change_or_go_are_forgotten() {
 #[test]
 fn a_text_that_leaves_keeps_its_layout_until_it_has_gone() {
     let page = compiled(
-        "title \"Swap\"\nstate n = 0\n\nVStack {\n    Text(\"Row \\(n)\").contentTransition(\"push\").animation(0.5)\n}\n",
+        r#"
+component Page {
+    state n = 0
+
+    VStack { Text("Row \(n)").textTransition(.push).animation(.easeOut(0.5), for: .all) }
+}
+"#,
     );
     let layouts = Layouts::default();
     let woken = Cell::new(0);
@@ -1854,7 +2175,9 @@ fn views_that_share_texts_keep_their_layouts_apart_and_forget_them_when_freed() 
     };
     let open = || {
         let page = compiled(
-            "title \"Texts\"\n\nVStack {\n    for i in range(3) key i {\n        Text(\"Row \\(i)\")\n    }\n}\n",
+            r#"
+component Page { VStack { for i in range(3) { Text("Row \(i)") } } }
+"#,
         );
         let mut view = ptr::null_mut();
         unsafe {
@@ -1879,8 +2202,9 @@ fn views_that_share_texts_keep_their_layouts_apart_and_forget_them_when_freed() 
 #[test]
 fn texts_of_rows_that_scroll_away_are_forgotten() {
     let page = compiled(
-        "title \"Texts\"\nScrollView {\n    List(spacing: 0) {\n        for i in range(1000) key i {\n            \
-         HStack { Text(\"Row \\(i)\") }\n        }\n    }\n}\n",
+        r#"
+component Page { ScrollView { List { for i in range(1000) { HStack { Text("Row \(i)") } } } } }
+"#,
     );
     let layouts = Layouts::default();
     let woken = Cell::new(0);
@@ -1956,13 +2280,13 @@ fn forgets(source: &str) {
 }
 
 const JUMP: &str = r#"
-import scroll
-ScrollView {
-    VStack(spacing: 0) {
-        for i in range(20) { Rect().frame(width: 40, height: 60) }
-    }
-}.id("page")
-on down() { scroll.toOffset("page", 300, false) }
+component Page {
+    public func down() { scroll.to("page", offset: 300, animated: false) }
+
+    ScrollView {
+        VStack { for i in range(20) { Rectangle().frame(width: 40, height: 60) } }
+    }.id("page")
+}
 "#;
 
 #[test]
@@ -1990,16 +2314,48 @@ fn a_handler_that_only_scrolls_wakes_the_app_and_scrolls() {
     }
 }
 
-const RELOADED: &str = "title \"Reloads\"\nimport app\nstate n = 0\nstate word = \"a\"\nstate left = 1\nstate timer = \"\"\n\
-state feed = 0 from app.feed(\"news\")\n\
-on wait() { let v = await app.fetch(n)\n emit(\"got\", v) }\n\
-on tick() { timer = every(1) { emit(\"tick\") } }\n\
-VStack {\n    Text(\"\\(n) \\(word) \\(left) \\(timer == \"\")\").id(\"text\")\n    Text(\"more\")\n}\n";
+const RELOADED: &str = r#"
+extern library app {
+    source feed(topic: string) -> int
+    async func fetch(id: int) -> int
+}
 
-const EDITED: &str = "title \"Reloads\"\nimport app\nstate added = 5\nstate left = 2\nstate timer = \"\"\nstate word = 3\nstate n = 1\n\
-state feed = 0 from app.feed(\"sport\")\n\
-on again() { app.ping(added) }\n\
-VStack {\n    Text(\"\\(n) \\(word) \\(left) \\(timer == \"\") \\(added)\").id(\"text\")\n}\n";
+component Page {
+    event got(value: int)
+    event ticked()
+    state n = 0
+    state word = "a"
+    state left = 1
+    state timer: Timer? = nil
+    state feed = 0 from app.feed("news")
+    public func wait() { let v = await app.fetch(n); emit got(v) }
+    public func tick() { timer = every(1) { emit ticked() } }
+
+    VStack {
+        Text("\(n) \(word) \(left) \(timer == nil)").id("text")
+        Text("more")
+    }
+}
+"#;
+
+const EDITED: &str = r#"
+extern library app {
+    source feed(topic: string) -> int
+    action ping(n: int)
+}
+
+component Page {
+    state added = 5
+    state left = 2
+    state timer: Timer? = nil
+    state word = 3
+    state n = 1
+    state feed = 0 from app.feed("sport")
+    public func again() { app.ping(added) }
+
+    VStack { Text("\(n) \(word) \(left) \(timer == nil) \(added)").id("text") }
+}
+"#;
 
 struct Reloads {
     feeds: Feeds,
@@ -2159,17 +2515,23 @@ fn a_page_that_can_not_load_leaves_the_view_as_it_was() {
 }
 
 const WATCHED: &str = r#"
-import app
-state on = true
-state count = 0
-state word = "a"
-state list = [1, 2]
-state own = 0
-on add { count = count + 1; count = count + 1; emit("added", count); count = count + 1 }
-on both { on = !on; own = own + 1; word = word + "b"; emit("did") }
-on push { list.append(3) }
-on ask { word = "asked"; app.ping(1) }
-Text("\(count) \(on) \(word) \(own)")
+extern library app { action ping(n: int) }
+
+component Page {
+    event added(count: int)
+    event did()
+    state on = true
+    state count = 0
+    state word = "a"
+    state list = [1, 2]
+    state own = 0
+    public func add() { count = count + 1; count = count + 1; emit added(count); count = count + 1 }
+    public func both() { on = !on; own = own + 1; word = "\(word)b"; emit did() }
+    public func push() { list.append(3) }
+    public func ask() { word = "asked"; app.ping(1) }
+
+    Text("\(count) \(on) \(word) \(own)")
+}
 "#;
 
 #[test]
@@ -2240,8 +2602,22 @@ fn the_app_hears_of_the_states_it_watches() {
     }
 }
 
-const RENAMED: &str = "title \"Renamed\"\nstate n = 0\non grow() { n += 2 }\n\
-VStack {\n    Button(action: { emit(\"x\") }) {\n        Text(\"A\")\n        Text(\"B\")\n        if n > 0 {\n            Rectangle().frame(width: 4, height: 4)\n        }\n        Text(\"C\")\n    }\n}\n";
+const RENAMED: &str = r#"
+component Page {
+    event x()
+    state n = 0
+    public func grow() { n += 2 }
+
+    VStack {
+        Button {
+            Text("A")
+            Text("B")
+            if n > 0 { Rectangle().frame(width: 4, height: 4) }
+            Text("C")
+        }.onTap { emit x() }
+    }
+}
+"#;
 
 unsafe fn values(update: &LoomUpdate) -> Vec<String> {
     unsafe {
@@ -2273,23 +2649,19 @@ fn spoken_strings_outlive_an_entry_rebuilt_the_same() {
     }
 }
 
-const PROFILE: &str = "title \"Profile\"\nstate user = \"\"\nstate title = \"\"\nstate photo = \"\"\nstate n = 0\n\
-on add(by) { n += by; emit(\"added\", n, user) }\nText(\"\\(user) \\(n)\")\n";
+const PROFILE: &str = r#"
+component Page(user: string, title: string, photo: string) {
+    event added(n: int, user: string)
+    state n = 0
+    public func add(by: int) { n += by; emit added(n, user) }
 
-fn needing(source: &str, names: &[&str]) -> *mut LoomPage {
-    let libraries = loom_compiler::libraries::Libraries::standard();
-    let options = loom_compiler::Options {
-        prelude: None,
-        libraries: &libraries,
-        resolver: None,
-        source_id: None,
-        lints: false,
-        pixels: false,
-    };
-    let mut document = loom_compiler::compile(source, &options).unwrap().document;
-    let slot = |name: &&str| document.state.iter().position(|s| &*s.name == *name).unwrap() as i32;
-    document.extra =
-        Some(Box::new(loom_page::Extra { needed: names.iter().map(slot).collect(), ..Default::default() }));
+    Text("\(user) \(n)")
+}
+"#;
+
+fn loaded(source: &str) -> *mut LoomPage {
+    let options = loom_compiler::next::Options { component: Some("Page"), ..Default::default() };
+    let document = loom_compiler::next::compile(source, &options).unwrap_or_else(|e| panic!("{e}")).document;
     let bytes = loom_page::file::write(&document);
     let mut page = ptr::null_mut();
     assert_eq!(
@@ -2309,7 +2681,7 @@ fn a_page_without_the_states_it_needs_names_them() {
     let mut view = ptr::null_mut();
     let name = LoomValue { kind: LOOM_VALUE_STRING, as_: LoomValueAs { string: text("Anna") } };
     unsafe {
-        let page = needing(PROFILE, &["user", "title", "photo"]);
+        let page = loaded(PROFILE);
         assert_eq!(loom_view_create(LOOM_INTERFACE, page, &app, &mut view), LOOM_OK, "{}", error());
         loom_page_free(page);
         assert_eq!(loom_view_theme(view, &theme(false)), LOOM_OK);
@@ -2348,7 +2720,9 @@ fn a_page_without_the_states_it_needs_names_them() {
         assert_eq!([next(), next()], [(105, "Anna".into()), (107, "Anna".into())]);
         assert!(loom_view_next_event(view).is_null());
 
-        let more = needing(&PROFILE.replace("state n", "state badge = 0\nstate n"), &["user", "badge"]);
+        let more = loaded(
+            &PROFILE.replace("title: string, photo: string", r#"title: string = "", photo: string = "", badge: int"#),
+        );
         woken.set(0);
         assert_eq!(loom_view_reload(view, more), LOOM_OK, "{}", error());
         loom_page_free(more);

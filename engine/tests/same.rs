@@ -197,7 +197,57 @@ impl Random {
     }
 }
 
-const MOVED: &str = r##"title "Moved"
+const MOVED: &str = r##"// converted
+extern color red, text
+extern image photo
+
+type Person { id: int, name: string }
+
+component Page {
+    state people = range(12).map(i => Person(id: i, name: "Person \(i)"))
+    state odd = false
+    state chosen = 0
+    state name = "Anna"
+
+    ScrollView {
+        VStack(alignment: .center) {
+            for p in people key p.id {
+                Text(p.name)
+                    .frame(width: 200, height: 40)
+                    .id("p\(p.id)")
+                    .shadow(.black.opacity(0.18), radius: odd ? 3 : 0, y: (odd ? 3 : 0) / 3)
+                    .onTap { withAnimation(.ease(0.3)) { odd = !odd } }
+            }
+            .onMove { e =>
+                people.move(
+                    from: people.findIndex(item => item.id == e.key),
+                    before: e.before == nil
+                        ? people.count()
+                        : people.findIndex(item => item.id == e.before)
+                )
+            }
+            Path("M0 0 L10 0 L10 10 Z").fill(.text).frame(width: odd ? 90 : 40, height: 20)
+            Rectangle().cornerRadius(9).background(.red).frame(width: odd ? 14 : 80, height: 20)
+            if odd { Toggle($odd).padding(4).transition(.fade, .easeInOut(0.2)) }
+            Image(.photo).padding(odd ? 8 : 2).frame(width: 60, height: 40)
+            Path("M0 0 L10 0 L10 10 Z").fill(.red).frame(height: 20)
+            Rectangle().cornerRadius(300).background(.red).frame(height: 400)
+            Segments($chosen) {
+                Option(0) { Text("one") }
+                Option(1) { Text("two") }
+            }
+            TextField($name, placeholder: "name")
+            Text("styled, and long enough for lines")
+                .padding(4)
+                .background(.linear([#f00, #00f]))
+                .border(.red, 2)
+                .shadow(.black.opacity(0.18), radius: 3, y: 1)
+        }
+    }
+}
+"##;
+
+const OLD_MOVED: &str = r##"title "Moved"
 state people = map(range(12), i => [id: i, name: "Person \(i)"])
 state odd = false
 state chosen = 0
@@ -360,6 +410,7 @@ unsafe fn compare_holding(name: &str, source: &str, rounds: u64, holding: Holdin
 #[test]
 fn a_port_draws_what_a_view_draws_and_says_the_same_changes() {
     assert!(unsafe { compare("moved", MOVED, 600) });
+    assert!(unsafe { compare("moved, on an old page", OLD_MOVED, 600) });
     let mut compared = 0;
     for folder in ["motion", "layout"] {
         let pages = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests").join(folder).join("pages");

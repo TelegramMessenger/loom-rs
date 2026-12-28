@@ -81,6 +81,14 @@ fn says_where_a_page_is_broken() {
     let status = unsafe { from_source("Svg(\"x\")", "", &mut page) };
     assert_eq!(status, LOOM_BAD_PAGE);
     assert!(error().contains("`Svg` isn't supported yet"), "{}", error());
+    let broken = "// converted\ncomponent Page {\n    state n =\n    Text(\"x\"))\n}\n";
+    let status = unsafe { from_source(broken, "", &mut page) };
+    assert_eq!(status, LOOM_BAD_PAGE);
+    assert!(page.is_null());
+    assert!(error().starts_with("4:14 "), "{}", error());
+    let status = unsafe { from_source("// converted\ncomponent Page { Svg(\"x\") }", "", &mut page) };
+    assert_eq!(status, LOOM_BAD_PAGE);
+    assert!(error().contains("`Svg`"), "{}", error());
 }
 
 #[test]
@@ -142,7 +150,8 @@ unsafe extern "C" fn module(
     modules.asked.borrow_mut().push((path.clone(), unsafe { string(from) }));
     if path == "./again.loom" {
         let mut page = ptr::null_mut();
-        modules.again.set(Some(unsafe { from_source("Text(\"x\")", "", &mut page) }));
+        let page_inside = "// converted\ncomponent Page { Text(\"x\") }";
+        modules.again.set(Some(unsafe { from_source(page_inside, "", &mut page) }));
     }
     let Some(&(id, source)) =
         modules.files.iter().find(|f| f.0.trim_start_matches("./") == path.trim_start_matches("./"))
@@ -174,35 +183,77 @@ fn compile_all(source: &str, prelude: &str, libraries: &[String], modules: Optio
 }
 
 #[cfg(feature = "compiler")]
-const PAGE_WITH_MODULES: &str = "import geo from \"./geo.loom\"\ntitle \"M\"\nText(\"\\(geo.size)\")\n";
-
-#[cfg(feature = "compiler")]
-#[test]
-fn modules_are_asked_of_the_app_on_its_own_thread() {
-    let modules = Modules::new(&[
-        ("geo.loom", "import unit from \"./unit.loom\"\nexport let size = unit.base * 2\n"),
-        ("unit.loom", "export let base = 6\n"),
-    ]);
-    assert_eq!(compile_all(PAGE_WITH_MODULES, "", &[], Some(&modules)), (LOOM_OK, String::new()));
+fn modules_are_asked(page: &str, again: &str, files: [&'static str; 5]) {
+    let [geo, unit, geo_alone, broken_geo, plain] = files;
+    let leaked = |files: Vec<(&'static str, &'static str)>| Modules::new(files.leak());
+    let modules = leaked(vec![("geo.loom", geo), ("unit.loom", unit)]);
+    assert_eq!(compile_all(page, "", &[], Some(&modules)), (LOOM_OK, String::new()));
     let asked = modules.asked.borrow().clone();
     assert_eq!(asked, [("./geo.loom".into(), "page.loom".into()), ("./unit.loom".into(), "geo.loom".into())]);
     assert!(!modules.elsewhere.get());
 
-    let (status, said) = compile_all(PAGE_WITH_MODULES, "", &[], None);
+    let (status, said) = compile_all(page, "", &[], None);
     assert_eq!(status, LOOM_BAD_PAGE, "{said}");
-    let missing = Modules::new(&[("geo.loom", "import unit from \"./unit.loom\"\nexport let size = 2\n")]);
-    let (status, said) = compile_all(PAGE_WITH_MODULES, "", &[], Some(&missing));
+    let missing = leaked(vec![("geo.loom", geo_alone)]);
+    let (status, said) = compile_all(page, "", &[], Some(&missing));
     assert_eq!(status, LOOM_BAD_PAGE);
     assert!(said.contains("no module ./unit.loom"), "{said}");
-    let broken = Modules::new(&[("geo.loom", "export let size = \n")]);
-    let (status, said) = compile_all(PAGE_WITH_MODULES, "", &[], Some(&broken));
+    let broken = leaked(vec![("geo.loom", broken_geo)]);
+    let (status, said) = compile_all(page, "", &[], Some(&broken));
     assert_eq!(status, LOOM_BAD_PAGE);
     assert!(said.starts_with("geo.loom:"), "{said}");
 
-    let inside = Modules::new(&[("again.loom", "export let size = 1\n")]);
-    let page = "import geo from \"./again.loom\"\ntitle \"M\"\nText(\"\\(geo.size)\")\n";
-    assert_eq!(compile_all(page, "", &[], Some(&inside)).0, LOOM_OK);
+    let inside = leaked(vec![("again.loom", plain)]);
+    assert_eq!(compile_all(again, "", &[], Some(&inside)).0, LOOM_OK);
     assert_eq!(inside.again.get(), Some(LOOM_BAD_CALL));
+}
+
+#[cfg(feature = "compiler")]
+#[test]
+fn modules_are_asked_of_the_app_on_its_own_thread() {
+    modules_are_asked(
+        "// converted\nimport \"./geo.loom\"\ncomponent Page { Text(\"\\(size)\") }\n",
+        "// converted\nimport \"./again.loom\"\ncomponent Page { Text(\"\\(size)\") }\n",
+        [
+            "// converted\nimport \"./unit.loom\"\nlet size = base * 2\n",
+            "// converted\nlet base = 6\n",
+            "// converted\nimport \"./unit.loom\"\nlet size = 2\n",
+            "// converted\nlet size =\n",
+            "// converted\nlet size = 1\n",
+        ],
+    );
+    modules_are_asked(
+        "import geo from \"./geo.loom\"\ntitle \"M\"\nText(\"\\(geo.size)\")\n",
+        "import geo from \"./again.loom\"\ntitle \"M\"\nText(\"\\(geo.size)\")\n",
+        [
+            "import unit from \"./unit.loom\"\nexport let size = unit.base * 2\n",
+            "export let base = 6\n",
+            "import unit from \"./unit.loom\"\nexport let size = 2\n",
+            "export let size = \n",
+            "export let size = 1\n",
+        ],
+    );
+}
+
+#[cfg(feature = "compiler")]
+#[test]
+fn new_pages_compile_with_their_shared_file() {
+    let shared = "// converted\ncomponent Row(title: string) { Text(title) }\n";
+    let page = "// converted\n\
+                extern library panel { action choose(tab: string) }\n\
+                component Page { VStack { Row(title: \"Media\").onTap { panel.choose(\"media\") } } }\n";
+    assert_eq!(compile_all(page, shared, &[], None), (LOOM_OK, String::new()));
+    let (status, said) = compile_all(page, "", &[], None);
+    assert_eq!(status, LOOM_BAD_PAGE, "the page needs its shared file: {said}");
+    let (status, said) = compile_all(page, "component Row(title) {\n    Text(title)\n}\n", &[], None);
+    assert_eq!(status, LOOM_BAD_PAGE, "the shared file has to be converted too: {said}");
+    let plain = "// converted\ncomponent Page { Text(\"x\") }\n";
+    let (status, said) = compile_all(plain, "// converted\ncomponent (", &[], None);
+    assert_eq!(status, LOOM_BAD_PAGE);
+    assert!(said.starts_with("the prelude:"), "{said}");
+    let (status, said) = compile_all(plain, "", &["{".into()], None);
+    assert_eq!(status, LOOM_BAD_PAGE);
+    assert!(said.starts_with("library 0:"), "{said}");
 }
 
 #[cfg(feature = "compiler")]
@@ -232,8 +283,9 @@ fn pages_compile_on_many_threads_at_once() {
     let threads: Vec<_> = (0..16)
         .map(|k| {
             std::thread::spawn(move || {
-                let source = format!("title \"T{k}\"\nstate n = {k}\nVStack {{ Text(\"\\(n)\") }}\n");
-                compile_all(&source, "", &[], None)
+                let old = format!("title \"T{k}\"\nstate n = {k}\nVStack {{ Text(\"\\(n)\") }}\n");
+                let new = format!("// converted\ncomponent Page {{ state n = {k}\n VStack {{ Text(\"\\(n)\") }} }}\n");
+                compile_all(if k % 4 == 0 { &old } else { &new }, "", &[], None)
             })
         })
         .collect();

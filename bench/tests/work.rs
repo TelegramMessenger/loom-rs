@@ -5,8 +5,7 @@ use std::sync::Arc;
 
 use loom_bench::folder;
 use loom_bench::scenario::{Counts, Ways, libraries, script, time};
-use loom_compiler::libraries::Libraries;
-use loom_compiler::{Options, compile, next};
+use loom_compiler::next;
 use loom_page::host::NoHost;
 use loom_page::look::Theme;
 use loom_page::view::{Logic, View};
@@ -108,17 +107,30 @@ fn a_page_of_instances_opens_with_the_work_of_the_page_without() {
 
 fn page(rows: usize) -> String {
     format!(
-        "title \"Idle\"\nstate people = map(range({rows}), i => [id: i, name: \"Person \\(i)\"])\nstate picked = 0\n\
-         ScrollView {{\n    VStack {{\n        for p in people key p.id {{\n            HStack {{\n                \
-         Text(p.name)\n                if p.id == picked {{ Text(\"picked\") }}\n            }}\n        }}\n    }}\n}}\n"
+        r#"
+type Person {{ id: int, name: string }}
+
+component Page(picked: int = 0) {{
+    state people = range({rows}).map(i => Person(id: i, name: "Person \(i)"))
+
+    ScrollView {{
+        VStack(spacing: 8, alignment: .center) {{
+            for p in people key p.id {{
+                HStack(spacing: 8) {{
+                    Text(p.name)
+                    if p.id == picked {{ Text("picked") }}
+                }}
+            }}
+        }}
+    }}
+}}
+"#
     )
 }
 
 fn settled(rows: usize) -> View {
-    let libraries = Libraries::standard();
-    let options =
-        Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false, pixels: false };
-    let document = compile(&page(rows), &options).unwrap().document;
+    let options = next::Options { component: Some("Page"), ..next::Options::default() };
+    let document = next::compile(&page(rows), &options).unwrap().document;
     let mut view = View::with_host(Arc::new(Logic::prepare(&document)), document, Box::new(NoHost));
     view.set_theme(Theme::default());
     view.resize(400.0, 800.0, 1.0);
