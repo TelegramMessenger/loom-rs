@@ -333,6 +333,85 @@ fn a_list_in_a_scroll_view_in_another_builds_only_what_is_near_the_screen() {
     assert!(prepared <= SHOWN, "A4: {prepared} rows prepared");
 }
 
+const EACH: &str = "for r in rows key r.id { Text(r.title) }";
+
+fn heights_of_scrolls(page: &Page) -> Vec<f64> {
+    let layout = page.view.layout().unwrap();
+    let scrolls = page.view.drawing().unwrap().entries().iter().filter(|e| layout.extent(e.item).is_some());
+    scrolls.map(|e| layout.frame(e.item).height).collect()
+}
+
+#[test]
+fn a_short_list_between_two_texts_is_as_high_as_its_rows() {
+    let tree = format!("VStack(spacing: 0) {{ Text(\"above\") List {{ {EACH} }} Text(\"below\") }}");
+    for rows in [in_state(3), long(3)] {
+        let (page, opened) = showing("", &tree, rows);
+        assert_eq!((opened.prepared, heights_of_scrolls(&page)), (3, vec![60.0]));
+    }
+}
+
+#[test]
+#[should_panic(expected = "A4: 50000 rows prepared")]
+fn a_long_list_between_two_texts_takes_the_height_that_they_leave() {
+    let tree = format!("VStack(spacing: 0) {{ Text(\"above\") List {{ {EACH} }} Text(\"below\") }}");
+    let (page, Done { prepared, .. }) = showing("", &tree, long(ROWS));
+    assert!(prepared <= SHOWN, "A4: {prepared} rows prepared");
+    assert_eq!(heights_of_scrolls(&page), [260.0]);
+}
+
+#[test]
+#[should_panic(expected = "A4: 100000 rows prepared")]
+fn two_long_lists_in_a_stack_share_its_height() {
+    let tree = format!("VStack(spacing: 0) {{ List {{ {EACH} }} List {{ {EACH} }} }}");
+    let (page, Done { prepared, .. }) = showing("", &tree, in_state(ROWS));
+    assert!(prepared <= 2 * SHOWN, "A4: {prepared} rows prepared");
+    assert_eq!(heights_of_scrolls(&page), [150.0, 150.0]);
+}
+
+#[test]
+#[should_panic(expected = "A4: 50000 rows prepared")]
+fn a_list_in_the_content_of_a_component_builds_only_what_is_near_the_screen() {
+    let source = format!(
+        "component Card {{ VStack {{ Text(\"title\") content }} }}
+component Main {{ state rows: [Row] = [] VStack {{ Text(\"above\") Card {{ List {{ {EACH} }} }} }} }}"
+    );
+    let mut page = Page::open(converted(&source), &[]);
+    let Done { prepared, .. } = page.set("rows", long(ROWS));
+    assert!(prepared <= SHOWN, "A4: {prepared} rows prepared");
+}
+
+#[test]
+fn a_horizontal_list_in_a_stack_takes_at_most_the_width_that_is_left() {
+    let tree = format!("HStack {{ Text(\"before\") List(.horizontal) {{ {EACH} }} Text(\"after\") }}");
+    let (_, opened) = showing("", &tree, long(ROWS));
+    assert!(opened.prepared <= SHOWN && opened.read <= SHOWN, "{opened:?}");
+}
+
+#[test]
+#[should_panic(expected = "A4: 50000 rows prepared")]
+fn a_list_in_a_page_without_a_height_builds_only_what_is_near_the_screen() {
+    let mut page = Page::open(main("", &format!("List {{ {EACH} }}")), &[]);
+    page.view.resize(300.0, f64::INFINITY, 1.0);
+    let Done { prepared, .. } = page.set("rows", long(ROWS));
+    assert!(prepared <= SHOWN, "A4: {prepared} rows prepared");
+}
+
+#[test]
+fn a_list_in_a_page_whose_app_gave_no_theme_yet_builds_only_what_is_near_the_screen() {
+    let document = main("", &format!("List {{ {EACH} }}"));
+    let logic = Arc::new(Logic::prepare(&document));
+    let mut view = View::drawn(logic, document, Box::new(App(Rc::new(Seen::default()))), Theme::default());
+    view.resize(300.0, 300.0, 1.0);
+    let rows = view.slot("rows").unwrap();
+    view.give(rows, in_state(ROWS));
+    view.update(1.0);
+    let before = view.work().rows;
+    view.set_theme(Theme::default());
+    view.update(2.0);
+    let after = view.work().rows - before;
+    assert!(before <= SHOWN && after <= SHOWN, "{before} rows prepared before the theme, {after} after it");
+}
+
 #[test]
 #[should_panic(expected = "A5: 50000 rows prepared, 50500 texts measured")]
 fn a_grid_with_sections_over_a_list_in_state_builds_only_what_is_near_the_screen() {
