@@ -424,6 +424,21 @@ namespace loom
             return text.align == LOOM_ALIGN_NATURAL ? backwards : (text.align == LOOM_ALIGN_END) != text.right_to_left;
         }
 
+        std::vector<DWRITE_HIT_TEST_METRICS> PartsOf(IDWriteTextLayout* layout, UINT32 start, UINT32 length, D2D1_POINT_2F origin)
+        {
+            UINT32 count = 0;
+            std::vector<DWRITE_HIT_TEST_METRICS> parts(8);
+            auto result = layout->HitTestTextRange(start, length, origin.x, origin.y, parts.data(), UINT32(parts.size()), &count);
+            if (result == E_NOT_SUFFICIENT_BUFFER)
+            {
+                parts.resize(count);
+                result = layout->HitTestTextRange(start, length, origin.x, origin.y, parts.data(), UINT32(parts.size()), &count);
+            }
+            winrt::check_hresult(result);
+            parts.resize(count);
+            return parts;
+        }
+
         constexpr float Unbounded = 1e6f;
         constexpr size_t KeptWidths = 4;
     }
@@ -911,26 +926,14 @@ namespace loom
     {
         auto& made = Make(text);
         auto origin = Origin(made, text, size);
-        std::vector<DWRITE_HIT_TEST_METRICS> parts(8);
         for (size_t i = 0; i < text.run_count && i < made.spans.size(); ++i)
         {
             if (!(text.runs[i].flags & LOOM_RUN_SPOILER) || made.spans[i].length == 0)
             {
                 continue;
             }
-            UINT32 count = 0;
-            auto result =
-                made.layout->HitTestTextRange(made.spans[i].start, made.spans[i].length, origin.x, origin.y, parts.data(), UINT32(parts.size()), &count);
-            if (result == E_NOT_SUFFICIENT_BUFFER)
+            for (auto const& part : PartsOf(made.layout.get(), made.spans[i].start, made.spans[i].length, origin))
             {
-                parts.resize(count);
-                result =
-                    made.layout->HitTestTextRange(made.spans[i].start, made.spans[i].length, origin.x, origin.y, parts.data(), UINT32(parts.size()), &count);
-            }
-            winrt::check_hresult(result);
-            for (UINT32 k = 0; k < count; ++k)
-            {
-                auto const& part = parts[k];
                 if (part.isTrimmed || part.width <= 0)
                 {
                     continue;
@@ -967,18 +970,8 @@ namespace loom
         uint32_t start = made.spans[run].start;
         uint32_t length = made.spans[last - 1].start + made.spans[last - 1].length - start;
         auto origin = Origin(made, text, size);
-        UINT32 count = 0;
-        std::vector<DWRITE_HIT_TEST_METRICS> parts(8);
-        auto result = made.layout->HitTestTextRange(start, length, origin.x, origin.y, parts.data(), UINT32(parts.size()), &count);
-        if (result == E_NOT_SUFFICIENT_BUFFER)
+        for (auto const& part : PartsOf(made.layout.get(), start, length, origin))
         {
-            parts.resize(count);
-            result = made.layout->HitTestTextRange(start, length, origin.x, origin.y, parts.data(), UINT32(parts.size()), &count);
-        }
-        winrt::check_hresult(result);
-        for (UINT32 i = 0; i < count; ++i)
-        {
-            auto const& part = parts[i];
             if (part.isTrimmed || part.width <= 0)
             {
                 continue;
