@@ -95,7 +95,7 @@ component Operators {
         flags = [a.any(x => x == b), a.all(x => x > b)]
         groups = a.groupBy(x => x > b ? "more" : "less")
         texts = groups.keys()
-        ints = groups.values().map(g => g.count())
+        ints = ints + groups.values().map(g => g.count())
     }
 
     public func written(a: number, b: int, s: string) {

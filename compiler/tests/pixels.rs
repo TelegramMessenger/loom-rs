@@ -366,7 +366,8 @@ fn units_are_checked_on_an_old_page() {
 fn corpus() -> Vec<(PathBuf, String)> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests");
     let mut out = Vec::new();
-    for folder in ["compiler/pages/swift", "interpreter/compiled/benchmarks", "interpreter/compiled/pages"] {
+    let compiled = ["benchmarks", "pages", "edge", "swift"].map(|folder| format!("interpreter/compiled/{folder}"));
+    for folder in [String::from("compiler/pages/swift")].into_iter().chain(compiled) {
         for entry in fs::read_dir(root.join(folder)).unwrap() {
             let path = entry.unwrap().path();
             if path.extension().is_some_and(|e| e == "loom") {
@@ -400,7 +401,7 @@ fn pages_without_lengths_compile_to_the_same_bytes() {
         assert!(off == on, "{} compiles to other bytes with pixel lengths on", path.display());
         compared += 1;
     }
-    assert!(compared >= 16, "{compared}");
+    assert!(compared >= 25, "{compared}");
 }
 
 fn grid(pixels: bool) -> String {

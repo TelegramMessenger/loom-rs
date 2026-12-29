@@ -5,9 +5,9 @@ use loom_page::keys::{Key, Taken};
 use loom_page::layout::Motion;
 use loom_page::pointer::{CONTROL, SHIFT};
 use loom_page::view::{Event, To, WHOLE};
-use loom_page::{LongList, Value};
+use loom_page::{LongList, Value, json};
 
-use crate::page::Page;
+use crate::page::{Page, root};
 
 const FIELDS: &str = r#"component Page {
     state log: [string] = []
@@ -451,4 +451,22 @@ fn keys_reach_both_ends_of_a_long_list() {
     assert!(shows(&page, 999) && !shows(&page, 0));
     assert!(page.press("home"));
     assert!(shows(&page, 0) && !shows(&page, 999));
+}
+
+#[test]
+fn the_viewer_of_the_media_page_turns_and_closes_by_key() {
+    let source = std::fs::read_to_string(root().join("tests/compiler/pages/demos/recipes-media.recipe.loom")).unwrap();
+    let mut page = Page::open(&source.replace("component RecipesMediaRecipe", "component Page"), (800.0, 600.0));
+    let items = r#"[{"id": 1, "hue": 10}, {"id": 2, "hue": 20}, {"id": 3, "hue": 30}]"#;
+    let slot = page.view.slot("viewing").unwrap();
+    assert!(!page.press("right") && !page.press("escape"));
+    page.view.set(page.view.slot("items").unwrap(), json::parse(items).unwrap());
+    page.view.set(slot, Value::Int(2));
+    page.update();
+    let after = ["right", "left", "left", "escape"].map(|key| {
+        assert!(page.press(key), "{key}");
+        page.get("viewing")
+    });
+    assert_eq!(after, ["3", "2", "1", "0"]);
+    assert!(!page.press("left"));
 }

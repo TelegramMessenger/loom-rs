@@ -22,7 +22,7 @@ After loading and after each line:
 - `scroll` and the new position of a list that moved.
 - What VoiceOver is given, when it changed: for each element its role, label, value, help, state and, in brackets, what can be done to it.
 
-In `rows`, Tab goes past `quiet` now, which only a click left alone before, so the steps after it are one stop ahead of the answers. In `fields`, the page isn't told of a Tab that moves the keyboard.
+In `rows`, Tab goes past `quiet` now, which only a click left alone before, so the steps after it are one stop ahead of the answers. Its last two steps, `focus bare` and `key space`, came later: their answers are the engine's own. In `links`, each link is an element of its own that takes the keyboard. In `roles`, the group no longer says the texts in it. In `fields`, the page isn't told of a Tab that moves the keyboard.
 
 The log in `keys` and `shortcuts` is written as the page writes it now: a key by its name, and nothing for a key that is let go or while `pass` is on.
 

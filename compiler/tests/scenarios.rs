@@ -49,14 +49,9 @@ const RUN: [&str; 23] = [
 const TIMED: [&str; 6] = ["counter", "debounce", "feed", "frames", "list", "typing"];
 const START: f64 = 1_750_000_000.0;
 const DIFFERENCES: [(&str, &str); 1] = [("old-emit", "emit deep [9]")];
-const CHANGED: [(&str, &str, &str); 1] = [("old-call", "  2 text: text=\"apples_other\"", "  2 text: text=\"apples\"")];
 const ENGINE_S_OWN: [&str; 3] = ["call ui.pass ", "call ui.focus ", "call ui.returnFocus "];
 const COMPARED: [&str; 9] =
     ["-- ", "state ", "call ", "emit ", "animation ", "subscribe ", "unsubscribe ", "await ", "cancel "];
-
-fn changed<'a>(name: &str, line: &'a str) -> &'a str {
-    CHANGED.iter().find(|c| c.0 == name && c.1 == line).map_or(line, |c| c.2)
-}
 
 fn compared(line: &str) -> bool {
     !ENGINE_S_OWN.iter().any(|p| line.starts_with(p)) && COMPARED.iter().any(|p| line.starts_with(p))
@@ -755,12 +750,8 @@ fn scenarios_give_swift_answers() {
         }
         number_timers(&mut report.out);
         let answers = fs::read_to_string(root().join(format!("tests/runtime/answers/{name}.txt"))).unwrap();
-        let expected: Vec<&str> = answers
-            .lines()
-            .filter(|l| compared(l))
-            .filter(|l| !DIFFERENCES.contains(&(name, l)))
-            .map(|l| changed(name, l))
-            .collect();
+        let expected: Vec<&str> =
+            answers.lines().filter(|l| compared(l)).filter(|l| !DIFFERENCES.contains(&(name, l))).collect();
         if let Some(at) = (0..expected.len().max(report.out.len()))
             .find(|&i| expected.get(i).copied() != report.out.get(i).map(String::as_str))
         {
