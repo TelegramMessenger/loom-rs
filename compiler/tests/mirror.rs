@@ -16,6 +16,8 @@ use loom_page::transition::SHIFT;
 use loom_page::view::{Logic, View};
 use loom_page::{Document, Value};
 
+mod older;
+
 const WIDTH: f64 = 300.0;
 const SCALES: [f64; 5] = [1.0, 1.25, 1.5, 2.0, 8.0];
 const PIXELS: f64 = 2.0;
@@ -874,16 +876,7 @@ VStack {
         Spacer()
     }.padding(horizontal: 12)
 }"#;
-    let libraries = loom_compiler::libraries::Libraries::standard();
-    let options = loom_compiler::Options {
-        prelude: None,
-        libraries: &libraries,
-        resolver: None,
-        source_id: None,
-        lints: false,
-        pixels: false,
-    };
-    let document = loom_compiler::compile(source, &options).unwrap().document;
+    let document = older::page("mirror", source).unwrap();
     let views = [false, true].map(|right_to_left| {
         let mut view = shown(document.clone(), 1.0, right_to_left);
         view.update(0.0);

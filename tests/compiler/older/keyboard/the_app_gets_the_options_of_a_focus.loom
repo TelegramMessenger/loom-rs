@@ -1,0 +1,5 @@
+
+import ui
+state query = ""
+VStack { Button("Close") {}.id("close"); SearchField("Search", text: $query).id("search") }
+on shown() { ui.focus("search", ["caret": 2]) }

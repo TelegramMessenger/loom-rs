@@ -1,0 +1,11 @@
+title "Replaced"
+state path = "M0 0L10 0L10 10Z"
+state shown = true
+on hide() { withAnimation(1) { shown = false } }
+on plain() { path = "" }
+VStack(spacing: 0) {
+    Rect(path) {
+        if shown { Rect().frame(width: 10, height: 10).transition("opacity").id("child") }
+        Text("kept")
+    }.frame(width: 20, height: 20).id("parent")
+}

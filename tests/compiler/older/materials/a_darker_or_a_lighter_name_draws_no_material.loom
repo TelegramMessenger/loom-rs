@@ -1,0 +1,4 @@
+VStack {
+    Rect().frame(width: 20, height: 20).background("header.darker").id("darker")
+    Rect().frame(width: 20, height: 20).background("header.lighter").id("lighter")
+}

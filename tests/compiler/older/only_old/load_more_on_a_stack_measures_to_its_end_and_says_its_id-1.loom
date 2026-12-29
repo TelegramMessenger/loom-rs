@@ -1,0 +1,3 @@
+state asked = []
+on loadMore(id) { asked = asked + [id] }
+ScrollView { VStack(spacing: 0) { VStack(spacing: 0) { for i in range(40) key i { Text("\(i)").frame(height: 50) } }.loadMore(id: "a", threshold: 100) } }

@@ -1,0 +1,9 @@
+
+state on = false
+state rows = range(4)
+VStack(alignment: .leading, spacing: 0) {
+    VStack(alignment: .leading, spacing: 0) {
+        for r in rows key r { Text("row \(r)").frame(width: lifted ? 140 : 100, height: 40) }.onMove { rows.move(from: from, to: to); on = true }
+    }
+    Spacer()
+}

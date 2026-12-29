@@ -1,4 +1,4 @@
-page tests/runtime/pages/old-sources.loom
+page tests/compiler/older/runtime/sources.page
 deliver api.feed [1, 2]
 deliver api.feed [1, 2]
 set topic "sport"

@@ -1,2 +1,2 @@
-page tests/runtime/pages/old-dateparts.loom
+page tests/compiler/older/runtime/dateparts.page
 send go

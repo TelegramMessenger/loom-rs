@@ -1,0 +1,5 @@
+title "Dashes"
+VStack {
+    Rect().frame(width: 20, height: 20).border(.text, width: 2).dash(["pattern": [6, 3], "phase": 4]).id("a")
+    Rect().frame(width: 20, height: 20).borderSides(["top": 2]).dash([6, 3]).id("b")
+}

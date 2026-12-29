@@ -1,11 +1,10 @@
-use std::fs;
-use std::path::Path;
 use std::sync::Arc;
 
-use loom_compiler::libraries::{Libraries, Library};
-use loom_compiler::{Options, compile, next};
+use loom_compiler::next;
 use loom_page::view::{Event, Logic, View};
 use loom_page::{Change, Document, Extra, Overlap, Value, file};
+
+mod older;
 
 const START: f64 = 1_750_000_000.0;
 
@@ -19,13 +18,8 @@ fn changing(body: &str) -> Document {
 }
 
 fn old_changing(body: &str) -> Document {
-    let mut libraries = Libraries::standard();
-    let manifest = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/runtime/libraries/api.json");
-    libraries.declare(Library::from_json(&fs::read_to_string(manifest).unwrap()).unwrap());
     let source = format!("title \"Changes\"\nimport api\nimport time\nstate log = \"\"\n{body}\nText(\"x\")\n");
-    let options =
-        Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false, pixels: false };
-    let mut document = compile(&source, &options).unwrap_or_else(|e| panic!("{e}\n{source}")).document;
+    let mut document = older::page("changes", &source).unwrap();
     let mut changes = Vec::new();
     let handlers = std::mem::take(&mut document.handlers);
     for handler in handlers {

@@ -1,0 +1,16 @@
+ScrollView {
+    VStack(spacing: 0) {
+        Rect().frame(width: 360, height: 70).background("#ffe082")
+        List(spacing: 0) {
+            for n in range(1000) key n {
+                if n % 10 == 0 {
+                    Text("head \(n)").frame(width: 360, height: 30).background(n % 20 == 0 ? "#b71c1c" : "#0d47a1")
+                        .sticky(n == 10 ? "fixed" : false)
+                } else {
+                    Text("row \(n)").frame(width: 360, height: 50).background(n % 2 == 0 ? "#eceff1" : "#ffffff")
+                }
+            }
+        }.padding(top: 12)
+        Rect().frame(width: 360, height: 900).background("#a5d6a7")
+    }
+}

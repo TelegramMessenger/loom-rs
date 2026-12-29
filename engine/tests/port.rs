@@ -9,6 +9,8 @@ use std::rc::Rc;
 use loom_engine::ffi::*;
 use loom_engine::*;
 
+mod older;
+
 struct Counting;
 
 thread_local! {
@@ -3525,7 +3527,7 @@ VStack(alignment: .leading, spacing: 0) {
         window.close();
         (curve.kind, curve.values)
     };
-    assert_eq!(flown(compiled_as_it_is(old, "")), flown(compiled(&matched(false, TILE), "")));
+    assert_eq!(flown(older::page(old)), flown(compiled(&matched(false, TILE), "")));
 }
 
 #[test]

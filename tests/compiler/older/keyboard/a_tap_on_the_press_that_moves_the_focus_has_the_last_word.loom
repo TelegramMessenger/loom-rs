@@ -1,0 +1,7 @@
+
+import ui
+VStack {
+    TextField("Name").frame(width: 200, height: 22).id("name")
+    Button("Go") { ui.focus("name") }.tapOnPress().id("go")
+    Button("Back") { ui.returnFocus() }.tapOnPress().id("back")
+}

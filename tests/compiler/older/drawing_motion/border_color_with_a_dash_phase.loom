@@ -1,0 +1,5 @@
+state on = false
+
+VStack {
+    Rect().frame(width: 160, height: 40).border(on ? "#43a047" : "#000000", width: 3).dash(["pattern": [6, 6], "phase": 3]).animation(duration: 0.5, curve: "linear")
+}.padding(10)

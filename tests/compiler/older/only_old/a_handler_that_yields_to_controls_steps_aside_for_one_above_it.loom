@@ -1,0 +1,6 @@
+state dragged = 0
+state taps = 0
+ZStack {
+    Rectangle().frame(width: 300, height: 300).onDrag { dragged = dragged + 1 }.yieldsToControls()
+    Rectangle().frame(width: 60, height: 40).id("button").onTap { taps = taps + 1 }
+}

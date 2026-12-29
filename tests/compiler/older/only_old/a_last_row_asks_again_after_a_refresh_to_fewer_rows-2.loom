@@ -1,0 +1,6 @@
+title "Fewer"
+state rows = 20
+state asked = 0
+on fill(n) { rows = n }
+on loadMore(id) { asked = asked + 1 }
+ScrollView { VStack(spacing: 0) { for i in range(rows) key i { if i == rows - 1 { Text("\(i)").frame(height: 50).loadMore(threshold: 100) } else { Text("\(i)").frame(height: 50) } } } }

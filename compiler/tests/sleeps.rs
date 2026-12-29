@@ -1,11 +1,10 @@
-use std::fs;
-use std::path::Path;
 use std::sync::Arc;
 
-use loom_compiler::libraries::{Libraries, Library};
-use loom_compiler::{Options, compile, next};
+use loom_compiler::next;
 use loom_page::view::{Event, Logic, View};
 use loom_page::{Document, Extra, Value, file};
+
+mod older;
 
 const START: f64 = 1_750_000_000.0;
 
@@ -19,16 +18,11 @@ fn open(got: &str, wait: &str) -> View {
 }
 
 fn old_open(wait: &str, gives_nothing: bool) -> View {
-    let mut libraries = Libraries::standard();
-    let manifest = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/runtime/libraries/api.json");
-    libraries.declare(Library::from_json(&fs::read_to_string(manifest).unwrap()).unwrap());
     let source = format!(
         "title \"Sleeps\"\nimport api\nimport time\nstate got = \"nothing yet\"\n\
          on ask() {{ got = await {wait} }}\nText(\"x\")\n"
     );
-    let options =
-        Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false, pixels: false };
-    let mut document = compile(&source, &options).unwrap_or_else(|e| panic!("{e}\n{source}")).document;
+    let mut document = older::page("sleeps", &source).unwrap();
     document.extra = gives_nothing.then(|| Box::new(Extra { sleeps_give_nothing: true, ..Extra::default() }));
     asked(document)
 }

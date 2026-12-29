@@ -1,0 +1,21 @@
+title "Moved"
+state people = map(range(12), i => [id: i, name: "Person \(i)"])
+state odd = false
+state chosen = 0
+state name = "Anna"
+ScrollView {
+    VStack(spacing: 0) {
+        for p in people key p.id {
+            Text(p.name).frame(width: 200, height: 40).id("p\(p.id)").shadow(odd ? 3 : 0).onTap { withAnimation(0.3) { odd = !odd } }
+        }.onMove { people.move(from: from, to: to) }
+        Path("M0 0 L10 0 L10 10 Z").fill("text").frame(width: odd ? 90 : 40, height: 20)
+        Rect().cornerRadius(9).background("red").frame(width: odd ? 14 : 80, height: 20)
+        if odd { Toggle(isOn: $odd).padding(4).transition(.opacity) }
+        Image("photo").padding(odd ? 8 : 2).frame(width: 60, height: 40)
+        Path("M0 0 L10 0 L10 10 Z").fill("red").frame(height: 20)
+        Rect().cornerRadius(300).background("red").frame(height: 400)
+        Segments(titles: ["one", "two"], binding: $chosen)
+        TextField("name", text: $name)
+        Text("styled, and long enough for lines").padding(4).gradient(colors: ["#ff0000", "#0000ff"]).border("red", 2).shadow(3)
+    }
+}

@@ -7,6 +7,8 @@ use loom_engine::ffi::{
 };
 use loom_windows::{KeyPress, Picture, Push, Session, now};
 
+mod older;
+
 const WIDTH: f64 = 360.0;
 const HEIGHT: f64 = 600.0;
 const ROW: f64 = 50.0;
@@ -67,11 +69,10 @@ struct Typist {
 
 impl Typist {
     fn at(page: &str, scale: f64) -> Typist {
-        Typist::at_source(&format!("// converted\n{page}"), scale)
+        Typist::of(Session::open(&format!("// converted\n{page}"), WIDTH, HEIGHT, scale).unwrap())
     }
 
-    fn at_source(source: &str, scale: f64) -> Typist {
-        let mut session = Session::open(source, WIDTH, HEIGHT, scale).unwrap();
+    fn of(mut session: Session) -> Typist {
         let time = now();
         session.update(time).unwrap();
         Typist { session, time }
@@ -278,7 +279,7 @@ Text("One")
 on key(name) { emit("down", name); ui.pass() }
 on keyUp(name) { emit("up", name) }
 "#;
-    let mut typist = Typist::at_source(page, 1.0);
+    let mut typist = Typist::of(older::open("drawing_keys", page, [WIDTH, HEIGHT], 1.0).unwrap());
     typist.session.keyboard(true, typist.time).unwrap();
     assert_eq!(typist.send(ESCAPE, 0, true, false), LOOM_KEY_UNUSED);
     assert_eq!(typist.session.events(), ["down escape"]);

@@ -1,0 +1,6 @@
+title "Now"
+import time
+state now = 0
+state n = 0
+on add() { n += 1 }
+Text("\(n) \(now)")

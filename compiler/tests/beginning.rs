@@ -1,10 +1,7 @@
 use std::cell::RefCell;
-use std::fs;
-use std::path::Path;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use loom_compiler::libraries::{Libraries, Library};
 use loom_compiler::next;
 use loom_page::drawing::{Look, Text};
 use loom_page::host::{Format, Host};
@@ -14,6 +11,8 @@ use loom_page::look::Theme;
 use loom_page::pointer::{DOWN, LEFT, MOUSE, Pointer, PointerResult, UP};
 use loom_page::view::{Act, Event, Logic, To, View};
 use loom_page::{ActionOp, Document, Extra, FirstValue, LongList, Value, file};
+
+mod older;
 
 const START: f64 = 1000.0;
 
@@ -473,22 +472,11 @@ fn a_first_value_from_a_source_sees_the_state_before_it() {
 }
 
 fn old_starting(first: &str) -> Document {
-    let mut libraries = Libraries::standard();
-    let manifest = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/runtime/libraries/api.json");
-    libraries.declare(Library::from_json(&fs::read_to_string(manifest).unwrap()).unwrap());
     let source = format!(
         "import api\nstate user = \"\"\nstate title = \"\"\nstate feed = 0 from api.feed(user)\n\
          on first() {{ {first} }}\nText(api.lookup(user))"
     );
-    let options = loom_compiler::Options {
-        prelude: None,
-        libraries: &libraries,
-        resolver: None,
-        source_id: None,
-        lints: false,
-        pixels: false,
-    };
-    let mut document = loom_compiler::compile(&source, &options).unwrap().document;
+    let mut document = older::page("beginning", &source).unwrap();
     let action = document.handlers.pop().unwrap().action;
     let first = document.actions[action as usize].ops.iter().map(|op| match op {
         ActionOp::Set { slot, expr } => FirstValue { slot: *slot, expr: *expr },

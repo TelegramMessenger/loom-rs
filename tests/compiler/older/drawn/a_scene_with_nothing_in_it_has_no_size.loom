@@ -1,0 +1,2 @@
+state on = true
+HStack { Scene3D(perspective: 600) {}; Scene3D(perspective: 600) { if on { Rect().frame(width: 20, height: 20) } } }

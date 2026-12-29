@@ -1,0 +1,5 @@
+state rows = 0
+state asked = 0
+on fill(n) { rows = n }
+on loadMore(id) { asked = asked + 1 }
+ScrollView(.horizontal) { List { for i in range(rows) key i { Text("\(i)").frame(height: 50) } }.padding(8).loadMore(threshold: 600, token: rows) }

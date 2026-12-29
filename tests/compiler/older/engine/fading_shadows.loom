@@ -1,0 +1,5 @@
+state gone = [false, false, false]
+on toggle(i) { gone[i] = !gone[i] }
+VStack { for i in range(0, 3) {
+    HStack { }.frame(width: 40, height: 20).shadow(gone[i] ? 0 : 6).animation(duration: i + 1, curve: "linear")
+} }

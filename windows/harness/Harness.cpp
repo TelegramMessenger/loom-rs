@@ -851,6 +851,28 @@ namespace
         out->pixels = new uint32_t[picture.pixels.size()];
         std::memcpy(out->pixels, picture.pixels.data(), picture.pixels.size() * sizeof(uint32_t));
     }
+
+    template<typename Read>
+    LoomWindowsSession* Open(double width, double height, double scale, Read read)
+    {
+        return Guard(
+            [&]() -> LoomWindowsSession* {
+                auto session = Prepare(width, height, scale);
+                LoomPage* page = nullptr;
+                if (!Check(read(&page)))
+                {
+                    return nullptr;
+                }
+                bool opened = Check(session->engine.Create(page, session->app, EnvironmentOf(*session), SettingsAt(scale)));
+                loom_page_free(page);
+                if (!opened || !Check(session->engine.Resize(width, height, scale)) || !loom_windows_update(session.get(), Now()))
+                {
+                    return nullptr;
+                }
+                return session.release();
+            },
+            nullptr);
+    }
 }
 
 extern "C" {
@@ -862,25 +884,14 @@ LoomString loom_windows_error(void)
 
 LoomWindowsSession* loom_windows_open(LoomString source, double width, double height, double scale)
 {
-    return Guard(
-        [&]() -> LoomWindowsSession* {
-            auto session = Prepare(width, height, scale);
-            LoomPage* page = nullptr;
-            LoomCompile compile{};
-            compile.source = source;
-            if (!Check(loom_page_compile(&compile, &page)))
-            {
-                return nullptr;
-            }
-            bool opened = Check(session->engine.Create(page, session->app, EnvironmentOf(*session), SettingsAt(scale)));
-            loom_page_free(page);
-            if (!opened || !Check(session->engine.Resize(width, height, scale)) || !loom_windows_update(session.get(), Now()))
-            {
-                return nullptr;
-            }
-            return session.release();
-        },
-        nullptr);
+    LoomCompile compile{};
+    compile.source = source;
+    return Open(width, height, scale, [&](LoomPage** page) { return loom_page_compile(&compile, page); });
+}
+
+LoomWindowsSession* loom_windows_load(void const* page, size_t size, double width, double height, double scale)
+{
+    return Open(width, height, scale, [&](LoomPage** loaded) { return loom_page_load(page, size, LoomString{}, loaded); });
 }
 
 void loom_windows_close(LoomWindowsSession* session)

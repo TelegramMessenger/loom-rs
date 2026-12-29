@@ -1,0 +1,10 @@
+VStack {
+    Button("B") {}.id("b")
+    ScrollView {
+        List {
+            for i in range(9) key i {
+                Text("L\(i)").frame(width: 50, height: 40).onTap {}.accessibility("T", role: "radioButton", value: i == 4).id("r\(i)")
+            }
+        }
+    }.frame(height: 200)
+}

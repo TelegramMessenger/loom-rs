@@ -9,6 +9,8 @@ use std::path::Path;
 use loom_engine::ffi::{views, *};
 use loom_engine::*;
 
+mod older;
+
 fn text(s: &str) -> LoomString {
     LoomString { data: s.as_ptr().cast(), size: s.len() }
 }
@@ -354,7 +356,9 @@ unsafe fn compare_holding(name: &str, source: &str, rounds: u64, holding: Holdin
     ]);
     unsafe {
         let mut page = ptr::null_mut();
-        if loom_page_compile(&compile, &mut page) != LOOM_OK {
+        if source == OLD_MOVED {
+            page = older::page(source);
+        } else if loom_page_compile(&compile, &mut page) != LOOM_OK {
             assert!(error().ends_with("isn't supported yet"), "{name}: {}", error());
             return false;
         }

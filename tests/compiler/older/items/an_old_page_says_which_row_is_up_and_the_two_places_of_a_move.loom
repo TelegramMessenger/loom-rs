@@ -1,0 +1,11 @@
+title "Rows"
+state chats = []
+state others = []
+state tab = 0
+ScrollView {
+    List(spacing: 0) {
+        for c in tab == 0 ? chats : others key c.id {
+            Text(lifted ? "up" : "row").frame(width: 200, height: 40).moveDisabled(c.head)
+        }.onMove { emit("moved", from, to) }
+    }
+}

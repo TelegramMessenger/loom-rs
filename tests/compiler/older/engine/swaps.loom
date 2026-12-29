@@ -1,0 +1,13 @@
+title "Swaps"
+state count = 1
+state shakes = 0
+state lifted = 0
+on bump() { count = count + 1 }
+on shake() { shakes = shakes + 1 }
+on lift() { withAnimation(0.3) { lifted = 10 } }
+VStack {
+    Text("\(count)").contentTransition("push").keyframes(y: [0, -4, 0], duration: 1, repeat: true).id("count")
+Rect().frame(width: 40, height: 40).keyframes(scale: [1, 1.2, 1], opacity: [1, 0.5], duration: 0.4, repeat: 2, autoreverse: true, restart: shakes).id("shake")
+Rect().frame(width: 40, height: 40).keyframes(x: [0, 10], y: [0, -5, 0], xCurve: "easeIn", duration: 1).id("pair")
+Rect().frame(width: 40, height: 40).offset(y: lifted).keyframes(x: [0, 10, 0], duration: 1, repeat: true).id("drift")
+}

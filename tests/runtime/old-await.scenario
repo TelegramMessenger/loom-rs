@@ -1,4 +1,4 @@
-page tests/runtime/pages/old-await.loom
+page tests/compiler/older/runtime/await.page
 send load [1]
 answer api.fetch 10
 answer api.fetch 20

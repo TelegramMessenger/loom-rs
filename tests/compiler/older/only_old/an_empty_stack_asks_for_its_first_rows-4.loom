@@ -1,0 +1,5 @@
+state rows = 0
+state asked = 0
+on fill(n) { rows = n }
+on loadMore(id) { asked = asked + 1 }
+ScrollView { VStack(spacing: 0) { for i in range(rows) key i { Text("\(i)").frame(height: 50) } }.loadMore(threshold: 600, token: rows) }.contentInsets(top: 48)

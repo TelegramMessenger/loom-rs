@@ -24,6 +24,8 @@ use loom_page::pointer::{CANCEL, DOWN, LEFT, MOUSE, MOVE, Pointer, TOUCH, UP, US
 use loom_page::view::{Event, Logic, ROW_PASSES, View};
 use loom_page::{Document, Node, NodeKind, Prop, PropKey, PropValue, Record, Value};
 
+mod older;
+
 struct Random(u64);
 
 impl Random {
@@ -5659,12 +5661,7 @@ fn compiled(source: &str) -> Document {
 }
 
 fn old_compiled(source: &str) -> Document {
-    let mut libraries = Libraries::standard();
-    let api = fs::read_to_string(root().join("runtime/libraries/api.json")).unwrap();
-    libraries.declare(Library::from_json(&api).unwrap());
-    let options =
-        Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false, pixels: false };
-    compile(source, &options).unwrap_or_else(|e| panic!("{e}\n{source}")).document
+    older::page("items", source).unwrap()
 }
 
 fn visible(view: &View, height: f64) -> Vec<(i64, f64)> {

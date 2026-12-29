@@ -1,0 +1,7 @@
+
+state skips = true
+state log = []
+VStack(spacing: 0) {
+    Button("One") {}.id("one")
+    Button("Two") { log.append("two") }.focusable(!skips).id("two")
+}

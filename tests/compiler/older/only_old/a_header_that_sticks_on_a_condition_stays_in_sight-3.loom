@@ -1,0 +1,2 @@
+state chats = []
+ScrollView { List(spacing: 0) { for c in chats key c.id { let n = c.n; let head = n % 1500 == 0; Text("row \(n)").frame(height: 50).sticky(head) } } }

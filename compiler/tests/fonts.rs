@@ -1,11 +1,12 @@
 use std::sync::Arc;
 
-use loom_compiler::libraries::Libraries;
-use loom_compiler::{Options, compile, next};
+use loom_compiler::next;
 use loom_page::drawing::Content;
 use loom_page::look::{ITALIC, MONOSPACED, Theme};
 use loom_page::view::{Logic, View};
 use loom_page::{Document, Value};
+
+mod older;
 
 fn opened(source: &str) -> View {
     let options = next::Options { component: Some("Page"), ..next::Options::default() };
@@ -13,10 +14,7 @@ fn opened(source: &str) -> View {
 }
 
 fn old_opened(source: &str) -> View {
-    let libraries = Libraries::standard();
-    let options =
-        Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false, pixels: false };
-    shown(compile(source, &options).unwrap().document)
+    shown(older::page("fonts", source).unwrap())
 }
 
 fn shown(document: Document) -> View {

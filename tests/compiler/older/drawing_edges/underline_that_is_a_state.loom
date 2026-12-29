@@ -1,0 +1,5 @@
+state dark = false
+
+VStack {
+    Text(dark ? "dark" : "light").underline(!dark)
+}.padding(10)

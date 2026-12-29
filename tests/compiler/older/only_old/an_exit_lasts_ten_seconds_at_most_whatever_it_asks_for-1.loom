@@ -1,0 +1,7 @@
+title "For ever"
+state shown = true
+on hide() { withAnimation(0.3) { shown = false } }
+VStack(spacing: 0) {
+    if shown { Rect().frame(width: 10, height: 10).transition("grow|shrink/1e9").id("card") }
+    Text("end")
+}

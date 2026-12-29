@@ -1,0 +1,9 @@
+VStack(alignment: "leading", spacing: 0) {
+    Rectangle().frame(width: 20, height: 10, minWidth: "infinity").id("wide")
+    HStack(spacing: 0) {
+        Rectangle().frame(width: 30, height: 10, minHeight: "infinity").id("tall")
+    }.frame(height: 40)
+    ScrollView(axis: "horizontal") {
+        Rectangle().frame(width: 50, height: 10, minWidth: "infinity").id("loose")
+    }
+}

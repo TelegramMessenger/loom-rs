@@ -1,0 +1,11 @@
+title "Forever"
+import app
+on ask() {
+    let v = await app.forever(1)
+    emit("got", v)
+}
+on second() {
+    let v = await(timeout: 5) app.forever(2)
+    emit("got", v)
+}
+Text("x")

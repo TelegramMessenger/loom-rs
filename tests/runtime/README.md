@@ -1,6 +1,6 @@
 # Scenarios
 
-A scenario is a page and the things that happen to it, one per line. A test runs each one through the engine and compares the results with those in `answers`. Most came from Swift Loom, which can't read the pages of the new language: a change to them is checked by hand. A scenario whose name starts with `old-` has a page in the old language, for what the new one can't say.
+A scenario is a page and the things that happen to it, one per line. A test runs each one through the engine and compares the results with those in `answers`. Most came from Swift Loom, which can't read the pages of the new language: a change to them is checked by hand. A scenario whose name starts with `old-` has a compiled page of the old language, in [`tests/compiler/older/runtime`](../compiler/older/README.md), for what the new one can't say.
 
 ```
 page tests/runtime/pages/await.loom
@@ -13,9 +13,10 @@ Paths are from the top of the repository. Values are JSON: a number with a point
 
 | Line | What happens |
 | --- | --- |
-| `page <path>` | The page. |
+| `page <path>` | The page, or a compiled one if it ends in `.page`. |
 | `prelude <path>` | A prelude to compile it with. |
 | `older <property> {"<id>": <value>, …}` | The items with these `.id`s have a property as older compiled pages have it, also in place of the page's own. `"$name"` is a binding to that state. |
+| `unsaid <property> {"<kind>": [<value>, …], …}` | The views of a kind lose a property that has one of these values, as in older compiled pages, where the engine fills it in. |
 | `size <width> <height>` | The size of the view. Before the first step it is the size the page starts with; after, the view is resized. |
 | `returns <function> <value>` | What one of the app's functions that answer at once returns. Others return `null`. |
 | `send <handler> [<arguments>]` | The app sends an event. |

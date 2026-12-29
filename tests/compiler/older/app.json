@@ -1,0 +1,8 @@
+{"name": "app", "functions": [
+    {"name": "app.ping", "parameters": ["n"], "optional": 0, "kind": "action", "access": "app", "summary": "x"},
+    {"name": "app.feed", "parameters": ["topic"], "optional": 0, "kind": "source", "access": "app", "summary": "x"},
+    {"name": "app.fetch", "parameters": ["id"], "optional": 0, "kind": "async", "access": "app", "summary": "x"},
+    {"name": "app.lookup", "parameters": ["n"], "optional": 0, "kind": "pure", "access": "app", "summary": "x"},
+    {"name": "app.forever", "parameters": ["n"], "optional": 0, "kind": "async", "access": "app", "summary": "x",
+     "timeout": null}
+], "modifiers": [{"name": "sheen", "parameters": ["color"], "optional": 1}]}

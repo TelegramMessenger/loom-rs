@@ -1,4 +1,4 @@
-page tests/runtime/pages/old-call.loom
+page tests/compiler/older/runtime/call.page
 returns api.lookup {"name": "found", "size": 2}
 send look
 send rename ["b"]

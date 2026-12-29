@@ -1,0 +1,5 @@
+state on = false
+ZStack(alignment: .topLeading) {
+    Rect().fill("#ffffff").frame(width: 200, height: 120)
+    VStack { HStack { Text("Text") }.frame(width: 120, height: 48).background("#e53935").cornerRadius(8).shadow(on ? 0 : 12).animation(duration: 1, curve: "linear") }.padding(leading: 40, top: 32)
+}

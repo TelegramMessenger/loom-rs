@@ -1,0 +1,10 @@
+
+state held = 0.0
+state opened = 0.0
+VStack(spacing: 0, alignment: .leading) {
+    HStack(spacing: 0) {
+        Button("a") { }.frame(width: 20, height: 40)
+        Spacer()
+    }.frame(width: 100, height: 40).flipsForRightToLeft().onMagnify { held = x }.onMenu { opened = x }
+    Spacer()
+}

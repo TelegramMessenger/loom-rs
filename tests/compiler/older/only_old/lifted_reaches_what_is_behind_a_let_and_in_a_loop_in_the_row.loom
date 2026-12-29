@@ -1,0 +1,13 @@
+state rows = [1, 2, 3]
+VStack(spacing: 0) {
+    for r in rows key r {
+        let name = "row \(r)"
+        HStack(spacing: 0) {
+            Text(lifted ? "up" : name).frame(width: 100, height: 40).id("text-\(r)")
+            for part in ["a", "b"] key part {
+                let kept = part
+                Text(lifted ? "up" : kept).frame(width: 50, height: 40).id("\(part)-\(r)")
+            }
+        }
+    }.onMove { rows.move(from: from, to: to) }
+}

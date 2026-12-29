@@ -1,0 +1,19 @@
+state g = 0
+state seen = 0
+state page = 0
+state moved = []
+state locked = 0
+state tries = 0
+state bounces = []
+VStack(spacing: 0) {
+    ScrollView { Rect().frame(height: 900) }.geometry($g).onChange { seen = seen + 1 }.frame(height: 100).id("feed")
+    Pager(selection: $page) {
+        Text("a")
+        Text("b")
+        Text("c")
+    }.onPage { moved = moved + [[position, animated]] }.frame(width: 200, height: 40).id("pages")
+    Pager(selection: locked) {
+        Text("a")
+        Text("b")
+    }.onChange { tries = tries + 1 }.onPage { bounces = bounces + [position] }.frame(width: 200, height: 40).id("fixed")
+}

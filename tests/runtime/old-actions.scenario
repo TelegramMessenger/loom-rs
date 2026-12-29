@@ -1,4 +1,4 @@
-page tests/runtime/pages/old-actions.loom
+page tests/compiler/older/runtime/actions.page
 send bump [2]
 send bump [2.5]
 send flip

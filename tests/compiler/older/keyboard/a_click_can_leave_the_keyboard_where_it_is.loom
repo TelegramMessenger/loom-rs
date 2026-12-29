@@ -1,0 +1,7 @@
+
+state name = ""
+VStack(spacing: 0) {
+    ZStack { Rect().frame(width: 200, height: 100); Button("On") {}.id("on"); Text("plain").frame(width: 10, height: 10).offset(x: -90, y: 0).id("plain") }.takesFocus(false).id("panel")
+    Button("Off") {}.takesFocus(false).id("off")
+    Rect().frame(width: 50, height: 50).id("rest")
+}

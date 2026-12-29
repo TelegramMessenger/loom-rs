@@ -1,0 +1,2 @@
+import look
+Rect().frame(width: 10, height: 10).sheen(.windowBgOver).sheen()

@@ -1,0 +1,10 @@
+title "Formats"
+import time
+import format
+state n = 1234
+on look() { emit("seen", format.number(n), time.tzOffset(5)) }
+VStack {
+    Text(format.number(n))
+    Text(format.number(n))
+    Text("\(time.tzOffset())")
+}

@@ -1,0 +1,6 @@
+state g = 0
+state flips = 0
+state other = 0
+VStack {
+    Text("x").frame(width: g.width == 100 ? 50 : 100, height: 10).geometry($g).onChange { flips = flips + 1 }
+}

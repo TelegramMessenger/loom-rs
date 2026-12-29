@@ -1,0 +1,7 @@
+title "Rows"
+state rows = range(40)
+state loading = false
+state asked = 0
+on refresh() { rows = range(40) }
+on loadMore(id) { asked = asked + 1 rows = range(count(rows) + 40) }
+ScrollView { VStack(spacing: 0) { for i in rows key i { if i == count(rows) - 1 { Text("\(i)").frame(height: 50).loadMore(threshold: 100, token: count(rows)) } else { Text("\(i)").frame(height: 50) } } } }

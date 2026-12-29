@@ -1,0 +1,11 @@
+title "Fits"
+VStack {
+    Image("none")
+    Image("fit").contentMode("fit")
+    Image("fill").contentMode("fill")
+    Image("aspectFill").contentMode("aspectFill")
+    Image("stretch").contentMode("stretch")
+    Image("resize").contentMode("resize")
+    Image("slice").contentMode("slice(4)")
+    Image("center").contentMode("center")
+}

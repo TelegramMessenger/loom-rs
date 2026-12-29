@@ -1,0 +1,5 @@
+title "Numbers"
+import api
+import time
+state list = []
+VStack { for row in list key row { Text(row.name) } }

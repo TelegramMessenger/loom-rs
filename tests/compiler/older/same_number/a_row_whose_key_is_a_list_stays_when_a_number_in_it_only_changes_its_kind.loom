@@ -1,0 +1,5 @@
+title "Numbers"
+import api
+import time
+state list = [1, 2, 3]
+VStack { for n in list key [n, [n]] { Text("\(n)") } }

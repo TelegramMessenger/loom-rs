@@ -1,8 +1,5 @@
-use std::fs;
-use std::path::Path;
 use std::sync::Arc;
 
-use loom_compiler::libraries::{Libraries, Library};
 use loom_compiler::next::{self, Options};
 use loom_page::host::NoHost;
 use loom_page::look::Theme;
@@ -41,19 +38,8 @@ fn latest(body: &str) -> Document {
 }
 
 fn old_compiled(body: &str) -> Document {
-    let mut libraries = Libraries::standard();
-    let manifest = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/runtime/libraries/api.json");
-    libraries.declare(Library::from_json(&fs::read_to_string(manifest).unwrap()).unwrap());
     let source = format!("title \"Overlap\"\nimport api\nimport time\nstate rows = []\nstate log = []\n{body}\n");
-    let options = loom_compiler::Options {
-        prelude: None,
-        libraries: &libraries,
-        resolver: None,
-        source_id: None,
-        lints: false,
-        pixels: false,
-    };
-    loom_compiler::compile(&source, &options).unwrap_or_else(|e| panic!("{e}\n{source}")).document
+    older::page("overlap", &source).unwrap()
 }
 
 fn old_latest(body: &str) -> Document {
@@ -96,6 +82,8 @@ enum Heard {
     Fails,
 }
 use Heard::{Asks, Ends};
+
+mod older;
 
 fn heard(view: &mut View) -> Vec<Heard> {
     let mut out = Vec::new();

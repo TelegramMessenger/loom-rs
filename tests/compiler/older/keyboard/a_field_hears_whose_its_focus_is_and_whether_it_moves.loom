@@ -1,0 +1,7 @@
+
+state log = []
+state name = ""
+VStack {
+    TextField("Name", text: $name).onFocus { log.append([focused, responder, animated]) }.id("name")
+    Button("Next") {}.id("next")
+}

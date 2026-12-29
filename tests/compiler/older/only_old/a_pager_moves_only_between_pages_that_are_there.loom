@@ -1,0 +1,4 @@
+title "Pages"
+state page = 0
+state n = 4
+Pager(selection: $page) { for i in range(n) key i { Text("p \(i)") } }.frame(height: 40).id("pages")

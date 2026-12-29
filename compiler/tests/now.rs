@@ -1,9 +1,10 @@
 use std::sync::Arc;
 
-use loom_compiler::libraries::Libraries;
-use loom_compiler::{Options, compile, next};
+use loom_compiler::next;
 use loom_page::view::{Event, Logic, View};
 use loom_page::{Document, Extra, Value, file};
+
+mod older;
 
 const START: f64 = 1000.0;
 const UTC: f64 = 1_765_540_830.25;
@@ -17,10 +18,7 @@ fn document(body: &str) -> Document {
 
 fn old_document(body: &str) -> Document {
     let source = format!("title \"Now\"\nimport time\nstate now = 0\n{body}\n");
-    let libraries = Libraries::standard();
-    let options =
-        Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false, pixels: false };
-    let mut document = compile(&source, &options).unwrap_or_else(|e| panic!("{e}\n{source}")).document;
+    let mut document = older::page("now", &source).unwrap();
     document.extra = Some(Box::new(Extra { time: Some(0), ..Extra::default() }));
     file::read(&file::write(&document)).unwrap()
 }

@@ -1,0 +1,4 @@
+state log = []
+state on = false
+Toggle(isOn: $on).accessibilityLabel("Two").onTap { log.append("tap") }.onChange { log.append(newValue) }
+    .onAccessibilityPress { log.append("press") }

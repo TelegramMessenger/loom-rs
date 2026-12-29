@@ -1,0 +1,12 @@
+title "Many"
+state asked = 0
+state name = "row"
+state from = 0
+on loadMore(id) { asked = asked + 1 }
+on call(n) { name = n }
+on start(n) { from = n }
+ScrollView {
+    VStack(spacing: 0) {
+        for i in range(from, from + 100) key i { Text("\(i)").frame(height: 50).loadMore(id: name, token: 1) }
+    }
+}

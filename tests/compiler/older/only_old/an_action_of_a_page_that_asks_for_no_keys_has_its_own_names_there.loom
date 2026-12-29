@@ -1,0 +1,11 @@
+title "Moves told"
+state chats = 0
+ScrollView {
+    List {
+        for c in chats key c.id { Text("row \(c.n)").frame(height: 50).id("r\(c.n)") }.onMove {
+            let first = "own"
+            let second = "names"
+            emit("moved", from, to, first, second)
+        }
+    }
+}

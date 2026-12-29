@@ -1,0 +1,10 @@
+
+state tapped = ""
+VStack(alignment: .leading, spacing: 0) {
+    HStack(spacing: 0) {
+        Rect().fill("red").frame(width: 20, height: 40).onTap { tapped = "narrow" }.id("narrow")
+        Rect().fill("blue").frame(width: 40, height: 40).onTap { tapped = "wide" }.id("wide")
+    }.flipsForRightToLeft().id("row")
+    Image("arrow").frame(width: 16, height: 16).flipsForRightToLeft().id("arrow")
+    Image("logo").frame(width: 16, height: 16).flipsForRightToLeft(false).id("logo")
+}

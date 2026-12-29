@@ -1,0 +1,1 @@
+Text("Left").accessibility("Battery", role: "staticTextValue")

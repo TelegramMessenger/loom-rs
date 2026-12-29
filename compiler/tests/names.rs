@@ -1,14 +1,13 @@
-use std::fs;
-use std::path::Path;
 use std::sync::Arc;
 
-use loom_compiler::libraries::{Libraries, Library};
-use loom_compiler::{Options, compile, next};
+use loom_compiler::next;
 use loom_page::host::NoHost;
 use loom_page::keys::{Key, Taken};
 use loom_page::look::Theme;
 use loom_page::view::{Event, Logic, To, View, WHOLE};
 use loom_page::{Document, Extra, PropKey, Value, file};
+
+mod older;
 
 const START: f64 = 1_750_000_000.0;
 
@@ -55,17 +54,12 @@ component Page {{
 }
 
 fn old_document(own: bool, dotted: bool) -> Document {
-    let mut libraries = Libraries::standard();
-    let manifest = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/runtime/libraries/api.json");
-    libraries.declare(Library::from_json(&fs::read_to_string(manifest).unwrap()).unwrap());
     let handlers = |of: &str| -> String {
         NAMES.iter().map(|n| format!("on {of}{n}(a) {{ log = \"\\(log)[{of}{n} \\(a)]\" }}\n")).collect()
     };
     let engines = if dotted { handlers("engine_") } else { String::new() };
     let source = format!("title \"Names\"\nimport api\nstate log = \"\"\n{}{engines}{OLD_PAGE}\n", handlers(""));
-    let options =
-        Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false, pixels: false };
-    let mut document = compile(&source, &options).unwrap_or_else(|e| panic!("{e}\n{source}")).document;
+    let mut document = older::page("names", &source).unwrap();
     for handler in &mut document.handlers {
         if let Some(name) = handler.name.strip_prefix("engine_") {
             handler.name = format!(".{name}").into();

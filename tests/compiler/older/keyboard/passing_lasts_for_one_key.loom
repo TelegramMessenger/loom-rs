@@ -1,0 +1,10 @@
+
+import ui
+state n = 0
+Text("\(n)")
+on late() { ui.pass() }
+on key(name) {
+    n += 1
+    if name == "down" { ui.pass(); n += 10 }
+    if name == "up" { emit("late") }
+}

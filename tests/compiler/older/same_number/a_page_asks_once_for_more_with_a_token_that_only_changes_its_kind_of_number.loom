@@ -1,0 +1,6 @@
+title "Numbers"
+import api
+import time
+state turn = 1
+on loadMore(id) { emit("more") }
+ScrollView { VStack { Text("a") } }.loadMore(id: "list", token: turn)

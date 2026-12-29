@@ -9,6 +9,8 @@ use loom_windows::{
     set_spring_way, software_adapter,
 };
 
+mod older;
+
 const WIDTH: f64 = 360.0;
 const HEIGHT: f64 = 640.0;
 const SCALES: [f64; 4] = [1.0, 1.25, 1.5, 2.0];
@@ -27,7 +29,15 @@ fn pages(folder: &str) -> Vec<PathBuf> {
         .filter(|path| path.extension().is_some_and(|e| e == "loom"))
         .collect();
     pages.sort();
+    if ["edges", "materials", "motion"].contains(&folder) {
+        pages.extend(older::pages(&format!("drawing_{folder}")));
+    }
     pages
+}
+
+fn page_to_change(name: &str) -> PathBuf {
+    let older = name.strip_prefix("older_").map(|name| format!("tests/compiler/older/drawing_fuzz/{name}.page"));
+    root().join(older.unwrap_or_else(|| format!("tests/drawing/fuzz/{name}.loom")))
 }
 
 fn open(page: &str, width: f64, height: f64, scale: f64) -> Result<Session, String> {
@@ -37,6 +47,19 @@ fn open(page: &str, width: f64, height: f64, scale: f64) -> Result<Session, Stri
 fn open_source(source: &str, width: f64, height: f64, scale: f64) -> Result<Session, String> {
     loom_windows::image_folder(&root().join("tests/drawing/images"));
     Session::open(source, width, height, scale)
+}
+
+fn open_older(source: &str, width: f64, height: f64, scale: f64) -> Result<Session, String> {
+    loom_windows::image_folder(&root().join("tests/drawing/images"));
+    older::open("drawing", source, [width, height], scale)
+}
+
+fn open_file(page: &Path, scale: f64) -> Result<Session, String> {
+    if page.extension().is_some_and(|e| e == "page") {
+        loom_windows::image_folder(&root().join("tests/drawing/images"));
+        return Session::load(&fs::read(page).unwrap(), WIDTH, HEIGHT, scale);
+    }
+    open_source(&fs::read_to_string(page).unwrap(), WIDTH, HEIGHT, scale)
 }
 
 fn output() -> PathBuf {
@@ -96,13 +119,12 @@ fn draw_pages(folder: &str, compare: Compare, tolerance: u8) {
 fn draw_prepared_pages(folder: &str, suffix: &str, compare: Compare, tolerance: u8, prepare: fn(&mut Session)) {
     let mut failures = Vec::new();
     for page in pages(folder) {
-        let source = fs::read_to_string(&page).unwrap();
         let stem = page.file_stem().unwrap().to_string_lossy().into_owned();
         let has_a_cut = folder == "edges" && EDGES_WITH_A_CUT.contains(&stem.as_str());
         let tolerance = if has_a_cut { CUT_EDGE_TOLERANCE } else { tolerance };
         for scale in SCALES {
             let name = format!("{stem}{suffix}@{scale}");
-            let mut session = open_source(&source, WIDTH, HEIGHT, scale).unwrap_or_else(|e| panic!("{name}: {e}"));
+            let mut session = open_file(&page, scale).unwrap_or_else(|e| panic!("{name}: {e}"));
             prepare(&mut session);
             check_with(&mut session, &name, compare, tolerance, &mut failures);
             session.check_against_fresh().unwrap_or_else(|e| panic!("{name}: {e}"));
@@ -154,7 +176,7 @@ fn the_dashes_of_an_old_page_start_where_their_phase_says() {
     Rect().frame(width: 100, height: 40).border("#000000", width: 4).dash(["pattern": [10, 6], "phase": 5])
 }
 "##;
-    leaves_gaps(open_source(source, 100.0, 40.0, 1.0).unwrap(), [13, 29, 45, 61]);
+    leaves_gaps(open_older(source, 100.0, 40.0, 1.0).unwrap(), [13, 29, 45, 61]);
 }
 
 fn dashes_from_right_to_left(name: &str, page: impl Fn(&str, &str, f64) -> Session) {
@@ -194,7 +216,7 @@ fn dashes_with_a_phase_on_an_old_page_do_so_too() {
         let source = format!(
             r##"Rect().frame(width: 100, height: 40).fill("#eeeeee").cornerRadius({corners}).border("#5c6bc0", width: 4).dash(["pattern": [10, 6], "phase": 5]).layoutDirection(.{direction})"##
         );
-        open_source(&source, 100.0, 40.0, scale).unwrap()
+        open_older(&source, 100.0, 40.0, scale).unwrap()
     });
 }
 
@@ -282,11 +304,9 @@ const MOMENTS: [f64; 9] = [0.0, 0.02, 0.06, 0.12, 0.2, 0.3, 0.45, 0.7, 3.0];
 fn animations_play_as_the_reference_draws_them_at_each_moment() {
     let mut failures = Vec::new();
     for page in pages("motion") {
-        let source = fs::read_to_string(&page).unwrap();
         let stem = page.file_stem().unwrap().to_string_lossy().into_owned();
         for scale in [1.0, 1.5] {
-            let mut session =
-                open_source(&source, WIDTH, HEIGHT, scale).unwrap_or_else(|e| panic!("{stem}@{scale}: {e}"));
+            let mut session = open_file(&page, scale).unwrap_or_else(|e| panic!("{stem}@{scale}: {e}"));
             session.update(NOW).unwrap();
             session.set("on", &boolean(true)).unwrap();
             session.update(NOW + 1.0).unwrap();
@@ -378,17 +398,16 @@ impl Random {
 #[test]
 fn fuzzed_changes_leave_the_tree_a_fresh_renderer_builds() {
     let mut failures = Vec::new();
-    for page in ["fuzz", "old-fuzz"] {
+    for page in ["fuzz", "older_changes"] {
         fuzz_items(page, &mut failures);
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
 fn fuzz_items(page: &str, failures: &mut Vec<String>) {
-    let source = fs::read_to_string(root().join(format!("tests/drawing/fuzz/{page}.loom"))).unwrap();
     let mut random = Random(0x9e37_79b9_7f4a_7c15);
     for scale in [1.0, 1.5] {
-        let mut session = open_source(&source, WIDTH, HEIGHT, scale).unwrap();
+        let mut session = open_file(&page_to_change(page), scale).unwrap();
         for step in 0..300 {
             let (name, value) = match random.below(5) {
                 0 => ("a", boolean(random.below(2) == 1)),
@@ -416,11 +435,14 @@ fn fuzz_items(page: &str, failures: &mut Vec<String>) {
 #[test]
 fn fuzzed_changes_to_moving_items_leave_the_tree_a_fresh_renderer_builds() {
     let mut failures = Vec::new();
-    for page in ["moving", "old-moving"] {
-        let source = fs::read_to_string(root().join(format!("tests/drawing/fuzz/{page}.loom"))).unwrap();
-        fuzz_moving_items(page, &source, |session, name| {
-            check_with(session, name, compare_near, FUZZED_MOTION_TOLERANCE, &mut failures);
-        });
+    for page in ["moving", "older_moving"] {
+        fuzz_moving_items(
+            page,
+            |scale| open_file(&page_to_change(page), scale),
+            |session, name| {
+                check_with(session, name, compare_near, FUZZED_MOTION_TOLERANCE, &mut failures);
+            },
+        );
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
@@ -433,25 +455,21 @@ fn fuzzed_changes_to_moving_texts_from_right_to_left_leave_the_tree_a_fresh_rend
     }.justify(.center).padding(8).direction(.rightToLeft)
 }
 "##;
-    let old_texts = r##"
-    Text(a ? "On" : "Switched off").background(b ? "#ffcc80" : "#00000000").animation(0.3)
-    Text { Span(c ? "Hidden for a while" : "Hidden").spoiler() }.animation(0.4)
-}.padding(8).layoutDirection(.rightToLeft)
-"##;
-    for (page, end, texts) in
-        [("moving", "\n    }.justify(.center).padding(8)\n}", texts), ("old-moving", "\n}.padding(8)", old_texts)]
-    {
-        let source = fs::read_to_string(root().join(format!("tests/drawing/fuzz/{page}.loom"))).unwrap();
-        let source = source.replace("\r\n", "\n");
-        let source = source.trim_end().strip_suffix(end).unwrap().to_owned() + texts;
-        fuzz_moving_items(page, &source, |_, _| {});
-    }
+    let source = fs::read_to_string(page_to_change("moving")).unwrap().replace("\r\n", "\n");
+    let source = source.trim_end().strip_suffix("\n    }.justify(.center).padding(8)\n}").unwrap().to_owned() + texts;
+    fuzz_moving_items("moving", |scale| open_source(&source, WIDTH, HEIGHT, scale), |_, _| {});
+    let older = "older_moving_texts_from_right_to_left";
+    fuzz_moving_items(older, |scale| open_file(&page_to_change(older), scale), |_, _| {});
 }
 
-fn fuzz_moving_items(page: &str, source: &str, mut look: impl FnMut(&mut Session, &str)) {
+fn fuzz_moving_items(
+    page: &str,
+    open: impl Fn(f64) -> Result<Session, String>,
+    mut look: impl FnMut(&mut Session, &str),
+) {
     let mut random = Random(0x2545_f491_4f6c_dd1d);
     for scale in [1.0, 1.5] {
-        let mut session = open_source(source, WIDTH, HEIGHT, scale).unwrap();
+        let mut session = open(scale).unwrap();
         let mut now = NOW;
         for step in 0..200 {
             let (name, value) = match random.below(5) {
@@ -1168,7 +1186,7 @@ ZStack(alignment: .topLeading) {{
 }}
 "##
                     );
-                    open_source(&source, 200.0, 120.0, scale).unwrap()
+                    open_older(&source, 200.0, 120.0, scale).unwrap()
                 });
                 leaves_no_visual(session, plain, &name, scale, &mut failures);
             }
@@ -1468,7 +1486,7 @@ VStack(alignment: .leading, spacing: 0) {
     Rect("M0 0 L40 0 L20 30 Z").frame(width: [100, 280][step], height: 30).fill("#000000").flipsForRightToLeft().animation(duration: 1, curve: "linear")
 }.frame(width: 340, height: 40, alignment: .topLeading).background("#ffffff").layoutDirection(.rightToLeft)
 "##;
-    a_path_stays_where_it_is("flipped", |scale| open_source(source, 340.0, 40.0, scale).unwrap());
+    a_path_stays_where_it_is("flipped", |scale| open_older(source, 340.0, 40.0, scale).unwrap());
 }
 
 #[test]
@@ -1579,7 +1597,7 @@ ZStack(alignment: .topLeading) {{
 }}
 "##
     );
-    let mut session = open_source(&source, 200.0, 120.0, 1.0).unwrap_or_else(|e| panic!("{source}: {e}"));
+    let mut session = open_older(&source, 200.0, 120.0, 1.0).unwrap_or_else(|e| panic!("{source}: {e}"));
     session.update(NOW).unwrap();
     session
 }

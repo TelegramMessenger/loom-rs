@@ -1,0 +1,4 @@
+import ui
+Text("One")
+on key(name) { emit("down", name); ui.pass() }
+on keyUp(name) { emit("up", name) }

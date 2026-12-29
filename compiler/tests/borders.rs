@@ -7,6 +7,8 @@ use loom_page::motion::CORNERS;
 use loom_page::view::{Logic, View};
 use loom_page::{Document, Value};
 
+mod older;
+
 fn compiled(source: &str) -> Result<Document, String> {
     let options = next::Options { component: Some("Page"), ..next::Options::default() };
     next::compile(source, &options).map(|c| c.document).map_err(|e| e.message)
@@ -96,7 +98,7 @@ fn key_frames_of_a_size_keep_a_circle_round() {
             Rect().cornerRadius(2).frame(width: 10, height: 10).keyframes(width: [10, 30], duration: 1)
             Rect().cornerRadius(99).frame(width: 10, height: 10).keyframes(width: [10, 30], height: [10, 20], duration: 1)
         }";
-    let view = shown(old_compiled(source).unwrap());
+    let view = shown(older::page("borders", source).unwrap());
     let corners: Vec<Vec<f64>> = view
         .drawing()
         .unwrap()

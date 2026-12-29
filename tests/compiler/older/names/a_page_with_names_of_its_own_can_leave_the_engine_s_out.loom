@@ -1,0 +1,13 @@
+title "Names"
+import api
+state log = ""
+on change(a) { log = "\(log)[change \(a)]" }
+on link(a) { log = "\(log)[link \(a)]" }
+on loadMore(a) { log = "\(log)[loadMore \(a)]" }
+on key(a) { log = "\(log)[key \(a)]" }
+on keyUp(a) { log = "\(log)[keyUp \(a)]" }
+on fieldKey(a) { log = "\(log)[fieldKey \(a)]" }
+state feed = 0 from api.feed(1)
+state code = ""
+VStack { Text { Span("terms").link("a.b") }.id("terms"); TextField("Code", text: $code).id("code")
+ScrollView { VStack(spacing: 0) { for i in range(20) key i { Text("x").frame(height: 20) } }.loadMore(id: "feed", loading: false) }.frame(height: 200) }

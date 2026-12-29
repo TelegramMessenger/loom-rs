@@ -1,0 +1,5 @@
+title "Timing"
+state on = false
+VStack {
+    Rect().frame(width: 20, height: 20).keyframes(x: [0, 300, 150], curves: ["bouncy", "linear"], duration: 0.8, restart: on)
+}

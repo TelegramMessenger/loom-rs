@@ -1,0 +1,7 @@
+state stretches = false
+VStack(spacing: 0) {
+ViewThatFits {
+Rect().frame(width: 30, height: 10).frame(maxHeight: stretches ? .infinity : nil)
+}
+Rect().grow(1).color(.accent)
+}

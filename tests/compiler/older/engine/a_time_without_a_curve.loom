@@ -1,0 +1,7 @@
+
+state on = false
+on glide() { withAnimation(1) { on = !on } }
+VStack(alignment: .leading, spacing: 0) {
+    Rect().frame(width: 10, height: 30)
+    if on { Rect().frame(width: 40, height: 20).matchedGeometry("photo").id("photo") }
+}

@@ -1,0 +1,5 @@
+state xs = [1, 2, 3, 4]
+state rows = [[tags: [1, 2, 3]]]
+on go(a, b) { xs.move(from: a, to: b) }
+on tag(i, a, b) { rows[i].tags.move(from: a, to: b) }
+Text("a")

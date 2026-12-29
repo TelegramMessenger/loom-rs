@@ -118,6 +118,21 @@ fn survives_broken_files() {
     breaks_files(compiled_pages);
 }
 
+fn older_pages() -> Vec<(String, Vec<u8>, String)> {
+    let folders = fs::read_dir(corpus().join("older")).unwrap().map(|entry| entry.unwrap().path());
+    let files = folders.filter(|path| path.is_dir()).flat_map(|folder| fs::read_dir(folder).unwrap());
+    let pages = files.map(|entry| entry.unwrap().path()).filter(|path| path.extension().is_some_and(|e| e == "page"));
+    let mut pages: Vec<_> =
+        pages.map(|path| (path.display().to_string(), fs::read(&path).unwrap(), String::new())).collect();
+    pages.sort();
+    pages
+}
+
+#[test]
+fn survives_broken_files_of_older_pages() {
+    breaks_files(older_pages);
+}
+
 #[test]
 fn survives_broken_files_of_format_5() {
     breaks_files(|| vec![("format 5".into(), file::write(&extended()), String::new())]);

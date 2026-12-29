@@ -1,0 +1,6 @@
+meta takesTab = true
+import ui
+state log = []
+VStack { Button("One") {}.id("one"); Button("Two") {}.id("two") }
+on key(name, mods) { log.append([name, mods]); if contains(mods, "shift") { ui.pass() } }
+on keyUp(name) { log.append("up " + name) }

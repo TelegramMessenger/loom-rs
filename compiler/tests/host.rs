@@ -1,6 +1,4 @@
 use std::cell::RefCell;
-use std::fs;
-use std::path::Path;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -11,6 +9,8 @@ use loom_page::host::{Format, Host};
 use loom_page::layout::TextSize;
 use loom_page::view::{Logic, View};
 use loom_page::{Document, PropKey, Value};
+
+mod older;
 
 #[derive(Default)]
 struct Asked {
@@ -79,13 +79,8 @@ fn view(source: &str, given: &[(&str, Value)]) -> (View, Rc<RefCell<Asked>>) {
 }
 
 fn old_view(body: &str) -> (View, Rc<RefCell<Asked>>) {
-    let mut libraries = Libraries::standard();
-    let manifest = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/runtime/libraries/api.json");
-    libraries.declare(Library::from_json(&fs::read_to_string(manifest).unwrap()).unwrap());
     let source = format!("title \"Host\"\nimport api\n{body}\n");
-    let options =
-        Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false, pixels: false };
-    shown(compile(&source, &options).unwrap_or_else(|e| panic!("{e}\n{source}")).document, &[])
+    shown(older::page("host", &source).unwrap(), &[])
 }
 
 fn shown(document: Document, given: &[(&str, Value)]) -> (View, Rc<RefCell<Asked>>) {
@@ -168,7 +163,8 @@ fn the_app_s_own_modifiers_reach_the_look() {
     let page = format!("{SHEEN}\n\ncomponent Page {{ Rectangle().frame(width: 10, height: 10).sheen() }}");
     let none = list(&[Value::string("sheen"), Value::Null]);
     assert_eq!(app_modifiers(compiled(&page).unwrap()), [vec![none]]);
-    let old = with_look("import look\nRect().frame(width: 10, height: 10).sheen(.windowBgOver).sheen()\n").unwrap();
+    let old =
+        older::page("host", "import look\nRect().frame(width: 10, height: 10).sheen(.windowBgOver).sheen()\n").unwrap();
     assert_eq!(app_modifiers(old), [vec![color, list(&[Value::string("sheen")])]]);
 }
 

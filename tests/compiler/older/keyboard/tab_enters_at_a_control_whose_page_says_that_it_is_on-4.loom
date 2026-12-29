@@ -1,0 +1,2 @@
+VStack { RadioButton(value: false).onChange {}.id("a")
+Toggle(value: true).onChange {}.accessibilityRole("radioButton").id("b") }

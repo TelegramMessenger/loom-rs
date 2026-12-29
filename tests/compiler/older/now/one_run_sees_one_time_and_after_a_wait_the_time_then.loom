@@ -1,0 +1,13 @@
+title "Now"
+import time
+state now = 0
+state log = []
+on note() {
+    log.append(now)
+    emit("inner")
+    let ok = await time.sleep(2000)
+log.append(now)
+    emit("inner")
+}
+on inner() { log.append(now) }
+Text("x")

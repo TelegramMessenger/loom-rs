@@ -1,0 +1,1 @@
+HStack { Text("Ann"); Text("3 new") }.accessibility("Chat", role: "groupWithChildren")

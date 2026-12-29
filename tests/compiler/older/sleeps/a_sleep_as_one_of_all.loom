@@ -1,0 +1,6 @@
+title "Sleeps"
+import api
+import time
+state got = "nothing yet"
+on ask() { got = await all(time.sleep(500), api.fetch(1)) }
+Text("x")

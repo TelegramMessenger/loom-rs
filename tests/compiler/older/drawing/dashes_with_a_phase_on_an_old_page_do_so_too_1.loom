@@ -1,0 +1,1 @@
+Rect().frame(width: 100, height: 40).fill("#eeeeee").cornerRadius(topLeading: 4, topTrailing: 16, bottomLeading: 0, bottomTrailing: 10).border("#5c6bc0", width: 4).dash(["pattern": [10, 6], "phase": 5]).layoutDirection(.leftToRight)

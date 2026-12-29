@@ -8,6 +8,8 @@ use std::rc::Rc;
 use loom_engine::ffi::views::*;
 use loom_engine::*;
 
+mod older;
+
 const LIBRARY: &str = r#"{"name": "app", "functions": [
     {"name": "app.ping", "parameters": ["n"], "optional": 0, "kind": "action", "access": "app", "summary": "x"},
     {"name": "app.feed", "parameters": ["topic"], "optional": 0, "kind": "source", "access": "app", "summary": "x"},
@@ -239,12 +241,9 @@ unsafe fn from_source(source: &str, library: &str, page: &mut *mut LoomPage) -> 
 }
 
 fn compiled(source: &str) -> *mut LoomPage {
-    old_compiled(&format!("// converted\n{source}"))
-}
-
-fn old_compiled(source: &str) -> *mut LoomPage {
     let mut page = ptr::null_mut();
-    assert_eq!(unsafe { from_source(source, LIBRARY, &mut page) }, LOOM_OK, "{}", error());
+    let source = format!("// converted\n{source}");
+    assert_eq!(unsafe { from_source(&source, LIBRARY, &mut page) }, LOOM_OK, "{}", error());
     page
 }
 
@@ -301,7 +300,7 @@ fn a_shadow_that_fades_out_keeps_its_color_until_the_animation_ends() {
             r#"state on = false
 HStack {{ }}.frame(width: 40, height: 20){more}.shadow({shadow}).animation(duration: 1, curve: "linear")"#
         );
-        let page = old_compiled(&source);
+        let page = older::page(&source);
         let woken = Cell::new(0);
         let app = app(&woken, &[]);
         let mut view = ptr::null_mut();
@@ -636,7 +635,7 @@ fn a_shadow_whose_color_gets_weaker_or_stronger_fades() {
 
 #[test]
 fn each_shadow_that_fades_out_ends_at_its_own_time() {
-    let page = old_compiled(
+    let page = older::page(
         r#"state gone = [false, false, false]
 on toggle(i) { gone[i] = !gone[i] }
 VStack { for i in range(0, 3) {
@@ -838,7 +837,7 @@ fn asks_the_app_for_values_and_strings() {
 
 #[test]
 fn asks_the_app_to_format() {
-    let page = old_compiled(OLD_FORMATS);
+    let page = older::page(OLD_FORMATS);
     let words = Words::default();
     let app =
         LoomApp { context: ptr::from_ref(&words).cast_mut().cast(), format: Some(format), ..app(&words.woken, &[]) };
@@ -1133,7 +1132,7 @@ component Page {
 }
 "#,
     );
-    let old_page = old_compiled(
+    let old_page = older::page(
         "title \"Dashes\"\nVStack {\n    Rect().frame(width: 20, height: 20).border(.text, width: 2).dash([\"pattern\": [6, 3], \"phase\": 4]).id(\"a\")\n    Rect().frame(width: 20, height: 20).borderSides([\"top\": 2]).dash([6, 3]).id(\"b\")\n}\n",
     );
     for (page, start) in [(page, 0.0), (old_page, 4.0)] {
@@ -1525,7 +1524,7 @@ unsafe fn modifiers(item: &LoomItem) -> Vec<Vec<String>> {
 
 #[test]
 fn carries_the_app_s_own_modifiers() {
-    for (page, bare) in [(compiled(RIPPLES), [vec!["sheen", "none"]]), (old_compiled(OLD_RIPPLES), [vec!["sheen"]])] {
+    for (page, bare) in [(compiled(RIPPLES), [vec!["sheen", "none"]]), (older::page(OLD_RIPPLES), [vec!["sheen"]])] {
         let woken = Cell::new(0);
         let app = app(&woken, &[]);
         let mut view = ptr::null_mut();
@@ -1677,7 +1676,7 @@ unsafe extern "C" fn line(_: *mut c_void, _: *const LoomText, size: *mut LoomTex
 
 #[test]
 fn key_frames_and_changed_texts_play() {
-    for (page, y_curve) in [(compiled(SWAPS), LOOM_CURVE_BEZIER), (old_compiled(OLD_SWAPS), LOOM_CURVE_LINEAR)] {
+    for (page, y_curve) in [(compiled(SWAPS), LOOM_CURVE_BEZIER), (older::page(OLD_SWAPS), LOOM_CURVE_LINEAR)] {
         let woken = Cell::new(0);
         let app = LoomApp { measure_text: Some(line), ..app(&woken, &[]) };
         let mut view = ptr::null_mut();
@@ -1947,7 +1946,7 @@ fn a_relative_date_is_asked_again_when_the_day_changes() {
 
 #[test]
 fn a_page_without_relative_dates_never_wakes_at_midnight() {
-    for page in [compiled(FORMATS), old_compiled(OLD_FORMATS)] {
+    for page in [compiled(FORMATS), older::page(OLD_FORMATS)] {
         let words = Words::default();
         let app = LoomApp {
             context: ptr::from_ref(&words).cast_mut().cast(),
@@ -1990,7 +1989,7 @@ on second() {\n    let v = await(timeout: 5) app.forever(2)\n    emit(\"got\", v
 
 #[test]
 fn a_function_without_a_timeout_is_awaited_as_long_as_it_takes() {
-    for page in [compiled(FOREVER), old_compiled(OLD_FOREVER)] {
+    for page in [compiled(FOREVER), older::page(OLD_FOREVER)] {
         let woken = Cell::new(0);
         let functions = [text("app.forever")];
         let app = app(&woken, &functions);
@@ -2222,7 +2221,7 @@ component Page {
 }
 "#,
     );
-    let old_page = old_compiled(
+    let old_page = older::page(
         r#"title "Fits"
 VStack {
     Image("none")
@@ -2358,7 +2357,7 @@ component Page {
 
 #[test]
 fn a_page_hears_which_return_sends() {
-    let page = old_compiled(
+    let page = older::page(
         r#"title "Sends"
 state name = ""
 on fieldKey(key, id, send) { emit("heard", send) }

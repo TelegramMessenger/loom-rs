@@ -134,7 +134,6 @@ fn every_scenario_page_compiles() {
             let page = header(&script, "page").expect("a scenario names its page");
             let prelude = header(&script, "prelude")
                 .map(|p| Prelude::parse(&fs::read_to_string(root().join(p)).unwrap()).unwrap());
-            let source = fs::read_to_string(root().join(page)).unwrap();
             let options = Options {
                 prelude: prelude.as_ref(),
                 libraries: &libraries,
@@ -143,7 +142,7 @@ fn every_scenario_page_compiles() {
                 lints: false,
                 pixels: false,
             };
-            if let Err(error) = compile(&source, &options) {
+            if let Err(error) = document_of(page, &options) {
                 failures.push(format!("{}: {error}", path.display()));
             }
             count += 1;
@@ -151,6 +150,14 @@ fn every_scenario_page_compiles() {
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
     assert!(count >= 72, "only {count} scenarios");
+}
+
+fn document_of(page: &str, options: &Options) -> Result<Document, String> {
+    let path = root().join(page);
+    if page.ends_with(".page") {
+        return file::read(&fs::read(path).unwrap()).map_err(|e| format!("{e:?}"));
+    }
+    compile(&fs::read_to_string(path).unwrap(), options).map(|c| c.document).map_err(|e| e.to_string())
 }
 
 #[derive(Clone)]
@@ -521,7 +528,6 @@ struct Run {
 
 impl Run {
     fn load(script: &Script, libraries: &Libraries) -> Run {
-        let source = fs::read_to_string(root().join(&script.page)).unwrap();
         let prelude =
             script.prelude.as_ref().map(|p| Prelude::parse(&fs::read_to_string(root().join(p)).unwrap()).unwrap());
         let options = Options {
@@ -532,7 +538,7 @@ impl Run {
             lints: false,
             pixels: false,
         };
-        let mut document = compile(&source, &options).unwrap().document;
+        let mut document = document_of(&script.page, &options).unwrap();
         script.older.iter().for_each(|(key, values)| set_as_older_pages_have_it(&mut document, *key, values));
         script.unsaid.iter().for_each(|(key, values)| leave_out_as_older_pages_do(&mut document, *key, values));
         for (name, value) in &script.first {

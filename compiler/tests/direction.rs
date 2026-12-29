@@ -7,6 +7,8 @@ use loom_page::look::{Font, NamedFont, Theme};
 use loom_page::view::{Logic, View};
 use loom_page::{Document, PropKey, Record, Value};
 
+mod older;
+
 fn theme(right_to_left: bool) -> Theme {
     let body = Font { family: "".into(), size: 16.0, weight: 400, flags: 0 };
     let mut theme = Theme { right_to_left, ..Theme::default() };
@@ -27,7 +29,8 @@ fn opened_at(source: &str, width: f64, height: f64, right_to_left: bool) -> View
 }
 
 fn old_opened_at(source: &str, width: f64, height: f64, right_to_left: bool) -> View {
-    drawn(old_compiled(source).unwrap(), width, height, right_to_left)
+    let document = older::page("direction", source).unwrap_or_else(|_| old_compiled(source).unwrap());
+    drawn(document, width, height, right_to_left)
 }
 
 fn old_compiled(source: &str) -> Result<Document, CompileError> {

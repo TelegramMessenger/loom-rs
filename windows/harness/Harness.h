@@ -132,6 +132,7 @@ typedef struct LoomWindowsRestyle {
 LoomString loom_windows_error(void);
 
 LoomWindowsSession* loom_windows_open(LoomString source, double width, double height, double scale);
+LoomWindowsSession* loom_windows_load(void const* page, size_t size, double width, double height, double scale);
 void loom_windows_close(LoomWindowsSession* session);
 
 bool loom_windows_update(LoomWindowsSession* session, double now);

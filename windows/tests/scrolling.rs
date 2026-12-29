@@ -13,6 +13,8 @@ use loom_windows::{
     Bars, Picture, Push, Sample, Scrolling, Session, Until, compare_near, set_settles, software_adapter,
 };
 
+mod older;
+
 const WIDTH: f64 = 360.0;
 const HEIGHT: f64 = 600.0;
 const TOLERANCE: u8 = 2;
@@ -502,7 +504,7 @@ fn a_fixed_header_of_an_old_page_is_never_pushed_away() {
     }
 }
 "##;
-    let mut session = Session::open(page, WIDTH, HEIGHT, 1.5).unwrap();
+    let mut session = older::open("drawing_scrolling", page, [WIDTH, HEIGHT], 1.5).unwrap();
     let list = session.scroll_index(0).unwrap();
     let mut failures = Vec::new();
     for to in [0.0, 500.0, 600.0, 1_100.0, 20_000.0] {

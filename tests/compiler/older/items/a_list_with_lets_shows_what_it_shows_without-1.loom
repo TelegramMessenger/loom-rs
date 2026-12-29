@@ -1,0 +1,11 @@
+import scroll
+state chats = []
+on jump(id) { scroll.to(id, "top") }
+ScrollView {
+    List(spacing: 0) {
+        for c in chats key c.id {
+            if c.head { Text("head \(c.id)").frame(height: 24).id("r\(c.id)").sticky(c.head) }
+            else { Text("row \(c.id)").frame(height: 20 + c.id % 5 * 9).id("r\(c.id)").sticky(c.id % 31 == 0) }
+        }
+    }
+}

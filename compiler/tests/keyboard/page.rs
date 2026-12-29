@@ -17,6 +17,7 @@ use loom_page::pointer::{ALT, COMMAND, CONTROL, FOCUSES, SHIFT};
 use loom_page::view::{Event, Logic, To, View, WHOLE};
 use loom_page::{Document, LongList, Value};
 
+use crate::older;
 use crate::spoken::Mirror;
 
 #[derive(Clone, Default)]
@@ -97,6 +98,9 @@ fn compiled(source: &str) -> Document {
     if source.contains("component Page") {
         let options = next::Options { component: Some("Page"), ..next::Options::default() };
         return next::compile(source, &options).unwrap_or_else(|e| panic!("{e}\n{source}")).document;
+    }
+    if let Ok(document) = older::page("keyboard", source) {
+        return document;
     }
     let mut libraries = Libraries::standard();
     let ui = fs::read_to_string(root().join("tests/compiler/libraries/ui.json")).unwrap();

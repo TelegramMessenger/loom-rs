@@ -1,0 +1,5 @@
+state on = false
+
+VStack {
+    Rect().frame(width: 40, height: 30).background("#ffcc80").keyframes(background: ["#ff0000", "#00ff00"], width: [40, 80], duration: 1, restart: on)
+}.padding(10)

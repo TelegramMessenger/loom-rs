@@ -1,0 +1,7 @@
+title "Overlap"
+import api
+import time
+state rows = []
+state log = []
+exclusive on load(id) { let v = await api.fetch(id) }
+VStack { Text("x").id("a").onTap { emit("load", 1) }; Text("y").id("b").onTap { emit("load", 2) } }

@@ -1,0 +1,14 @@
+title "Overlap"
+import api
+import time
+state rows = []
+state log = []
+exclusive on load(n) {
+    if n > 0 {
+        emit("load", n - 1)
+    }
+    log.append(n)
+let v = await api.fetch(n)
+    log.append("after \(n)")
+}
+Text("x")

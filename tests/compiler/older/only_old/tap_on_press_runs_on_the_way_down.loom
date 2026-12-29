@@ -1,0 +1,2 @@
+state n = 0
+VStack { Rectangle().frame(width: 100, height: 50).id("a").tapOnPress().onTap { n = n + 1 } }

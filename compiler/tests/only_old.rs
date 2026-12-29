@@ -1,10 +1,8 @@
 use std::cell::Cell;
-use std::fs;
-use std::path::Path;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use loom_compiler::libraries::{Libraries, Library};
+use loom_compiler::libraries::Libraries;
 use loom_compiler::{Options, compile};
 use loom_page::drawing::{Content, Kind, Look, Text};
 use loom_page::host::{Format, Host};
@@ -13,6 +11,8 @@ use loom_page::look::Theme;
 use loom_page::pointer::{CONTROL, DOWN, LEFT, MOUSE, MOVE, Pointer, RIGHT, SHIFT, UP};
 use loom_page::view::{Event, Logic, View};
 use loom_page::{Document, LongList, PropValue, Record, Value, json};
+
+mod older;
 
 struct Measurer;
 
@@ -60,6 +60,10 @@ thread_local! {
 }
 
 fn compiled(source: &str) -> Document {
+    older::page("only_old", source).unwrap_or_else(|_| from_the_old_compiler(source))
+}
+
+fn from_the_old_compiler(source: &str) -> Document {
     let libraries = Libraries::standard();
     let options =
         Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false, pixels: false };
@@ -251,12 +255,7 @@ VStack(spacing: 0) {
 }
 
 fn with_awaits(source: &str) -> View {
-    let mut libraries = Libraries::standard();
-    let manifest = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/runtime/libraries/api.json");
-    libraries.declare(Library::from_json(&fs::read_to_string(manifest).unwrap()).unwrap());
-    let options =
-        Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false, pixels: false };
-    let document = compile(source, &options).unwrap_or_else(|e| panic!("{e:?}")).document;
+    let document = compiled(source);
     let mut view = View::new(Arc::new(Logic::prepare(&document)), document);
     view.update(10.0);
     view

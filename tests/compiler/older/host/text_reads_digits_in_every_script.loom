@@ -1,0 +1,4 @@
+title "Host"
+import api
+import text
+VStack { Text(text.withoutEmoji("a 🫩")) }

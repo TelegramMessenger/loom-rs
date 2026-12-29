@@ -1,0 +1,9 @@
+title "Ripples"
+import app
+state on = false
+on flip() { on = !on }
+VStack(spacing: 0) {
+    Rect().frame(width: 100, height: 20).id("plain").sheen()
+Rect().frame(width: 100, height: 20).id("tab").sheen(on ? "lightButtonBgOver" : "windowBgOver")
+Rect().frame(width: 100, height: 20).id("none")
+}

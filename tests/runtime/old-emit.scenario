@@ -1,4 +1,4 @@
-page tests/runtime/pages/old-emit.loom
+page tests/compiler/older/runtime/emit.page
 send first [1]
 send deep [0]
 send pair [1]

@@ -1,0 +1,4 @@
+Scene3D(perspective: 600) {
+    Rect().frame(width: 50, height: 40)
+    Rect().frame(width: 20, height: 20)
+}

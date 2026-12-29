@@ -1,0 +1,7 @@
+import scroll
+on jump(n, edge) { scroll.to("rows", n, edge) }
+ScrollView {
+    List(spacing: 0) {
+        for n in range(1000) key n { Text("row \(n)").frame(height: 40 + n % 7 * 13 + (n > 500 ? 60 : 0)) }
+    }.id("rows")
+}

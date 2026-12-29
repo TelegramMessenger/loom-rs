@@ -1,0 +1,22 @@
+import api
+title "Mixed"
+state chats = []
+state gap = 4
+ScrollView {
+    VStack(spacing: 0) {
+        Text("above the list").frame(height: 120)
+        List(spacing: gap) {
+            for c in chats key c.id {
+                if c.head {
+                    Text("head \(c.id)").frame(height: 30).section(true)
+                } else {
+                    Text("row \(c.text)").frame(height: 20 + c.id % 5 * 9).id("r\(c.id)")
+                }
+            }.onMove {
+                emit("moved", from, to)
+                let done = await api.confirm("", "")
+            }
+        }.id("list")
+        Text("below the list").frame(height: 300)
+    }
+}

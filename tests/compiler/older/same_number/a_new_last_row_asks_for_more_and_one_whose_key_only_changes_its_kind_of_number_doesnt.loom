@@ -1,0 +1,6 @@
+title "Numbers"
+import api
+import time
+state rows = []
+on loadMore(id) { emit("more") }
+ScrollView { VStack { for r in rows key r { Text("a").loadMore(id: "row") } } }

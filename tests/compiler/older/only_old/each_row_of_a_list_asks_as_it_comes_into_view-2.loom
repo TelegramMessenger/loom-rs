@@ -1,0 +1,4 @@
+title "Rows"
+state asked = 0
+on loadMore(id) { asked = asked + 1 }
+ScrollView { List { for i in range(1000) key i - i % 2 { Text("\(i)").frame(height: 50).loadMore(threshold: 100) } } }

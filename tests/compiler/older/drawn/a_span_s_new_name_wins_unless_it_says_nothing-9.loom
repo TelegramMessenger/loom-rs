@@ -1,0 +1,1 @@
+Text(spans: [["text": "a", "strikethrough": true, "strike": false]]).fontWeight("light")

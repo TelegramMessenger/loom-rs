@@ -6,6 +6,8 @@ use loom_page::look::Theme;
 use loom_page::view::{Logic, View};
 use loom_page::{Document, Value};
 
+mod older;
+
 fn old_compiled(source: &str) -> Result<Document, String> {
     let libraries = Libraries::standard();
     let options =
@@ -31,7 +33,7 @@ fn opened(source: &str, theme: Theme) -> View {
 }
 
 fn old_opened(source: &str, theme: Theme) -> View {
-    shown(old_compiled(source).unwrap(), theme)
+    shown(older::page("materials", source).unwrap(), theme)
 }
 
 fn shown(document: Document, theme: Theme) -> View {

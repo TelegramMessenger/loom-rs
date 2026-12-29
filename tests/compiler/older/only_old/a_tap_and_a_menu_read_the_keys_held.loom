@@ -1,0 +1,7 @@
+state tapped = ""
+state opened = ""
+state plain = 0
+VStack {
+    Rect().frame(width: 100, height: 50).id("a").onTap { tapped = join(modifiers, "+") }.onMenu { opened = join(modifiers, "+") }
+    Rect().frame(width: 100, height: 50).id("b").onTap { plain = plain + 1 }
+}

@@ -1,0 +1,5 @@
+state on = false
+
+VStack {
+    Rect("M0 0 L40 0 L40 30 L0 30 Z").frame(width: 40, height: 30).border("#000000", width: 2).keyframes(strokeStart: [0, 0.3], strokeEnd: [0.2, 1], duration: 0.5, restart: on)
+}.padding(10)

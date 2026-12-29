@@ -1,0 +1,7 @@
+state on = false
+ZStack(alignment: .topLeading) {
+    Rect().fill("#ffffff").frame(width: 200, height: 120)
+    VStack {
+        HStack { }.frame(width: 120, height: 48).background("#e53935").shadow(color: "#000000", radius: 12, y: 4, opacity: on ? 1 : 0).animation(spring: 0.3, bounce: 0.6)
+    }.padding(leading: 40, top: 32)
+}

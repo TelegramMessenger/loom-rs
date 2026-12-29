@@ -1,0 +1,4 @@
+title "Sends"
+state name = ""
+on fieldKey(key, id, send) { emit("heard", send) }
+VStack { TextField("", text: $name).id("name") }

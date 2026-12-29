@@ -291,6 +291,13 @@ struct RawPicture {
 unsafe extern "C" {
     fn loom_windows_error() -> LoomString;
     fn loom_windows_open(source: LoomString, width: f64, height: f64, scale: f64) -> *mut LoomWindowsSession;
+    fn loom_windows_load(
+        page: *const c_void,
+        size: usize,
+        width: f64,
+        height: f64,
+        scale: f64,
+    ) -> *mut LoomWindowsSession;
     fn loom_windows_close(session: *mut LoomWindowsSession);
     fn loom_windows_update(session: *mut LoomWindowsSession, now: f64) -> bool;
     fn loom_windows_set(session: *mut LoomWindowsSession, name: LoomString, value: *const LoomValue) -> bool;
@@ -556,6 +563,11 @@ pub struct Session {
 impl Session {
     pub fn open(source: &str, width: f64, height: f64, scale: f64) -> Result<Session, String> {
         let raw = unsafe { loom_windows_open(text(source), width, height, scale) };
+        NonNull::new(raw).map(|raw| Session { raw }).ok_or_else(error)
+    }
+
+    pub fn load(page: &[u8], width: f64, height: f64, scale: f64) -> Result<Session, String> {
+        let raw = unsafe { loom_windows_load(page.as_ptr().cast(), page.len(), width, height, scale) };
         NonNull::new(raw).map(|raw| Session { raw }).ok_or_else(error)
     }
 

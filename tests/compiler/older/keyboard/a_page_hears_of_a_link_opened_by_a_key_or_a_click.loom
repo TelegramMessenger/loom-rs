@@ -1,0 +1,6 @@
+state log = []
+VStack {
+    Text { Span("one").link("https://a.b") }.id("one")
+    Text { Span("two").link("https://c.d") }.id("two")
+}
+on link(url) { log.append(url) }

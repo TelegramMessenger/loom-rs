@@ -1,0 +1,13 @@
+import api
+import time
+state log = []
+exclusive on load(id) {
+    let v = await api.fetch(id)
+    log.append(v)
+}
+exclusive on stop() {
+    time.cancelAwaits()
+    let v = await api.fetch(0)
+    log.append(v)
+}
+Text("x")

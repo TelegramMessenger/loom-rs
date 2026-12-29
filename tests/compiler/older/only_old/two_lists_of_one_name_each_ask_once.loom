@@ -1,0 +1,11 @@
+title "Two lists"
+state asked = 0
+state hasFirst = true
+on loadMore(id) { asked = asked + 1 }
+on turn() { hasFirst = !hasFirst }
+ScrollView {
+    VStack(spacing: 0) {
+        if hasFirst { List { for i in range(40) key i { Text("\(i)").frame(height: 50) } }.loadMore(token: "a") }
+        List { for i in range(40) key i { Text("\(i)").frame(height: 50) } }.loadMore(token: "b")
+    }
+}

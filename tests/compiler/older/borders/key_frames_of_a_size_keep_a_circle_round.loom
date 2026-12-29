@@ -1,0 +1,6 @@
+ZStack(alignment: .topLeading) {
+            Circle().frame(width: 12, height: 12).keyframes(width: [4, 12, 20], height: [4, 12, 20], duration: 1)
+            Circle().frame(width: 10, height: 10).keyframes(height: [10, 30], duration: 1)
+            Rect().cornerRadius(2).frame(width: 10, height: 10).keyframes(width: [10, 30], duration: 1)
+            Rect().cornerRadius(99).frame(width: 10, height: 10).keyframes(width: [10, 30], height: [10, 20], duration: 1)
+        }

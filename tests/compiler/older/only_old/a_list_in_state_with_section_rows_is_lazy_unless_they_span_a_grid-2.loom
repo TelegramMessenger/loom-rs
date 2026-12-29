@@ -1,0 +1,9 @@
+title "Sections"
+state chats = []
+ScrollView {
+    LazyGrid(columns: 2) {
+        for c in chats key c.id {
+            Text("row \(c.n)").frame(height: 40).section(c.n % 10 == 0)
+        }
+    }
+}

@@ -1,0 +1,6 @@
+import api
+state user = ""
+state title = ""
+state feed = 0 from api.feed(user)
+on first() { title = "feed \(feed)" }
+Text(api.lookup(user))

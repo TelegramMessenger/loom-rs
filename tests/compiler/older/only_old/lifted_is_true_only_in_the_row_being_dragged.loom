@@ -1,0 +1,6 @@
+state a = [1, 2]
+state b = [1, 2]
+VStack(spacing: 0) {
+    for r in a key r { Text(lifted ? "up" : "a \(r)").frame(width: 200, height: 40).id("a-\(r)") }.onMove { }
+    for r in b key r { Text(lifted ? "up" : "b \(r)").frame(width: 200, height: 40).id("b-\(r)") }.onMove { }
+}

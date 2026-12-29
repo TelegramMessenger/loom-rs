@@ -1,0 +1,15 @@
+
+import ui
+state log = []
+state code = ""
+VStack {
+    TextField("Code", text: $code).id("code")
+    HStack { TextField("Other", text: $code) }.id("row")
+    Text("Not a field").id("text")
+}
+on key(name) { log.append("key " + name) }
+on keyUp(name) { log.append("up " + name) }
+on fieldKey(name, id, send, mods) {
+    log.append([name, id, send, mods])
+    if name == "tab" { ui.pass() }
+}

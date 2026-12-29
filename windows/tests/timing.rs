@@ -3,7 +3,10 @@
 use loom_engine::ffi::{LOOM_VALUE_BOOL, LoomValue, LoomValueAs};
 use loom_windows::{Session, next_frame, now, refresh_period, utc_at};
 
+mod older;
+
 const POINT: f64 = 0.1;
+const SIZE: [f64; 2] = [400.0, 100.0];
 
 fn steady() -> f64 {
     let mut last = refresh_period();
@@ -171,7 +174,11 @@ struct Outcome {
 }
 
 fn play(case: &Case, page: &str) -> Outcome {
-    let mut session = Session::open(page, 400.0, 100.0, 1.0).unwrap();
+    let mut session = if page.starts_with("title") {
+        older::open("drawing_timing", page, SIZE, 1.0).unwrap()
+    } else {
+        Session::open(page, SIZE[0], SIZE[1], 1.0).unwrap()
+    };
     session.update(now()).unwrap();
     let period = steady();
     assert!(session.live(0.4), "{}: the clock did not anchor", case.name);

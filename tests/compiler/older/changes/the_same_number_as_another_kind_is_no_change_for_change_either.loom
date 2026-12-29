@@ -1,0 +1,10 @@
+title "Changes"
+import api
+import time
+state log = ""
+state user = "a"
+state feed = 0 from api.feed(user)
+state other = 0 from api.feed("b")
+on feedChanged(old, new) { log = "\(log)[\(old) to \(new), \(feed)]" }
+on change(name) { log = "\(log)<\(name)>" }
+Text("x")
