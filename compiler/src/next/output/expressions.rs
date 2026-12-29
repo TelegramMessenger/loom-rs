@@ -402,7 +402,7 @@ impl<'a> Writer<'a> {
         parts.iter().try_for_each(|part| self.emit(part, scope, code))
     }
 
-    fn gather(&mut self, start: usize, parts: usize, instr: Instr, code: &mut Vec<Instr>) {
+    pub(super) fn gather(&mut self, start: usize, parts: usize, instr: Instr, code: &mut Vec<Instr>) {
         let is_fixed = code.len() == start + parts && code[start..].iter().all(|part| matches!(part, Instr::Push(_)));
         code.push(instr);
         if is_fixed && let Some(value) = self.folded(&code[start..]) {

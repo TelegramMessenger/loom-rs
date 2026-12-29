@@ -1,8 +1,9 @@
 use loom_page::drawing::Content;
+use loom_page::file;
 
 use crate::kept::Kept;
 use crate::shown::Shown;
-use crate::written::{page, whole, why_not, why_not_whole};
+use crate::written::{document, drawn, page, whole, why_not, why_not_whole};
 
 const TEXT: &str = "Text(words)";
 const BOX: &str = "Rectangle()";
@@ -312,6 +313,41 @@ fn a_material_that_cannot_stand_there_yet_is_named() {
         let why = why_not(&format!("Text(words){modifier}"));
         assert!(why.ends_with(" A material here can't be compiled"), "{modifier}: {why}");
     }
+}
+
+#[test]
+fn a_color_takes_its_saturation_and_lightness_from_0_to_1() {
+    let filled = |color: &str| {
+        let page = document(&format!(
+            "let night = color(h: 230, s: 0.45, l: 0.6)
+            func dimmed(by: number) -> color = color(h: 230, s: 0.45, l: 1 - by)
+            component Main {{ state hue = 230 state part = 0.45 state light = 0.6 state all = 1
+            Rectangle().fill({color}) }}"
+        ));
+        let read = file::read(&file::write(&page)).unwrap();
+        let drawn = drawn(read);
+        drawn.trim_end().rsplit_once("background #ff").unwrap_or_else(|| panic!("{color}: {drawn}")).1.to_owned()
+    };
+    for color in [
+        "color(h: 230, s: 0.45, l: 0.6)",
+        "night",
+        "color(h: hue, s: 0.45, l: 0.6)",
+        "color(h: 230, s: part, l: 0.6)",
+        "color(h: 230, s: 0.45, l: light)",
+        "color(h: hue, s: part, l: light)",
+        "color(h: hue, s: hue > 200 ? part : 0.1, l: hue > 200 ? light : 0.1)",
+        "dimmed(by: 0.4)",
+        "dimmed(by: 1 - light)",
+    ] {
+        assert_eq!(filled(color), "6b7ac7", "{color}");
+    }
+    for color in ["color(h: 0, s: 1, l: 0.5)", "color(h: 0, s: all, l: 0.5)"] {
+        assert_eq!(filled(color), "ff0000", "{color}");
+    }
+    for color in ["color(h: 0, s: 50, l: 0.5)", "color(h: 0, s: all * 50, l: 0.5)"] {
+        assert_eq!(filled(color), "ff0000", "more than 1 counts as 1, as in `.opacity(50)`: {color}");
+    }
+    assert_eq!(page("Rectangle().fill(color(h: 230, s: 0.45, l: 0.6))").exprs.len(), 0);
 }
 
 #[test]

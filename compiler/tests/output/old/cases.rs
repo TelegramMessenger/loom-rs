@@ -119,7 +119,7 @@ pub fn every_line_and_color_has_its_old_name(book: &mut Book) {
     let sides = [("full", "outer"), ("inner", "inner")];
     each(book, BOX, ".border(.outline, background: ._)", ".border(.outline, width: 1, background: ._)", &sides);
     book.drawings(&[
-        ("Rectangle().fill(color(h: 120, s: 0.5, l: 0.25))", "Rect().fill(hsl(120, 0.5, 0.25))"),
+        ("Rectangle().fill(color(h: 120, s: 0.5, l: 0.25))", "Rect().fill(hsl(120, 50, 25))"),
         (
             "Path(\"M0 0L10 10\").stroke(.accent, from: part, to: 1)",
             "Path(\"M0 0L10 10\").border(.accent, width: 1).stroke(start: part, end: 1)",

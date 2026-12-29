@@ -55,9 +55,13 @@ impl<'a> Writer<'a> {
                 code.push(Instr::Host(self.app_function("time.dateParts"), count));
                 return Ok(true);
             }
+            ("color", 1) => {
+                self.hue(given, scope, code)?;
+                return Ok(true);
+            }
             ("color", _) | ("opacity", _) => {
                 let count = self.passed(given, scope, code)?;
-                code.push(Instr::Call(if form == 1 { Builtin::Hsl } else { Builtin::Color }, count));
+                code.push(Instr::Call(Builtin::Color, count));
                 return Ok(true);
             }
             ("delay", _) => {
@@ -96,6 +100,19 @@ impl<'a> Writer<'a> {
         let shared = self.intern(shared);
         code.push(self.inner(Instr::Apply(shared, count), e.place));
         Ok(true)
+    }
+
+    fn hue(&mut self, given: &'a [Option<Expr>], scope: &Scope<'a>, code: &mut Vec<Instr>) -> Result<()> {
+        let [Some(hue), Some(saturation), Some(lightness)] = given else { return Ok(()) };
+        self.emit(hue, scope, code)?;
+        for part in [saturation, lightness] {
+            let start = code.len();
+            self.emit(part, scope, code)?;
+            code.push(Instr::Push(Value::Double(100.0)));
+            self.gather(start, 2, Instr::Binary(BinaryOp::Mul), code);
+        }
+        code.push(Instr::Call(Builtin::Hsl, 3));
+        Ok(())
     }
 
     fn delayed(&mut self, given: &'a [Option<Expr>], scope: &Scope<'a>, code: &mut Vec<Instr>) -> Result<()> {

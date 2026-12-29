@@ -70,7 +70,7 @@ Rect 0
     BorderWidth Int(1)
 
 == the drawing of Rectangle().fill(color(h: 120, s: 0.5, l: 0.25))
-0 0, 400 x 600 Group: background #ff010101
+0 0, 400 x 600 Group: background #ff206020
 
 == the drawing of Path("M0 0L10 10").stroke(.accent, from: part, to: 1)
 0 0, 400 x 600 Path: steps [0, 1] points [(0.0, 0.0), (10.0, 10.0)], line width 1.0, line from 0.25, line #ff010101
