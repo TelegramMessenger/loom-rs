@@ -1,4 +1,5 @@
-use std::mem;
+use std::collections::HashSet;
+use std::{mem, ptr};
 
 use loom_page::{BinaryOp, Builtin, Instr, Prop, PropKey, PropValue, Value};
 
@@ -9,6 +10,7 @@ use super::made::given;
 use super::modifiers::Set;
 use super::scope::{Bound, Scope};
 use super::{Result, Writer, later};
+use crate::next::place::Place;
 
 const SIDES: [&str; 4] = ["top", "bottom", "leading", "trailing"];
 const CORNERS: [(&str, [&str; 2]); 2] =
@@ -290,12 +292,47 @@ impl<'a> Writer<'a> {
             let end = self.given_code(set, "to")?.unwrap_or_else(|| push(Value::Int(1)));
             props.push(Prop::new(PropKey::Stroke, self.gathered(vec![("start", start), ("end", end)])));
         }
+        let refused = |place| Err(later(place, "A dash of more than two numbers"));
+        if let Some((Written::Expr(dash), scope)) = set.get("dash")
+            && let Some(place) = self.longer_than_two(dash, scope, &mut HashSet::new())
+        {
+            return refused(place);
+        }
         for (name, key) in [("cap", PropKey::LineCap), ("join", PropKey::LineJoin), ("dash", PropKey::Dash)] {
             if let Some(code) = self.given_code(set, name)? {
-                props.push(Prop::new(key, self.settled(code)));
+                let value = self.settled(code);
+                if let (PropKey::Dash, PropValue::Constant(dash)) = (key, &value)
+                    && let Some((Written::Expr(e), _)) = set.get(name)
+                    && is_long_dash(dash)
+                {
+                    return refused(e.place);
+                }
+                props.push(Prop::new(key, value));
             }
         }
         Ok(())
+    }
+
+    fn longer_than_two(&self, e: &'a Expr, scope: &Scope<'a>, seen: &mut HashSet<*const Expr>) -> Option<Place> {
+        let (e, scope) = self.resolved(e, scope);
+        if !seen.insert(ptr::from_ref(e)) {
+            return None;
+        }
+        match &e.kind {
+            ExprKind::List(all) => (all.len() > 2).then_some(e.place),
+            ExprKind::Local(local) => match scope.bound(*local) {
+                Some(Bound::Fixed(dash)) if is_long_dash(&dash) => Some(e.place),
+                _ => None,
+            },
+            ExprKind::Choose { then, otherwise, .. } => {
+                self.longer_than_two(then, &scope, seen).or_else(|| self.longer_than_two(otherwise, &scope, seen))
+            }
+            ExprKind::Switch(switch) => {
+                let mut bodies = switch.cases.iter().map(|case| &case.body).chain(&switch.otherwise);
+                bodies.find_map(|body| self.longer_than_two(body, &scope, seen))
+            }
+            _ => None,
+        }
     }
 
     fn corners(&mut self, set: &Set<'a>, props: &mut Vec<Prop>) -> Result<()> {
@@ -630,4 +667,8 @@ impl<'a> Writer<'a> {
             _ => Err(later(e.place, "A transition that is worked out")),
         }
     }
+}
+
+fn is_long_dash(dash: &Value) -> bool {
+    dash.as_list().is_some_and(|numbers| numbers.len() > 2)
 }

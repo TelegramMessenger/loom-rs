@@ -217,6 +217,60 @@ fn what_a_modifier_cannot_do_yet_is_named() {
 }
 
 #[test]
+fn a_dash_of_more_than_two_numbers_is_refused() {
+    let dashed = |dash: &str| {
+        format!(
+            "enum Line {{ whole, cut }}
+            let long = [10, 6, 5]
+            component Main {{
+                state on = false
+                state line: Line = .whole
+                let twice = [1, 2, 3]
+                Rectangle().stroke(#ff0000, width: 2, dash: {dash})
+                Path(\"M0 0 L9 9\").stroke(#ff0000, dash: {dash})
+            }}"
+        )
+    };
+    for (dash, at) in [
+        ("[10, 6, 5]", 0),
+        ("on ? [4, 2] : [10, 6, 5]", 14),
+        ("on ? [10, 6, 5] : [4, 2]", 5),
+        ("on ? twice : [4, 2]", 5),
+        ("switch line { case .whole: [4] case .cut: [4, 4, 4] }", 42),
+        ("switch line { case .whole: [4] else: [4, 4, 4] }", 37),
+    ] {
+        let why = why_not_whole(&dashed(dash));
+        let column = 61 + at;
+        assert_eq!(why, format!("17:{column} A dash of more than two numbers can't be compiled"), "{dash}");
+    }
+    for dash in ["long", "on ? [4, 2] : long", "twice", "[10, 6] + [5]"] {
+        let why = why_not_whole(&dashed(dash));
+        assert!(why.ends_with(" A dash of more than two numbers can't be compiled"), "{dash}: {why}");
+    }
+    for dash in ["[]", "[4]", "[10, 6]", "on ? [4, 2] : [10]", "[10] + [6]", "[long.count(), twice.count()]"] {
+        whole(&dashed(dash));
+    }
+}
+
+#[test]
+fn a_dash_behind_many_lets_is_looked_at_once() {
+    let lets: String = (1..60).map(|n| format!("let d{n} = on ? d{} : d{}\n", n - 1, n - 1)).collect();
+    let page = |first: &str| {
+        format!(
+            "component Main {{
+                state on = false
+                let d0 = [on ? 1 : 2, 3{first}]
+                {lets}
+                Rectangle().stroke(#ff0000, dash: d59)
+            }}"
+        )
+    };
+    whole(&page(""));
+    let why = why_not_whole(&page(", 4"));
+    assert!(why.ends_with(" A dash of more than two numbers can't be compiled"), "{why}");
+}
+
+#[test]
 fn a_modifier_that_says_nothing_is_a_mistake() {
     let nothing = |name: &str| format!(" `.{name}()` needs a value. Leave it out if it has none");
     for (view, name) in [

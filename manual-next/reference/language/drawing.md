@@ -188,7 +188,7 @@ What a shape is filled with. Other views have a `.background`.
 
 The line around a shape, or along a path. It takes a color, and [no gradient](../../instead.md#drawing).
 
-- `dash: [4, 2]` draws 4 points and leaves out 2.
+- `dash: [4, 2]` draws 4 points and leaves out 2, and `dash: [4]` leaves out 4 as well. More numbers [don't work](../../instead.md#drawing).
 - `cap:` is how the line ends, and `join:` how its corners look.
 - `from:` and `to:` draw only a part, from 0 to 1 of the length. A path that is drawn bit by bit animates `to:`. On a `Circle` or a `Rectangle` they [don't work](../../instead.md#drawing).
 

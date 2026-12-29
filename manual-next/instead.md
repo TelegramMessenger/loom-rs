@@ -98,6 +98,7 @@ To put one child of a `ZStack` above the others, write it last.
 | `Text("Tea").foreground(.linear([.accent, .warning]))` | One color. A gradient goes into `.background` and `.fill`. |
 | `Text("Tea").border(.linear([.accent, .warning]))` | One color, or a view with the gradient behind one that is a little smaller |
 | `Circle().stroke(.linear([.accent, .warning]))` | One color |
+| `Circle().stroke(.accent, dash: [10, 6, 5])` | One or two numbers |
 | `Text("Tea").background(.card, hover: .linear([.accent, .warning]))` | One color for `hover:` and `press:` |
 | `Text("Tea").border(.material(.menu, else: .card))` | A material goes only into `.background` and `.fill`, and not into `hover:` and `press:` |
 | `Text("Tea").background(.material(.menu, else: .linear([.accent, .card])))` | One color after `else:` |

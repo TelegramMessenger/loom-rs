@@ -367,7 +367,7 @@ const PARTLY: [Partly; 35] = [
     ),
     partly(
         ".stroke",
-        "a gradient or a material, or a part of a `Rectangle` or `Circle`",
+        "a gradient or a material, a dash of more than two numbers, or a part of a `Rectangle` or `Circle`",
         &[
             ("A gradient here", &[".linear(", ".radial(", ".conic("]),
             ("A material here", &[".material("]),

@@ -115,7 +115,7 @@ An **instance** is a component where it stands on the page: two rows are two ins
 | --- | --- | --- |
 | `.background` | Behind the view, or behind a run of text | a gradient or a material for `hover:` and `press:`, behind a `Path`, or beside `.fill` |
 | `.fill` | What a shape is filled with | |
-| `.stroke` | The line around a shape, or a part of it | a gradient or a material, or a part of a `Rectangle` or `Circle` |
+| `.stroke` | The line around a shape, or a part of it | a gradient or a material, a dash of more than two numbers, or a part of a `Rectangle` or `Circle` |
 | `.border` | A line inside the frame | a gradient or a material, or beside `.stroke` |
 | `.cornerRadius` | Round corners | |
 | `.clip` | To the frame and its corners, or that much less | |
