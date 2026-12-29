@@ -24,6 +24,12 @@ Loom is a UI engine for apps. A page is a `.loom` file: what it shows, what it r
 - [Functions](reference/language/functions.md)
 - [Types that come with it](reference/language/types.md)
 
+## Around a page
+
+- [Set up your editor](tutorials/editor.md): colors, mistakes while you type, and completion
+- [`loom.json`](reference/loom-json.md): what the editor reads about a folder of pages
+- [Put a page in a XAML app from C#](how-to/embed-from-csharp.md)
+
 ## How to read it
 
 **A sample** is a whole page if it has a `component`. If not, it stands in one:
