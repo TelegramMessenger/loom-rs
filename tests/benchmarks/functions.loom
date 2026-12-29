@@ -1,29 +1,39 @@
-title "Functions"
-state out = []
-state total = 0
+// converted
+type E { x: int, y: int }
+type Q { u: int, w: int }
 
-func sq(x) = x * x
-func hyp(a, b) {
+func sq(x: int) -> int = x * x
+
+func hyp(a: int, b: int) -> number {
     let s = sq(a) + sq(b)
     return sqrt(s)
 }
-func fact(n) = n <= 1 ? 1 : n * fact(n - 1)
-func gcd(a, b) = b == 0 ? a : gcd(b, a % b)
-func pick(e) = e.x > 3 ? [e.x, e.y] : [0, e.y]
-func shaped(e, k) {
-    let q = k > 1 ? [u: e.x, w: k] : [u: 0, w: e.y]
+
+func fact(n: int) -> int = n <= 1 ? 1 : n * fact(n - 1)
+func gcd(a: int, b: int) -> int = b == 0 ? a : gcd(b, a % b)
+func pick(e: E) -> [int] = e.x > 3 ? [e.x, e.y] : [0, e.y]
+
+func shaped(e: E, k: int) -> int {
+    let q = k > 1 ? Q(u: e.x, w: k) : Q(u: 0, w: e.y)
     return q.u * 2 + q.w
 }
 
-on step(n) {
-    out = [
-        map(range(1, 15), i => fact(i)),
-        map(range(40), i => hyp(i, n % 9)),
-        map(range(40), i => gcd(i * 7 + n, 360)),
-        map(range(40), i => pick([x: i % 6, y: i])),
-        reduce(range(60), [0, 0], (s, i) => [s[0] + i, s[1] + shaped([x: i, y: n], i % 3)])
-    ]
-    total = sum(out[0]) % 1000 + sum(out[2]) + out[4][1]
-}
+type Out { facts: [int], hyps: [number], gcds: [int], picks: [[int]], sums: [int] }
 
-Text("\(total)")
+component Functions {
+    state out = Out(facts: [], hyps: [], gcds: [], picks: [], sums: [])
+    state total = 0
+
+    public func step(n: int) {
+        out = Out(
+            facts: range(1, 15).map(i => fact(i)),
+            hyps: range(40).map(i => hyp(i, n % 9)),
+            gcds: range(40).map(i => gcd(i * 7 + n, 360)),
+            picks: range(40).map(i => pick(E(x: i % 6, y: i))),
+            sums: range(60).reduce([0, 0], (s, i) => [s[0] + i, s[1] + shaped(E(x: i, y: n), i % 3)])
+        )
+        total = out.facts.sum() % 1000 + out.gcds.sum() + out.sums[1]
+    }
+
+    Text("\(total)")
+}

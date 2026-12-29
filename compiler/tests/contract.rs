@@ -434,11 +434,17 @@ fn every_page_has_a_contract() {
                 prelude: prelude.as_ref(),
                 libraries: &libraries,
                 resolver: None,
-                source_id: None,
+                source_id: path.to_str(),
                 lints: false,
                 pixels: false,
             };
-            let Ok(compiled) = compile(&source, &options) else { continue };
+            let compiled = match compile(&source, &options) {
+                Ok(compiled) => compiled,
+                Err(error) => {
+                    assert!(!next::is_converted(&source), "{}: {error}", path.display());
+                    continue;
+                }
+            };
             if next::is_converted(&source) {
                 let options = next::Options::of(&options, None).unwrap();
                 let found = next::contract(&source, &options).unwrap_or_else(|e| panic!("{}: {e}", path.display()));

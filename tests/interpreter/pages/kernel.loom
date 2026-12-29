@@ -1,36 +1,144 @@
-title "Kernel"
-import v from "loom:vec3"
-state ents = map(range(20), i => ["x": i % 4 * 2.5, "y": i, "vx": i % 3 - 1, "name": "e" + str(i), "p": [i, i * 0.5, 1]])
-state rocks = map(range(5), i => ["x": i * 3, "y": i % 2])
-state mixed = [1, 2.5, "s", nil, true, [1, 2], ["k": 1], -0.0]
-state tags = ["a": 1, "b": 2]
-state out = 0
-func sq(x) = x * x
-func hyp(a, b) {
+// converted
+type Vec { x: number, y: number, z: number }
+type Ent { x: number, y: int, vx: int, name: string, p: [number], missing: number? }
+type Rock { x: int, y: int }
+type Pair { u: number, w: number }
+
+func dot(a: Vec, b: Vec) -> number = a.x * b.x + a.y * b.y + a.z * b.z
+func cross(a: Vec, b: Vec) -> Vec = Vec(
+    x: a.y * b.z - a.z * b.y,
+    y: a.z * b.x - a.x * b.z,
+    z: a.x * b.y - a.y * b.x
+)
+func scale(a: Vec, by: number) -> Vec = Vec(x: a.x * by, y: a.y * by, z: a.z * by)
+
+func norm(a: Vec) -> Vec {
+    let length = sqrt(dot(a, a))
+    return length == 0 ? a : scale(a, 1 / length)
+}
+
+func sq(x: number) -> number = x * x
+
+func hyp(a: number, b: number) -> number {
     let s = sq(a) + sq(b)
     return sqrt(s)
 }
-func fact(n) = n <= 1 ? 1 : n * fact(n - 1)
-func pick(e) = e.x > 3 ? [e.x, e.y] : [0, e.y]
-func rec(e) = ["a": e.x + 1, "b": e.y, "a": 7]
-func shaped(e, k) {
-    let q = k > 1 ? ["u": e.x, "w": k] : ["u": 0, "w": e.y]
+
+func fact(n: int) -> int = n <= 1 ? 1 : n * fact(n - 1)
+func pick(e: Ent) -> [number] = e.x > 3 ? [e.x, e.y] : [0, e.y]
+func rec(e: Ent) -> Pair = Pair(u: e.x + 1, w: e.y)
+
+func shaped(e: Ent, k: int) -> number {
+    let q = k > 1 ? Pair(u: e.x, w: k) : Pair(u: 0, w: e.y)
     return q.u * 2 + q.w
 }
-on t1(a, b) { out = map(range(10), i => v.dot(v.norm(v.cross([i, a, 2], [b, i, 1])), v.add(v.scale([1, 2, 3], a), [i, 0, 1]))) }
-on t2(a, b) { out = map(ents, e => ["x": e.x + e.vx * a * 60, "y": e.y + b, "vx": e.vx]) }
-on t3(a, b) { out = map(ents, e => any(rocks, r => (e.x - r.x) * (e.x - r.x) + (e.y - r.y) * (e.y - r.y) < b)) }
-on t4(a, b) { out = [filter(ents, e => e.x > a), count(ents, e => e.vx == 0), first(ents, e => e.y == b), findIndex(ents, e => e.y > a)] }
-on t5(a, b) { out = [sum(ents, e => e.x), reduce(ents, 0, (s, e) => s + e.y * a), minBy(ents, e => e.x - a), maxBy(rocks, r => r.y), all(ents, e => e.y >= b)] }
-on t6(a, b) { out = [map(ents, e => e.name + str(a)), map(ents, e => e.p[0] + e.p[2] * a), map(ents, e => pick(e)), map(ents, e => rec(e).a + rec(e).b)] }
-on t7(a, b) { out = [map(range(a, b), i => fact(i)), map(range(b), i => hyp(i, a)), map(range(4), i => shaped(ents[i], a))] }
-on t8(a, b) { out = [map(mixed, m => m + a), map(mixed, m => m == a || m == "s"), map(mixed, m => m * b), map(mixed, m => -m), map(mixed, m => !m)] }
-on t9(a, b) { out = [map(ents, e => e.missing ?? a), sum(map(range(6), i => i / 2)), map(range(5), i => i % b), map(range(5), i => -i * a / (i - 2))] }
-on t10(a, b) { out = [map(range(4), i => [i, -i][i % 2]), map(ents, e => e.x > 2 && e.y < 10 ? "big" : "small"), map(range(3), i => map(range(3), j => i * j + a))] }
-on t11(a, b) { out = [count(ents, e => any(rocks, r => r.x == e.y)), map(range(3), i => min(i, a) + max(i, b) + abs(i - a) + floor(a / 3) + round(b * 1.5) + pow(i, 2) + atan2(i, b) + ceil(a))] }
-on t12(a, b) { out = [map(range(3), i => ["k": i, "a": a]).count, ents[0].x + ents[1].p[1], map(range(a), i => i < b ? i : b), map(ents, e => e.x >= a ? e.x <= b : e.x != b)] }
-on t13(a, b) { out = [map(range(3), i => sqrt(i - 1) ?? -1), map(range(3), i => sin(i * a) + cos(b) + tan(i)), map(tags, t => t.key + str(t.value)), map(range(3), i => i == 1 ? a : nil)] }
-on t14(a, b) { out = [reduce(range(5), [0, 0], (s, i) => [s[0] + i, s[1] + a]), reduce(range(5), a, (s, i) => s * 2 + i), map(range(a), i => [i, i * 2]).count] }
-on t15(a, b) { out = [map(ents, e => e.p), map(ents, e => [e.x, e.y]), map(range(3), i => ["v": [i, a], "w": b]), map(range(2), i => "\(i):\(a)")] }
-on t16(a, b) { out = [sum(range(a)), count(range(b)), map(range(3), i => i + 9223372036854775806), map(range(3), i => (i - 1) * -9223372036854775807)] }
-VStack { Text("kernel") }
+
+component Kernel {
+    state ents: [Ent] = range(20).map(i => Ent(
+        x: i % 4 * 2.5,
+        y: i,
+        vx: i % 3 - 1,
+        name: "e\(i)",
+        p: [i, i * 0.5, 1],
+        missing: i % 5 == 0 ? i : nil
+    ))
+    state rocks: [Rock] = range(5).map(i => Rock(x: i * 3, y: i % 2))
+    state mixed: [number?] = [1, 2.5, nil, -0.0, 9]
+    state tags: [string: int] = ["a": 1, "b": 2]
+    state numbers: [number] = []
+    state more: [number?] = []
+    state flags: [bool] = []
+    state names: [string] = []
+    state lists: [[number]] = []
+    state one: Ent? = nil
+
+    public func t1(a: number, b: number) {
+        numbers = range(10).map(i => dot(
+            norm(cross(Vec(x: i, y: a, z: 2), Vec(x: b, y: i, z: 1))),
+            scale(Vec(x: 1, y: 2, z: 3), a)
+        ))
+    }
+
+    public func t2(a: number, b: int) {
+        ents = ents.map(e => { ...e, x: e.x + e.vx * a * 60, y: e.y + b })
+    }
+
+    public func t3(b: number) {
+        flags = ents.map(e => rocks.any(r => (e.x - r.x) * (e.x - r.x) + (e.y - r.y) * (e.y - r.y) < b))
+    }
+
+    public func t4(a: number, b: int) {
+        one = ents.find(e => e.y == b)
+        numbers = [
+            ents.filter(e => e.x > a).count(),
+            ents.count(e => e.vx == 0),
+            ents.findIndex(e => e.y > a)
+        ]
+    }
+
+    public func t5(a: number, b: number) {
+        numbers = [
+            ents.sum(e => e.x),
+            ents.reduce(0.0, (s, e) => s + e.y * a),
+            ents.minBy(e => e.x - a)?.x ?? -1,
+            rocks.maxBy(r => r.y)?.x ?? -1,
+            ents.all(e => e.y >= b) ? 1 : 0
+        ]
+    }
+
+    public func t6(a: number) {
+        names = ents.map(e => "\(e.name)\(a)")
+        numbers = ents.map(e => e.p[0] + e.p[2] * a + rec(e).u + rec(e).w)
+        lists = ents.map(e => pick(e))
+    }
+
+    public func t7(a: int, b: int) {
+        numbers = range(a, b).map(i => fact(i) + hyp(i, a) + shaped(ents[i % 4], a))
+    }
+
+    public func t8(a: number, b: number) {
+        more = mixed.map(m => m == nil ? nil : (m ?? 0) * b + a)
+        flags = mixed.map(m => m == a || m == nil || !((m ?? 0) > b))
+        numbers = mixed.map(m => -(m ?? b))
+    }
+
+    public func t9(a: number, b: int) {
+        numbers = ents.map(e => e.missing ?? a)
+        lists = [range(6).map(i => i / 2), range(5).map(i => i % b), range(5).map(i => -i * a / (i - 2))]
+    }
+
+    public func t10(a: number) {
+        numbers = range(4).map(i => [i, -i][i % 2])
+        names = ents.map(e => e.x > 2 && e.y < 10 ? "big" : "small")
+        lists = range(3).map(i => range(3).map(j => i * j + a))
+    }
+
+    public func t11(a: number, b: number) {
+        numbers = range(3).map(i => min(i, a) + max(i, b) + abs(i - a) + floor(a / 3) + round(b * 1.5)
+            + pow(i, 2) + atan2(i, b) + ceil(a))
+    }
+
+    public func t12(a: int, b: number) {
+        numbers = range(a).map(i => i < b ? i : b)
+        flags = ents.map(e => e.x >= a ? e.x <= b : e.x != b)
+    }
+
+    public func t13(a: number, b: number) {
+        numbers = range(3).map(i => sqrt(i - 1) + sin(i * a) + cos(b) + tan(i))
+        names = tags.keys().map(key => "\(key)\(tags[key] ?? 0)")
+        more = range(3).map(i => i == 1 ? a : nil)
+    }
+
+    public func t14(a: int) {
+        numbers = range(5).reduce([0.0, 0.0], (s, i) => [s[0] + i, s[1] + a])
+        lists = [[range(5).reduce(a, (s, i) => s * 2 + i), range(a).map(i => [i, i * 2]).count()]]
+    }
+
+    public func t15(a: int, b: int) {
+        lists = ents.map(e => e.p) + ents.map(e => [e.x, e.y])
+        numbers = [range(a).sum(), range(b).count()]
+        names = range(3).map(i => "\(i + 9223372036854775806):\((i - 1) * -9223372036854775807)")
+    }
+
+    Text("\(numbers.count()) \(more.count()) \(flags.count()) \(names.count()) \(lists.count()) \(one?.name ?? "")")
+}

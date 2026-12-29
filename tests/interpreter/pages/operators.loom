@@ -1,16 +1,123 @@
-title "Operators"
-state out = []
-state xs = [3, 1, 2, 2.5, -1, "a", nil]
-state rec = [x: 1, y: 2.5, name: "Ann"]
+// converted
+type Rec { x: number, y: number, name: string, inner: Rec? }
 
-on arithmetic(a, b) { out = [a + b, a - b, a * b, a / b, a % b, -a, !a, a == b, a != b, a < b, a <= b, a > b, a >= b] }
-on logic(a, b) { out = [a && b, a || b, a ?? b, a ? b : a, b ?? 5, a == nil, "\(a)-\(b)", [a, b], [k: a, j: b]] }
-on access(a, b) { out = [a[b], a[0], a.k, a.x, a.count, a.first, a.last, a.isEmpty, xs[b], rec.x, a.lower, a.upper] }
-on numbers(a, b) { out = [min(a, b), max(a, b), abs(a), round(a), floor(a), ceil(a), fixed(a, b), sqrt(a), pow(a, b), sin(a), cos(a), tan(a), atan2(a, b), clamp(a, 0, b), hex(a), random(a)] }
-on strings(a, b) { out = [str(a), upper(a), lower(a), trim(a), count(a), utf16(a), contains(a, b), startsWith(a, b), endsWith(a, b), substring(a, b), substring(a, 0, b), padStart(a, b), padEnd(a, b, "*"), split(a, b), replace(a, b, "x"), format(a, b)] }
-on lists(a, b) { out = [range(a), range(a, b), first(a), last(a), sum(a), sort(a), reverse(a), slice(a, b), slice(a, 0, b), unique(a), zip(a, b), chunk(a, b), join(a, b), compact(a), indexOf(a, b), removeAt(a, b), isEmpty(a), keys(a)] }
-on records(a, b) { out = [mergeRecord(a, b), keys(a), jsonEncode(a), jsonParse(a), parseInt(a), parseDouble(a), sha256(a), uuid(a), base64(a), base64Decode(a)] }
-on lambdas(a, b) { out = [map(a, x => x * b), filter(a, x => x != b), sortBy(a, x => x), reduce(a, 0, (s, x) => s + x), any(a, x => x == b), all(a, x => x != nil), count(a, x => x == b), first(a, x => x == b), findIndex(a, x => x == b), minBy(a, x => x), maxBy(a, x => x), sum(a, x => x), groupBy(a, x => x)] }
-on fixed(a, b) { out = [map(xs, x => x + a), sortBy(xs, x => x), filter(xs, x => x == b), map(xs, x => [v: x, w: b]), reduce(xs, "", (s, x) => s + str(x))] }
+component Operators {
+    state xs: [number?] = [3, 1, 2, 2.5, -1, nil]
+    state words: [string] = ["b", "a", "Ann Lee", ""]
+    state rec = Rec(x: 1, y: 2.5, name: "Ann")
+    state ints: [int] = []
+    state numbers: [number] = []
+    state flags: [bool] = []
+    state texts: [string] = []
+    state found: number? = nil
+    state groups: [string: [int]] = [:]
 
-Text("\(out)")
+    public func arithmetic(a: number, b: number) {
+        numbers = [a + b, a - b, a * b, a / b, a % b, -a]
+        flags = [a == b, a != b, a < b, a <= b, a > b, a >= b]
+    }
+
+    public func whole(a: int, b: int) {
+        ints = [a + b, a - b, a * b, a % b, -a, a * b - a + b]
+        numbers = [a / b]
+        flags = [a == b, a != b, a < b, a <= b, a > b, a >= b]
+    }
+
+    public func logic(a: bool, b: bool, c: number?) {
+        flags = [a && b, a || b, !a, a ? b : a, c == nil, a && c != nil]
+        numbers = [c ?? 5]
+        texts = ["\(a ? 1 : 2)-\(c ?? 0)"]
+    }
+
+    public func access(a: int) {
+        found = xs.at(a) ?? xs.first() ?? xs.last() ?? nil
+        numbers = [rec.x, rec.y, rec.inner?.x ?? 0]
+        texts = [words[0], words.at(a) ?? "", rec.name.lower(), rec.name.upper()]
+        rec = { ...rec, x: a, inner: Rec(x: a, y: 0, name: words[1]) }
+    }
+
+    public func maths(a: number, b: number) {
+        numbers = [
+            min(a, b),
+            max(a, b),
+            abs(a),
+            sqrt(a),
+            pow(a, b),
+            sin(a),
+            cos(a),
+            tan(a),
+            atan2(a, b),
+            clamp(a, 0, b),
+            mix(a, b, 0.5)
+        ]
+        ints = [round(a), floor(a), ceil(a)]
+        texts = [fixed(a, 2)]
+        flags = [isFinite(a / b)]
+    }
+
+    public func strings(a: string, b: string, n: int) {
+        texts = [
+            a + b,
+            a.upper(),
+            a.lower(),
+            a.trim(),
+            a.substring(n),
+            a.substring(0, n),
+            a.padStart(n),
+            a.padEnd(n, "*"),
+            a.split(b).join("|"),
+            a.replace(b, "x"),
+            a.reverse()
+        ]
+        ints = [a.count(), a.utf16(), a.indexOf(b), int(a) ?? -1]
+        flags = [a.contains(b), a.startsWith(b), a.endsWith(b), a.isEmpty(), a < b]
+        found = number(a)
+    }
+
+    public func lists(a: [int], b: [int], n: int) {
+        ints = a + b + range(n) + range(n, 4) + a.sort() + a.reverse() + a.slice(n) + a.slice(0, n) + a.unique()
+        numbers = [a.sum(), a.indexOf(n), a.first() ?? 0, a.last() ?? 0]
+        texts = a.chunk(2).map(c => "\(c.count())") + a.zip(b).map(z => "\(z[0]) \(z[1])")
+        flags = [a.isEmpty(), a.contains(n), a == b]
+    }
+
+    public func lambdas(a: [int], b: int) {
+        ints = a.map(x => x * b) + a.filter(x => x != b) + a.sortBy(x => -x) + a.map((x, i) => x + i)
+        numbers = [
+            a.reduce(0, (s, x) => s + x),
+            a.count(x => x == b),
+            a.findIndex(x => x == b),
+            a.find(x => x == b) ?? -1,
+            a.minBy(x => x) ?? 0,
+            a.maxBy(x => x) ?? 0,
+            a.sum(x => x * 2)
+        ]
+        flags = [a.any(x => x == b), a.all(x => x > b)]
+        groups = a.groupBy(x => x > b ? "more" : "less")
+        texts = groups.keys()
+        ints = groups.values().map(g => g.count())
+    }
+
+    public func written(a: number, b: int, s: string) {
+        texts = [
+            format.number(a, 2),
+            format.percent(a),
+            format.currency(b, "USD"),
+            format.duration(a, .clock),
+            format.fileSize(b),
+            text.digits(s)
+        ]
+        found = text.number(s)
+        numbers = [random(b)]
+        ints = [random(b, 6)]
+    }
+
+    public func dated(d: date, other: date) {
+        let parts = time.parts(d, utc: true)
+        ints = [parts.year, parts.month, parts.day, parts.hour, parts.minute]
+        numbers = [time.seconds(d) - time.seconds(other)]
+        texts = [format.date(d, .dateTime), format.relativeDate(d, other)]
+    }
+
+    Text("\(ints.count()) \(numbers.count()) \(flags.count()) \(texts.count()) \(found ?? 0) \(groups.count())")
+}

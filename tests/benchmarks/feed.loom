@@ -1,13 +1,20 @@
-title "Feed"
-import api
-state rows = [] from api.feed("chats")
+// converted
+extern library api {
+    source feed(topic: string) -> [Row]
+}
 
-VStack {
-    for r in rows key r.id {
-        HStack {
-            Text(r.title)
-            if r.unread > 0 { Text("\(r.unread)") }
-            Text(r.text)
+type Row { id: int, title: string, unread: int, text: string }
+
+component Feed {
+    state rows: [Row] = [] from api.feed("chats")
+
+    VStack(spacing: 8, alignment: .center) {
+        for r in rows key r.id {
+            HStack(spacing: 8) {
+                Text(r.title)
+                if r.unread > 0 { Text("\(r.unread)") }
+                Text(r.text)
+            }
         }
-    }
+    }.justify(.center)
 }

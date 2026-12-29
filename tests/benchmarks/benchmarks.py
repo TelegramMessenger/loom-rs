@@ -112,15 +112,15 @@ def functions_work(slots):
         s = [0, 0]
         for i in range(60):
             s = [s[0] + i, s[1] + shaped({"x": i, "y": n}, i % 3)]
-        out = [
-            [fact(i) for i in range(1, 15)],
-            [hyp(i, n % 9) for i in range(40)],
-            [gcd(i * 7 + n, 360) for i in range(40)],
-            [pick({"x": i % 6, "y": i}) for i in range(40)],
-            s,
-        ]
+        out = {
+            "facts": [fact(i) for i in range(1, 15)],
+            "hyps": [hyp(i, n % 9) for i in range(40)],
+            "gcds": [gcd(i * 7 + n, 360) for i in range(40)],
+            "picks": [pick({"x": i % 6, "y": i}) for i in range(40)],
+            "sums": s,
+        }
         slots[0] = out
-        slots[1] = sum(out[0]) % 1000 + sum(out[2]) + out[4][1]
+        slots[1] = sum(out["facts"]) % 1000 + sum(out["gcds"]) + out["sums"][1]
 
 
 BENCHMARKS = [("search", search_start, search_work), ("game", game_start, game_work), ("functions", functions_start, functions_work)]

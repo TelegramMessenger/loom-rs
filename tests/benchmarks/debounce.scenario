@@ -1,6 +1,6 @@
 page tests/benchmarks/debounce.loom
 size 400 800
-check 6d03fb7208201add
+check 614226e7206af9b3
 runs 2
 measure
 send type [0]

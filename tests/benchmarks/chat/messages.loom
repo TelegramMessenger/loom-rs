@@ -1,6 +1,6 @@
-title "Chat"
+// converted
+extern image file, read, sent
 
-type Part { text: string, weight: string, link: string, color: string }
 type Reply { name: string, text: string }
 type Photo { id: string, width: int, height: int }
 type Reaction { emoji: string, count: string, chosen: bool }
@@ -13,12 +13,12 @@ type Message {
     first: bool,
     last: bool,
     name: string,
-    color: string,
+    color: color,
     avatar: string,
     time: string,
     read: bool,
     reply: Reply?,
-    parts: [Part],
+    parts: [Span],
     rows: [[Photo]],
     title: string,
     detail: string,
@@ -28,25 +28,29 @@ type Message {
     reactions: [Reaction]
 }
 
-state messages: [Message] = []
-state menu = -1
-
 component ReplyHeader(reply: Reply?) {
     HStack(spacing: 8) {
-        Rect().fill("#2080f0").frame(width: 3, height: 34).cornerRadius(1.5)
-        VStack(alignment: .leading, spacing: 0) {
-            Text(reply.name).fontWeight(.semibold).foreground("#2080f0").lineLimit(1)
-            Text(reply.text).foreground("#707579").lineLimit(1)
+        Rectangle().fill(#2080f0).frame(width: 3, height: 34).cornerRadius(1.5)
+        VStack {
+            Text(reply?.name ?? "").font(weight: .semibold).foreground(#2080f0).lineLimit(1)
+            Text(reply?.text ?? "").foreground(#707579).lineLimit(1)
         }
     }
 }
 
 component Photos(rows: [[Photo]]) {
-    VStack(spacing: 2) {
-        for row in slice(rows, 0, 10) {
+    event photo(id: string)
+
+    VStack(spacing: 2, alignment: .center) {
+        for row, place in rows.slice(0, 10) key place {
             HStack(spacing: 2) {
-                for p in slice(row, 0, 10) key p.id {
-                    Image(p.id).contentMode(.fill).frame(width: p.width, height: p.height).cornerRadius(6).clip().onTap { emit("photo", p.id) }
+                for p in row.slice(0, 10) key p.id {
+                    Image(p.id)
+                        .fit(.cover)
+                        .frame(width: p.width, height: p.height)
+                        .cornerRadius(6)
+                        .clip()
+                        .onTap { emit photo(p.id) }
                 }
             }
         }
@@ -54,61 +58,72 @@ component Photos(rows: [[Photo]]) {
 }
 
 component Link(m: Message) {
+    event linkPicked(id: int)
+
     HStack(spacing: 8) {
-        Rect().fill("#2080f0").frame(width: 3, height: 72).cornerRadius(1.5)
-        VStack(alignment: .leading, spacing: 2) {
-            Text("example.com").fontWeight(.semibold).foreground("#2080f0")
-            Text(m.title).fontWeight(.semibold).lineLimit(1)
+        Rectangle().fill(#2080f0).frame(width: 3, height: 72).cornerRadius(1.5)
+        VStack(spacing: 2) {
+            Text("example.com").font(weight: .semibold).foreground(#2080f0)
+            Text(m.title).font(weight: .semibold).lineLimit(1)
             Text(m.detail).lineLimit(3)
         }
-        Image(m.image).contentMode(.fill).frame(width: 60, height: 60).cornerRadius(6).clip()
-    }.onTap { emit("link", m.id) }
+        Image(m.image).fit(.cover).frame(width: 60, height: 60).cornerRadius(6).clip()
+    }.onTap { emit linkPicked(m.id) }
 }
 
 component Voice(m: Message) {
+    event play(id: int)
+
     HStack(spacing: 10) {
         ZStack {
-            Circle().frame(width: 40, height: 40).background("#2080f0")
-            Path("M0 0 L12 7 L0 14 Z").fill("#ffffff").frame(width: 12, height: 14)
-        }.onTap { emit("play", m.id) }
-        VStack(alignment: .leading, spacing: 2) {
-            Media("waveform-\(m.id)").frame(width: 160, height: 22)
-            Text(m.title).fontSize(12).foreground("#707579")
+            Circle().frame(width: 40, height: 40).fill(#2080f0)
+            Path("M0 0 L12 7 L0 14 Z").fill(#fff).frame(width: 12, height: 14)
+        }.onTap { emit play(m.id) }
+        VStack(spacing: 2) {
+            Surface("waveform-\(m.id)").frame(width: 160, height: 22)
+            Text(m.title).font(size: 12).foreground(#707579)
         }
     }
 }
 
 component File(m: Message) {
+    event open(id: int)
+
     HStack(spacing: 10) {
         ZStack {
-            Circle().frame(width: 40, height: 40).background("#2080f0")
-            Image("file").frame(width: 20, height: 20)
-        }.onTap { emit("open", m.id) }
-        VStack(alignment: .leading, spacing: 2) {
-            Text(m.title).fontWeight(.semibold).lineLimit(1)
-            Text(m.detail).fontSize(12).foreground("#707579")
+            Circle().frame(width: 40, height: 40).fill(#2080f0)
+            Image(.file).frame(width: 20, height: 20)
+        }.onTap { emit open(m.id) }
+        VStack(spacing: 2) {
+            Text(m.title).font(weight: .semibold).lineLimit(1)
+            Text(m.detail).font(size: 12).foreground(#707579)
         }
     }
 }
 
 component Poll(m: Message) {
-    VStack(alignment: .leading, spacing: 8) {
-        Text(m.title).fontWeight(.semibold)
-        for option, i in slice(m.options, 0, 12) {
-            VStack(alignment: .leading, spacing: 4) {
+    event vote(id: int, i: int)
+
+    VStack(spacing: 8) {
+        Text(m.title).font(weight: .semibold)
+        for option, i in m.options.slice(0, 12) key i {
+            VStack(spacing: 4) {
                 Text(option.text)
-                Rect().fill("#2080f0").frame(width: 40 + option.share * 4, height: 4).cornerRadius(2)
-            }.onTap { emit("vote", m.id, i) }
+                Rectangle()
+                    .fill(#2080f0)
+                    .frame(width: 40 + option.share * 4, height: 4)
+                    .cornerRadius(2)
+            }.onTap { emit vote(m.id, i) }
         }
-        Text(m.detail).fontSize(12).foreground("#707579")
+        Text(m.detail).font(size: 12).foreground(#707579)
     }
 }
 
 component Article(blocks: [Block]) {
-    VStack(alignment: .leading, spacing: 10) {
-        for block in slice(blocks, 0, 1000) {
+    VStack(spacing: 10) {
+        for block, place in blocks.slice(0, 1000) key place {
             if block.kind == "heading" {
-                Text(block.text).fontSize(18).fontWeight(.semibold)
+                Text(block.text).font(size: 18, weight: .semibold)
             } else {
                 Text(block.text)
             }
@@ -117,75 +132,100 @@ component Article(blocks: [Block]) {
 }
 
 component Reactions(m: Message) {
-    Wrap(4) {
-        for r in slice(m.reactions, 0, 20) key r.emoji {
+    event react(id: int, emoji: string)
+
+    Wrap(spacing: 4, rowSpacing: 4) {
+        for r in m.reactions.slice(0, 20) key r.emoji {
             HStack(spacing: 4) {
                 Text(r.emoji)
-                Text(r.count).fontSize(12).foreground(r.chosen ? "#ffffff" : "#2080f0")
-            }.padding(h: 8, v: 3).background(r.chosen ? "#2080f0" : "#dcebf8").cornerRadius(12).onTap { emit("react", m.id, r.emoji) }
+                Text(r.count).font(size: 12).foreground(r.chosen ? #fff : #2080f0)
+            }
+            .padding(h: 8, v: 3)
+            .background(r.chosen ? #2080f0 : #dcebf8)
+            .cornerRadius(12)
+            .onTap { emit react(m.id, r.emoji) }
         }
     }
 }
 
 component Footer(m: Message) {
     HStack(spacing: 4) {
-        Text(m.time).fontSize(12).foreground("#707579")
-        if m.mine { Image(m.read ? "read" : "sent").frame(width: 14, height: 10) }
+        Text(m.time).font(size: 12).foreground(#707579)
+        if m.mine { Image(m.read ? .read : .sent).frame(width: 14, height: 10) }
     }
 }
 
-component Bubble(m: Message) {
+component Bubble(m: Message, $menu: int) {
     ZStack(alignment: .bottomTrailing) {
-        VStack(alignment: .leading, spacing: 4) {
-            if m.name != "" { Text(m.name).fontWeight(.semibold).foreground(m.color).lineLimit(1) }
-            if m.reply != nil { ReplyHeader(m.reply) }
+        VStack(spacing: 4) {
+            if m.name != "" {
+                Text(m.name).font(weight: .semibold).foreground(m.color).lineLimit(1)
+            }
+            if let reply = m.reply { ReplyHeader(reply) }
             if m.kind == "photo" || m.kind == "album" { Photos(m.rows) }
             if m.kind == "voice" { Voice(m) }
             if m.kind == "file" { File(m) }
             if m.kind == "poll" { Poll(m) }
             if m.kind == "article" { Article(m.blocks) }
-            if count(m.parts) > 0 { Text(spans: m.parts) }
+            if m.parts.count() > 0 { Text(spans: m.parts) }
             if m.kind == "link" { Link(m) }
-            if count(m.reactions) > 0 { Reactions(m) }
+            if m.reactions.count() > 0 { Reactions(m) }
         }
         Footer(m)
     }
     .padding(h: 12, v: 8)
     .frame(maxWidth: 430)
-    .background(menu == m.id ? "#cccccc" : m.mine ? "#e3fee0" : "#ffffff")
-    .cornerRadius(14)
-    .cornerRadius(bottomLeading: m.mine || !m.last ? 14 : 4, bottomTrailing: m.mine && m.last ? 4 : 14)
+    .background(menu == m.id ? #ccc : m.mine ? #e3fee0 : #fff)
+    .cornerRadius(
+        14,
+        bottomLeading: m.mine || !m.last ? 14 : 4,
+        bottomTrailing: m.mine && m.last ? 4 : 14
+    )
     .onMenu { menu = m.id }
 }
 
-component Row(m: Message) {
-    HStack(alignment: .bottom, spacing: 8) {
+component Row(m: Message, $menu: int) {
+    event profile(id: int)
+
+    HStack(spacing: 8, alignment: .bottom) {
         if m.mine {
             Spacer()
         } else if m.last {
-            Image(m.avatar).frame(width: 32, height: 32).cornerRadius(16).clip().onTap { emit("profile", m.id) }
+            Image(m.avatar)
+                .frame(width: 32, height: 32)
+                .cornerRadius(16)
+                .clip()
+                .onTap { emit profile(m.id) }
         } else {
             Spacer().frame(width: 32)
         }
         if m.kind == "sticker" {
             Image("sticker-\(m.id)").frame(width: 180, height: 180)
         } else {
-            Bubble(m)
+            Bubble(m, menu: $menu)
         }
         if !m.mine { Spacer() }
-    }.padding(leading: 12, trailing: 12, top: m.first ? 6 : 2, bottom: 0)
+    }.justify(.center).padding(top: m.first ? 6 : 2, bottom: 0, leading: 12, trailing: 12)
 }
 
-ScrollView(anchor: .bottom) {
-    List {
-        for m in messages key m.id {
-            if m.kind == "service" {
-                HStack {
-                    Text(m.title).fontSize(12).padding(h: 10, v: 4).background("#dcebf8").cornerRadius(12)
-                }.padding(top: 8).fillWidth()
-            } else {
-                Row(m)
+component Messages(messages: [Message] = []) {
+    state menu = -1
+
+    ScrollView(anchor: .end) {
+        List {
+            for m in messages key m.id {
+                if m.kind == "service" {
+                    HStack(spacing: 8) {
+                        Text(m.title)
+                            .font(size: 12)
+                            .padding(h: 10, v: 4)
+                            .background(#dcebf8)
+                            .cornerRadius(12)
+                    }.justify(.center).padding(top: 8).fillWidth()
+                } else {
+                    Row(m, menu: $menu)
+                }
             }
         }
-    }
-}.fontSize(14).id("history")
+    }.font(size: 14).id("history")
+}

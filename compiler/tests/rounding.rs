@@ -59,12 +59,14 @@ fn documents() -> Vec<(PathBuf, Document)> {
                 prelude: prelude.as_ref(),
                 libraries: &libraries,
                 resolver: None,
-                source_id: None,
+                source_id: path.to_str(),
                 lints: false,
                 pixels: false,
             };
-            if let Ok(result) = compile(&fs::read_to_string(&path).unwrap(), &options) {
-                documents.push((path, result.document));
+            let source = fs::read_to_string(&path).unwrap();
+            match compile(&source, &options) {
+                Ok(result) => documents.push((path, result.document)),
+                Err(error) => assert!(!next::is_converted(&source), "{}: {error}", path.display()),
             }
         }
     }

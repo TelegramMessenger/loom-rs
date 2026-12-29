@@ -1,18 +1,28 @@
-title "Typing"
-state query = ""
-state people = map(range(1000), i => [
-    id: i,
-    name: ["Anna", "Boris", "Carla", "Dmitri", "Elena", "Farid", "Gita"][i % 7] + " " + ["Ivanova", "Lopez", "Chen"][i % 3] + " \(i)",
-    online: i % 2 == 1
-])
+// converted
+type PeopleItem { id: int, name: string, online: bool }
 
-VStack {
-    let found = filter(people, p => query == "" || contains(lower(p.name), lower(query)))
-    Text("\(count(found)) found")
-    for p in found key p.id {
-        HStack {
-            Text(p.name)
-            if p.online { Text("online") }
+component Typing(
+    query: string = "",
+    people: [PeopleItem] = range(1000).map(
+        i => PeopleItem(
+            id: i,
+            name: "\(["Anna", "Boris", "Carla", "Dmitri", "Elena", "Farid", "Gita"][i % 7]) \([
+                "Ivanova",
+                "Lopez",
+                "Chen"
+            ][i % 3]) \(i)",
+            online: i % 2 == 1
+        )
+    )
+) {
+    VStack(spacing: 8, alignment: .center) {
+        let found = people.filter(p => query == "" || p.name.lower().contains(query.lower()))
+        Text("\(found.count()) found")
+        for p in found key p.id {
+            HStack(spacing: 8) {
+                Text(p.name)
+                if p.online { Text("online") }
+            }
         }
-    }
+    }.justify(.center)
 }

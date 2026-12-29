@@ -1,6 +1,7 @@
-title "Counter"
-state count = 0
+// converted
+component Counter {
+    state count = 0
+    public func add() { count += 1 }
 
-on add() { count += 1 }
-
-Text("\(count)")
+    Text("\(count)")
+}

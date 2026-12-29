@@ -1,0 +1,29 @@
+title "Contacts"
+state count = 1000
+state selected = -1
+
+VStack(spacing: 0) {
+    ScrollView {
+        List {
+            for i in range(count) key i {
+                HStack(spacing: 10) {
+                    ZStack {
+                        Circle().frame(width: 36, height: 36).background(i % 3 == 0 ? .accent : i % 3 == 1 ? "orange" : "green")
+                        Text(i % 26 == 0 ? "A" : "U").fontSize(14).foreground(.white)
+                    }
+                    VStack(spacing: 2, align: .leading) {
+                        Text("Contact number \(i)").font(.headline)
+                        Text(i % 2 == 0 ? "online" : "last seen recently").foreground(i % 2 == 0 ? .accent : .secondary)
+                    }
+                    Spacer()
+                    if selected == i {
+                        Image("checkmark.circle.fill").frame(width: 20, height: 20).foreground(.accent)
+                    }
+                }
+                .padding(horizontal: 14, vertical: 7)
+                .background(selected == i ? .surface : "clear")
+                .onTap { selected = i }
+            }
+        }
+    }
+}

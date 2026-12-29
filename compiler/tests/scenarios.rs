@@ -742,7 +742,7 @@ fn scenarios_give_swift_answers() {
 }
 
 #[test]
-fn benchmarks_end_where_swift_does() {
+fn benchmarks_end_where_their_scenarios_say() {
     let libraries = libraries();
     for name in TIMED {
         let script = script(&root().join(format!("tests/benchmarks/{name}.scenario")));

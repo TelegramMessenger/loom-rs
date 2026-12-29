@@ -1,20 +1,27 @@
-title "Arriving"
-meta structuralAnimation = 0.2
-state messages = []
-state next = 0
+// converted
+extern color accent, surface
 
-on arrive() {
-    messages = [[id: next, text: "Message \(next), with a few words in it"]] + messages
-    next += 1
-}
+type Message { id: int, text: string }
 
-List {
-    for m in messages key m.id {
-        HStack {
-            if m.id % 2 == 0 { Spacer() }
-            Text(m.text).padding(10).background(m.id % 2 == 0 ? .accent : .surface).cornerRadius(12)
-            if m.id % 2 == 1 { Spacer() }
-        }
-        .padding(horizontal: 10, vertical: 2)
+component Arriving {
+    state messages: [Message] = []
+    state next = 0
+
+    public func arrive() {
+        messages = [Message(id: next, text: "Message \(next), with a few words in it")] + messages
+        next += 1
     }
+
+    List {
+        for m in messages key m.id {
+            HStack(spacing: 8) {
+                if m.id % 2 == 0 { Spacer() }
+                Text(m.text)
+                    .padding(10)
+                    .background(m.id % 2 == 0 ? .accent : .surface)
+                    .cornerRadius(12)
+                if m.id % 2 == 1 { Spacer() }
+            }.justify(.center).padding(h: 10, v: 2)
+        }
+    }.contentAnimation(.easeOut(0.2))
 }

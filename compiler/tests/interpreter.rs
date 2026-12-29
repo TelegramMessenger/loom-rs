@@ -5,9 +5,9 @@ use std::rc::Rc;
 
 use loom_compiler::dump::{fnv, value as print};
 use loom_compiler::libraries::{Libraries, Library};
-use loom_compiler::{Options, Prelude, compile};
+use loom_compiler::{Options, compile};
 use loom_page::machine::{Machine, Program};
-use loom_page::{Expr, Instr, Record, Value, vm};
+use loom_page::{Document, Expr, Instr, Record, Value, file, vm};
 
 const LOCALE: [&str; 2] = ["dateFormat", "dateDayRange"];
 
@@ -78,9 +78,7 @@ struct Answers {
     maths: HashSet<String>,
 }
 
-fn answers(source: &str, prelude: Option<&Prelude>, libraries: &Libraries) -> Option<Answers> {
-    let options = Options { prelude, libraries, resolver: None, source_id: None, lints: false, pixels: false };
-    let document = compile(source, &options).ok()?.document;
+fn answers(document: &Document) -> Answers {
     let initial: Vec<Value> = document.state.iter().map(|s| s.initial.clone()).collect();
     let mut out = Vec::new();
     let mut machine_out = Vec::new();
@@ -111,35 +109,16 @@ fn answers(source: &str, prelude: Option<&Prelude>, libraries: &Libraries) -> Op
             }
         }
     }
-    Some(Answers {
+    Answers {
         text: out.join("\n") + "\n",
         machine: machine_out.join("\n") + "\n",
         prepared,
         total: document.exprs.len(),
         maths,
-    })
-}
-
-fn page(folder: &str, name: &str) -> PathBuf {
-    match folder {
-        "benchmarks" => root().join("benchmarks").join(format!("{name}.loom")),
-        "pages" => root().join("interpreter/pages").join(format!("{name}.loom")),
-        _ => root().join("compiler/pages").join(folder).join(format!("{name}.loom")),
     }
 }
 
 fn run() -> (Vec<String>, usize, usize) {
-    let mut corpus = Libraries::standard();
-    let mut manifests: Vec<PathBuf> = fs::read_dir(root().join("compiler/libraries"))
-        .unwrap()
-        .map(|e| e.unwrap().path())
-        .filter(|p| p.extension().is_some_and(|x| x == "json"))
-        .collect();
-    manifests.sort();
-    for path in manifests {
-        corpus.declare(Library::from_json(&fs::read_to_string(&path).unwrap()).unwrap());
-    }
-    let standard = Libraries::standard();
     let written = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("answers");
     let mut failures = Vec::new();
     let mut compared = 0;
@@ -154,18 +133,11 @@ fn run() -> (Vec<String>, usize, usize) {
         files.sort();
         for file in files {
             let name = file.file_stem().unwrap().to_string_lossy().into_owned();
-            let path = page(&folder_name, &name);
-            let source = fs::read_to_string(&path).unwrap();
-            let prelude_path = path.parent().unwrap().join("prelude.loom");
-            let prelude =
-                prelude_path.exists().then(|| Prelude::parse(&fs::read_to_string(&prelude_path).unwrap()).unwrap());
-            let libraries = if path.starts_with(root().join("compiler")) { &corpus } else { &standard };
-            let Some(actual) = answers(&source, prelude.as_ref(), libraries) else {
-                if !REFUSED.contains(&name.as_str()) {
-                    failures.push(format!("{folder_name}/{name}: doesn't compile"));
-                }
+            let path = root().join(format!("interpreter/compiled/{folder_name}/{name}.page"));
+            if REFUSED.contains(&name.as_str()) {
                 continue;
-            };
+            }
+            let actual = answers(&file::read(&fs::read(&path).unwrap()).unwrap());
             fs::create_dir_all(written.join(&folder_name)).unwrap();
             fs::write(written.join(&folder_name).join(format!("{name}.txt")), &actual.text).unwrap();
             let expected = fs::read_to_string(&file).unwrap().replace("\r\n", "\n");
@@ -189,6 +161,32 @@ fn run() -> (Vec<String>, usize, usize) {
     }
     assert!(compared > 14_000, "only {compared} answers compared");
     (failures, prepared, total)
+}
+
+#[test]
+fn a_compiled_page_is_what_its_text_compiles_to() {
+    let mut corpus = Libraries::standard();
+    for entry in fs::read_dir(root().join("compiler/libraries")).unwrap() {
+        corpus.declare(Library::from_json(&fs::read_to_string(entry.unwrap().path()).unwrap()).unwrap());
+    }
+    let standard = Libraries::standard();
+    let mut compared = 0;
+    for (folder, libraries) in [("benchmarks", &standard), ("pages", &standard), ("edge", &corpus), ("swift", &corpus)]
+    {
+        for entry in fs::read_dir(root().join("interpreter/compiled").join(folder)).unwrap() {
+            let path = entry.unwrap().path();
+            if path.extension().is_some_and(|x| x == "page") {
+                let source = fs::read_to_string(path.with_extension("loom")).unwrap();
+                let options =
+                    Options { prelude: None, libraries, resolver: None, source_id: None, lints: false, pixels: false };
+                let document =
+                    compile(&source, &options).unwrap_or_else(|e| panic!("{}: {e}", path.display())).document;
+                assert!(file::write(&document) == fs::read(&path).unwrap(), "{}", path.display());
+                compared += 1;
+            }
+        }
+    }
+    assert!(compared == 18, "{compared} compiled pages");
 }
 
 #[test]

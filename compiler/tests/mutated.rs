@@ -28,6 +28,7 @@ impl Random {
 }
 
 struct Page {
+    path: PathBuf,
     source: String,
     prelude: Option<Prelude>,
     corpus: bool,
@@ -57,12 +58,14 @@ fn pages() -> Vec<Page> {
         for path in loom_files(&folder) {
             let prelude =
                 prelude_path.exists().then(|| Prelude::parse(&fs::read_to_string(&prelude_path).unwrap()).unwrap());
-            pages.push(Page { source: fs::read_to_string(&path).unwrap(), prelude, corpus: true });
+            let source = fs::read_to_string(&path).unwrap();
+            pages.push(Page { path, source, prelude, corpus: true });
         }
     }
     for folder in [root().join("interpreter/pages"), root().join("benchmarks")] {
         for path in loom_files(&folder) {
-            pages.push(Page { source: fs::read_to_string(&path).unwrap(), prelude: None, corpus: false });
+            let source = fs::read_to_string(&path).unwrap();
+            pages.push(Page { path, source, prelude: None, corpus: false });
         }
     }
     pages
@@ -165,13 +168,13 @@ fn options<'a>(page: &'a Page, corpus: &'a Libraries, standard: &'a Libraries) -
         prelude: page.prelude.as_ref(),
         libraries: if page.corpus { corpus } else { standard },
         resolver: None,
-        source_id: None,
+        source_id: page.path.to_str(),
         lints: false,
         pixels: false,
     }
 }
 
-fn run(iterations: usize) -> (usize, usize) {
+fn run(iterations: usize) -> (usize, usize, usize) {
     let mut corpus = Libraries::standard();
     for entry in fs::read_dir(root().join("compiler/libraries")).unwrap() {
         let path = entry.unwrap().path();
@@ -180,19 +183,28 @@ fn run(iterations: usize) -> (usize, usize) {
         }
     }
     let standard = Libraries::standard();
-    let pages: Vec<Page> =
-        pages().into_iter().filter(|page| compile(&page.source, &options(page, &corpus, &standard)).is_ok()).collect();
+    let compiles = |page: &Page| match compile(&page.source, &options(page, &corpus, &standard)) {
+        Ok(_) => true,
+        Err(e) if next::is_converted(&page.source) => panic!("{}: {e}", page.path.display()),
+        Err(_) => false,
+    };
+    let pages: Vec<Page> = pages().into_iter().filter(compiles).collect();
     assert!(pages.len() > 20, "only {} pages compile", pages.len());
     let mut random = Random(0x2545_F491_4F6C_DD1D);
     let mut compiled = 0;
+    let mut converted = 0;
     let mut compared = 0;
     let mut stack = Vec::new();
-    for iteration in 0..iterations {
+    for iteration in 0..iterations * 4 {
+        if compiled == iterations / 3 {
+            break;
+        }
         let page = random.pick(&pages);
         let source = mutate(&page.source, &mut random);
         let Ok(result) = compile(&source, &options(page, &corpus, &standard)) else { continue };
         let document = result.document;
         compiled += 1;
+        converted += usize::from(next::is_converted(&page.source));
         let program = Program::prepare(&document.exprs);
         let mut machine = Machine::new(&program);
         let initial: Vec<Value> = document.state.iter().map(|s| s.initial.clone()).collect();
@@ -223,7 +235,7 @@ fn run(iterations: usize) -> (usize, usize) {
             }
         }
     }
-    (compiled, compared)
+    (compiled, converted, compared)
 }
 
 fn shown(value: &Value) -> String {
@@ -236,9 +248,10 @@ fn mutated_pages_run_the_same_on_both_interpreters() {
         .ok()
         .and_then(|n| n.parse().ok())
         .unwrap_or(if cfg!(debug_assertions) { 1_500 } else { 6_000 });
-    let (compiled, compared) =
+    let (compiled, converted, compared) =
         std::thread::Builder::new().stack_size(256 << 20).spawn(move || run(iterations)).unwrap().join().unwrap();
-    assert!(compiled > iterations / 4, "only {compiled} of {iterations} mutated pages compiled");
+    assert!(compiled == iterations / 3, "only {compiled} of {} mutated pages compiled", iterations * 4);
+    assert!(converted > compiled / 4, "only {converted} of {compiled} were in the new language");
     assert!(compared > compiled * 10, "only {compared} expressions compared");
 }
 

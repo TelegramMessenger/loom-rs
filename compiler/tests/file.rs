@@ -36,7 +36,7 @@ fn compiled_pages() -> Vec<(String, Vec<u8>, String)> {
                 prelude: prelude.as_ref(),
                 libraries: &libraries,
                 resolver: None,
-                source_id: None,
+                source_id: path.to_str(),
                 lints: false,
                 pixels: false,
             };

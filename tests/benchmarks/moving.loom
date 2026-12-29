@@ -1,12 +1,14 @@
-title "Moving"
-state rows = []
+// converted
+type Row { id: int, n: int }
 
-ScrollView {
-    List {
-        for r in rows key r.id {
-            Text("Row \(r.n)").frame(height: 50).id("r\(r.n)")
-        }.onMove {
-            emit("moved", from, to)
+component Moving(rows: [Row] = []) {
+    event moved(key: int, before: int?)
+
+    ScrollView {
+        List {
+            for r in rows key r.id {
+                Text("Row \(r.n)").frame(height: 50).id("r\(r.n)")
+            }.onMove { e => emit moved(e.key, e.before) }
         }
     }
 }

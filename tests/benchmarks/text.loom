@@ -1,11 +1,19 @@
-title "Text"
-state names = map(range(200), i => (i % 4 == 0 ? "anna" : i % 4 == 1 ? "boris" : i % 4 == 2 ? "carla" : "dmitri") + " " + str(i))
-state out = []
-state line = ""
+// converted
+component TextPage(
+    names: [string] = range(200).map(
+        i => (i % 4 == 0 ? "anna" : i % 4 == 1 ? "boris" : i % 4 == 2 ? "carla" : "dmitri") + " " + "\(i)"
+    )
+) {
+    state out: [string] = []
+    state line = ""
 
-on step(n) {
-    out = map(names, s => upper(substring(s, 0, 1)) + substring(s, 1, count(s)) + ", " + padStart(str((n + count(s)) % 100), 3, "0") + " " + replace(s, "a", "à"))
-    line = join(map(slice(out, 0, 50), s => trim("  " + s + "  ")), "; ") + format("{0} of {1}", n, count(out))
+    public func step(n: int) {
+        out = names.map(
+            s => s.substring(0, 1).upper() + s.substring(1, s.count()) + ", "
+                + "\((n + s.count()) % 100)".padStart(3, "0") + " " + s.replace("a", "à")
+        )
+        line = out.slice(0, 50).map(s => "  \(s)  ".trim()).join("; ") + "\(n) of \(out.count())"
+    }
+
+    Text(line)
 }
-
-Text(line)

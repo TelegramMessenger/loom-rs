@@ -1,33 +1,45 @@
-title "Growing"
-state messages = []
-state draft = ""
+// converted
+extern color accent, surface
 
-on setup() {
-    messages = map(range(0, 50), i => [
-        id: i,
-        mine: i % 3 == 0,
-        text: i % 4 == 0 ? "Fine" : "We could meet at \(i % 12 + 1) near the station, if the train is on time and the weather holds"
-    ])
-}
+type Message { id: int, mine: bool, text: string }
 
-VStack(spacing: 0) {
-    ScrollView {
-        VStack(spacing: 6) {
-            for m in messages key m.id {
-                HStack {
-                    if m.mine { Spacer() }
-                    Text(m.text).padding(horizontal: 10, vertical: 6).background(m.mine ? .accent : .surface).cornerRadius(12)
-                    if !m.mine { Spacer() }
-                }
-            }
-            if draft != "" {
-                HStack {
-                    Spacer()
-                    Text(draft).padding(horizontal: 10, vertical: 6).background(.accent).cornerRadius(12)
-                }
-            }
-        }
-        .padding(10)
+component Growing {
+    state messages: [Message] = []
+    state draft = ""
+    public func setup() {
+        messages = range(0, 50).map(
+            i => Message(
+                id: i,
+                mine: i % 3 == 0,
+                text: i % 4 == 0
+                    ? "Fine"
+                    : "We could meet at \(i % 12
+                        + 1) near the station, if the train is on time and the weather holds"
+            )
+        )
     }
-    TextField("Message", text: $draft).padding(10)
+
+    VStack(alignment: .center) {
+        ScrollView {
+            VStack(spacing: 6, alignment: .center) {
+                for m in messages key m.id {
+                    HStack(spacing: 8) {
+                        if m.mine { Spacer() }
+                        Text(m.text)
+                            .padding(h: 10, v: 6)
+                            .background(m.mine ? .accent : .surface)
+                            .cornerRadius(12)
+                        if !m.mine { Spacer() }
+                    }
+                }
+                if draft != "" {
+                    HStack(spacing: 8) {
+                        Spacer()
+                        Text(draft).padding(h: 10, v: 6).background(.accent).cornerRadius(12)
+                    }
+                }
+            }.padding(10)
+        }
+        TextField($draft, placeholder: "Message").padding(10)
+    }.justify(.center)
 }
