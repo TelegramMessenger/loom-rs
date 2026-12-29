@@ -441,13 +441,15 @@ namespace loom::harness
             DWORD timeout = std::isinf(until) ? INFINITE : DWORD(std::max(0.0, std::ceil((until - now) * 1000)));
             HANDLE removed = m_graphics->removed.get();
             bool signalled = MsgWaitForMultipleObjectsEx(1, &removed, timeout, QS_ALLINPUT, MWMO_INPUTAVAILABLE) == WAIT_OBJECT_0;
-            if (signalled || Now() >= m_retry)
+            bool due = Now() >= m_retry;
+            bool failed = due && m_graphics->Lost() && !m_graphics->Replace();
+            if (signalled || failed)
+            {
+                m_retry = Now() + 0.5;
+            }
+            else if (due)
             {
                 m_retry = INFINITY;
-                if (m_graphics->Lost() && !m_graphics->Replace())
-                {
-                    m_retry = Now() + 0.5;
-                }
             }
 
             MSG message;

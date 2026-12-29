@@ -2,7 +2,6 @@
 
 #include "Renderer.h"
 
-#include <chrono>
 #include <memory>
 
 namespace loom
@@ -36,13 +35,13 @@ namespace loom
 
         void Begin();
         void Replace();
+        void Later();
 
         winrt::UIComposition::Compositor m_compositor;
         std::shared_ptr<Graphics> m_graphics;
         std::shared_ptr<MaterialKit> m_materials;
         std::unique_ptr<Watch> m_watch;
         HANDLE m_wait = nullptr;
-        std::chrono::steady_clock::time_point m_tried{};
         winrt::UIDispatching::DispatcherQueueTimer m_again{ nullptr };
         winrt::event_token m_ticks{};
         std::shared_ptr<Devices> m_kept_until_the_thread_ends;

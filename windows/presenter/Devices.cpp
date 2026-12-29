@@ -9,7 +9,7 @@ namespace loom
 {
     namespace
     {
-        constexpr std::chrono::milliseconds Retries{ 500 };
+        constexpr std::chrono::milliseconds UntilTheDriverIsBack{ 500 };
 
         std::vector<std::weak_ptr<Devices>>& Known()
         {
@@ -82,7 +82,7 @@ namespace loom
             watch.queue.TryEnqueue([devices = watch.devices] {
                 if (auto here = devices.lock())
                 {
-                    here->Replace();
+                    here->Later();
                 }
             });
         };
@@ -92,27 +92,18 @@ namespace loom
 
     void Devices::Replace()
     {
-        if (m_again)
+        if (m_graphics->Lost() && !m_graphics->Replace())
         {
-            m_again.Stop();
+            Later();
         }
-        if (!m_graphics->Lost())
-        {
-            return;
-        }
-        auto now = std::chrono::steady_clock::now();
-        if (now - m_tried >= Retries)
-        {
-            m_tried = now;
-            if (m_graphics->Replace())
-            {
-                return;
-            }
-        }
+    }
+
+    void Devices::Later()
+    {
         if (!m_again)
         {
             m_again = m_watch->queue.CreateTimer();
-            m_again.Interval(Retries);
+            m_again.Interval(UntilTheDriverIsBack);
             m_again.IsRepeating(false);
             m_ticks = m_again.Tick([devices = weak_from_this()](auto const&, auto const&) {
                 if (auto here = devices.lock())
