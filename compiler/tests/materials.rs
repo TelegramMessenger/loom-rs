@@ -1,19 +1,11 @@
 use std::sync::Arc;
 
-use loom_compiler::libraries::Libraries;
-use loom_compiler::{Options, compile, next};
+use loom_compiler::next;
 use loom_page::look::Theme;
 use loom_page::view::{Logic, View};
 use loom_page::{Document, Value};
 
 mod older;
-
-fn old_compiled(source: &str) -> Result<Document, String> {
-    let libraries = Libraries::standard();
-    let options =
-        Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false, pixels: false };
-    compile(source, &options).map(|c| c.document).map_err(|e| e.message)
-}
 
 fn theme(dark: bool, materials: &[(&str, &str)]) -> Theme {
     let mut theme = Theme { dark, ..Theme::default() };
@@ -240,23 +232,6 @@ component Page {
     assert!(view.layout().unwrap().lift(row).is_some());
     assert_eq!(drawn(&view, "row 1"), (0xff20_2020, String::new()));
     assert_eq!(materials(&view), ["acrylic"], "only the list draws the material");
-}
-
-#[test]
-fn only_the_material_of_a_backdrop_compiles() {
-    assert!(old_compiled(r#"Text("a").backdrop(material: "menu")"#).is_ok());
-    for (argument, message) in [
-        ("blur: 20", "`backdrop.blur` isn't supported yet"),
-        ("material: \"menu\", saturation: 1.8", "`backdrop.saturation` isn't supported yet"),
-        ("material: \"variableBlur\", blur: 1, fade: \"bottom\"", "`backdrop.blur` isn't supported yet"),
-        ("followsWindow: true", "`backdrop.followsWindow` isn't supported yet"),
-        ("", ".backdrop takes material:, the name of one of the app's colors"),
-        ("\"menu\"", ".backdrop takes material:, the name of one of the app's colors"),
-        ("shine: 2", ".backdrop takes material:, the name of one of the app's colors"),
-    ] {
-        let message = message.to_string();
-        assert_eq!(old_compiled(&format!("Text(\"a\").backdrop({argument})")).unwrap_err(), message, "{argument}");
-    }
 }
 
 #[test]

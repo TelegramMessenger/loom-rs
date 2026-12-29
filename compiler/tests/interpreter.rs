@@ -4,23 +4,12 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use loom_compiler::dump::{fnv, value as print};
-use loom_compiler::libraries::{Libraries, Library};
-use loom_compiler::{Options, compile};
 use loom_page::machine::{Machine, Program};
 use loom_page::{Document, Expr, Instr, Record, Value, file, vm};
 
 const LOCALE: [&str; 2] = ["dateFormat", "dateDayRange"];
 
 const MATHS: [&str; 5] = ["sin", "cos", "tan", "atan2", "pow"];
-
-const REFUSED: [&str; 6] = [
-    "bubble-letters",
-    "demos-games-mossling",
-    "demos-games-pebblemill",
-    "message-finder",
-    "recipes-chat.recipe",
-    "recipes-profile.recipe",
-];
 
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests")
@@ -134,9 +123,6 @@ fn run() -> (Vec<String>, usize, usize) {
         for file in files {
             let name = file.file_stem().unwrap().to_string_lossy().into_owned();
             let path = root().join(format!("interpreter/compiled/{folder_name}/{name}.page"));
-            if REFUSED.contains(&name.as_str()) {
-                continue;
-            }
             let actual = answers(&file::read(&fs::read(&path).unwrap()).unwrap());
             fs::create_dir_all(written.join(&folder_name)).unwrap();
             fs::write(written.join(&folder_name).join(format!("{name}.txt")), &actual.text).unwrap();
@@ -161,32 +147,6 @@ fn run() -> (Vec<String>, usize, usize) {
     }
     assert!(compared > 14_000, "only {compared} answers compared");
     (failures, prepared, total)
-}
-
-#[test]
-fn a_compiled_page_is_what_its_text_compiles_to() {
-    let mut corpus = Libraries::standard();
-    for entry in fs::read_dir(root().join("compiler/libraries")).unwrap() {
-        corpus.declare(Library::from_json(&fs::read_to_string(entry.unwrap().path()).unwrap()).unwrap());
-    }
-    let standard = Libraries::standard();
-    let mut compared = 0;
-    for (folder, libraries) in [("benchmarks", &standard), ("pages", &standard), ("edge", &corpus), ("swift", &corpus)]
-    {
-        for entry in fs::read_dir(root().join("interpreter/compiled").join(folder)).unwrap() {
-            let path = entry.unwrap().path();
-            if path.extension().is_some_and(|x| x == "page") {
-                let source = fs::read_to_string(path.with_extension("loom")).unwrap();
-                let options =
-                    Options { prelude: None, libraries, resolver: None, source_id: None, lints: false, pixels: false };
-                let document =
-                    compile(&source, &options).unwrap_or_else(|e| panic!("{}: {e}", path.display())).document;
-                assert!(file::write(&document) == fs::read(&path).unwrap(), "{}", path.display());
-                compared += 1;
-            }
-        }
-    }
-    assert!(compared == 18, "{compared} compiled pages");
 }
 
 #[test]

@@ -1,0 +1,11 @@
+state rows = 3
+state asked = 0
+state loading = false
+state hasMore = true
+state unread = 0
+on atOnce(n) { loading = true rows = n loading = false }
+on nothing() { loading = true loading = false }
+on other() { unread = unread + 1 }
+on loadMore(id) { asked = asked + 1 }
+VStack { let busy = loading ScrollView { for i in range(rows) key i { Text("\(i)").frame(height: 50) } }
+    .frame(height: 400).loadMore(threshold: 100, loading: busy)  }

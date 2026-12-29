@@ -1,10 +1,7 @@
-use std::fs;
-use std::path::Path;
 use std::sync::Arc;
 use std::thread;
 
-use loom_compiler::libraries::Libraries;
-use loom_compiler::{Options, compile, next};
+use loom_compiler::next;
 use loom_page::host::NoHost;
 use loom_page::keys::Key;
 use loom_page::look::Theme;
@@ -12,55 +9,13 @@ use loom_page::pointer::{DOWN, LEFT, MOUSE, Pointer, UP};
 use loom_page::view::{Logic, View};
 use loom_page::{Document, Value};
 
-fn parse_on_stack(source: String, stack: usize) -> Result<(), String> {
-    thread::Builder::new()
-        .stack_size(stack)
-        .spawn(move || loom_compiler::parse(&source).map(|_| ()).map_err(|e| e.to_string()))
-        .unwrap()
-        .join()
-        .unwrap()
-}
-
 fn stack() -> usize {
     std::env::var("LOOM_TEST_STACK").ok().and_then(|s| s.parse().ok()).unwrap_or(1024 * 1024)
-}
-
-#[test]
-fn the_deepest_pages_fit_the_stack() {
-    let edge = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/compiler/pages/edge");
-    for entry in fs::read_dir(edge).unwrap() {
-        let path = entry.unwrap().path();
-        let source = fs::read_to_string(&path).unwrap();
-        for line in source.lines() {
-            let _ = parse_on_stack(line.to_owned(), stack());
-        }
-    }
-}
-
-#[test]
-fn ternaries_count_as_nesting() {
-    let source = format!("let x = {}1{}", "a ? ".repeat(200), " : 2".repeat(200));
-    assert_eq!(parse_on_stack(source, stack()).unwrap_err(), "1:517: nesting deeper than 128 levels");
-    let source = format!("let x = 1{}", " ? 1 : b".repeat(200));
-    assert!(parse_on_stack(source, stack()).unwrap_err().ends_with("nesting deeper than 128 levels"));
 }
 
 struct Alone(Document);
 
 unsafe impl Send for Alone {}
-
-fn old_deep_page(components: usize, nesting: usize, (open, close): (&str, &str)) -> String {
-    let mut page = String::from("title \"Deep\"\nstate taps = 0\nstate label = \"leaf\"\n");
-    for c in 0..components {
-        let inner = if c + 1 == components {
-            "Text(label).frame(width: 40, height: 20).onTap { taps = taps + 1 }".to_string()
-        } else {
-            format!("Level{}()", c + 1)
-        };
-        page += &format!("component Level{c}() {{\n{}{inner}{}\n}}\n", open.repeat(nesting), close.repeat(nesting));
-    }
-    page + "Level0()\n"
-}
 
 fn deep_page(nesting: usize, (open, close): (&str, &str)) -> String {
     const LEAF: &str = "Text(label).frame(width: 40, height: 20).onTap { taps += 1 }";
@@ -78,48 +33,23 @@ fn deep_page(nesting: usize, (open, close): (&str, &str)) -> String {
 #[test]
 fn the_deepest_views_lay_out_draw_and_take_the_pointer_without_recursing() {
     play_deep(deep_page(15, ("VStack { ", " }")), 119, 1);
-    play_deep_old(old_deep_page(32, 100, ("VStack { ", " }")), 3_000, 1);
 }
 
 #[test]
 fn the_deepest_lists_take_the_keyboard_without_recursing() {
     play_deep(deep_page(5, ("List { if taps >= 0 { ", " } }")), 40, 40);
-    play_deep_old(old_deep_page(16, 40, ("List { if taps >= 0 { ", " } }")), 600, 600);
 }
 
 #[test]
 fn the_deepest_groups_are_said_without_recursing() {
     play_deep(deep_page(15, ("VStack { ", " }.accessibility(role: .tabs)")), 119, 120);
     play_deep(deep_page(15, ("VStack { ", " }.accessibility(role: .button)")), 119, 2);
-    play_deep_old(old_deep_page(16, 100, ("VStack { ", " }.accessibility(role: \"groupWithChildren\")")), 1_500, 1_500);
-    play_deep_old(old_deep_page(16, 100, ("VStack { ", " }.accessibility(role: \"button\")")), 1_500, 2);
 }
 
 fn play_deep(source: String, least: usize, least_said: usize) {
     let options = next::Options { component: Some("Page"), ..next::Options::default() };
     let compiled = next::compile(&source, &options).unwrap_or_else(|e| panic!("{e}\n{source}"));
     play(Alone(compiled.document), least, least_said);
-}
-
-fn play_deep_old(source: String, least: usize, least_said: usize) {
-    let compiled = thread::Builder::new()
-        .stack_size(1 << 28)
-        .spawn(move || {
-            let libraries = Libraries::standard();
-            let options = Options {
-                prelude: None,
-                libraries: &libraries,
-                resolver: None,
-                source_id: None,
-                lints: false,
-                pixels: false,
-            };
-            Alone(compile(&source, &options).unwrap().document)
-        })
-        .unwrap()
-        .join()
-        .unwrap();
-    play(compiled, least, least_said);
 }
 
 fn play(compiled: Alone, least: usize, least_said: usize) {

@@ -2,8 +2,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use loom_compiler::libraries::{Libraries, Library};
-use loom_compiler::{Options, compile, next};
+use loom_compiler::next;
 use loom_page::drawing::{Look, Text};
 use loom_page::host::{Format, Host};
 use loom_page::layout::TextSize;
@@ -103,17 +102,6 @@ fn texts(view: &View) -> Vec<String> {
         .collect()
 }
 
-const LOOK: &str =
-    r#"{"name": "look", "functions": [], "modifiers": [{"name": "sheen", "parameters": ["color"], "optional": 1}]}"#;
-
-fn with_look(source: &str) -> Result<Document, String> {
-    let mut libraries = Libraries::standard();
-    libraries.declare(Library::from_json(LOOK).unwrap());
-    let options =
-        Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false, pixels: false };
-    compile(source, &options).map(|c| c.document).map_err(|e| e.to_string())
-}
-
 #[test]
 fn the_app_s_own_modifiers_are_checked() {
     let rect = |m: &str| format!("{SHEEN}\ncomponent Page {{ Rectangle().frame(width: 10, height: 10){m} }}");
@@ -132,24 +120,6 @@ fn the_app_s_own_modifiers_are_checked() {
 }
 
 const SHEEN: &str = "extern color windowBgOver\nextern modifier sheen(color: color? = nil)";
-
-#[test]
-fn the_modifiers_of_a_library_are_checked() {
-    let rect = |m: &str| format!("import look\nRect().frame(width: 10, height: 10){m}\n");
-    for fine in [".sheen()", ".sheen(.windowBgOver)", ".sheen(color: \"windowBgOver\")"] {
-        assert!(with_look(&rect(fine)).is_ok(), "{fine}: {:?}", with_look(&rect(fine)).err());
-    }
-    for (wrong, what) in [
-        (".sheen(\"a\", \"b\")", "sheen(color?)"),
-        (".sheen(size: 1)", "sheen(color?)"),
-        (".sheen { }", "values, not actions"),
-    ] {
-        let e = with_look(&rect(wrong)).unwrap_err();
-        assert!(e.contains(what), "{wrong}: {e}");
-    }
-    let e = with_look("Rect().sheen()\n").unwrap_err();
-    assert!(e.contains("unknown modifier .sheen"), "{e}");
-}
 
 #[test]
 fn the_app_s_own_modifiers_reach_the_look() {
@@ -349,21 +319,6 @@ fn text_reads_digits_in_every_script() {
     assert_eq!(texts(&page), ["12345", "70", "9223372036854775807", ""]);
     let (page, _) = old_view("import text\nVStack { Text(text.withoutEmoji(\"a \u{1FAE9}\")) }");
     assert_eq!(texts(&page), ["a "]);
-}
-
-#[test]
-fn the_old_formatters_name_their_replacements() {
-    let libraries = Libraries::standard();
-    let options =
-        Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false, pixels: false };
-    let refused = |body: &str| match compile(&format!("title \"Old\"\nimport format\n{body}\n"), &options) {
-        Ok(_) => panic!("{body} compiled"),
-        Err(e) => e.to_string(),
-    };
-    assert!(refused("Text(formatDate(0))").contains("format.date(seconds, style)"));
-    assert!(refused("Text(formatCurrency(5, \"USD\"))").contains("smallest unit"));
-    assert!(refused("Text(format.bytes(1))").contains("format.fileSize(bytes)"));
-    assert!(refused("Text(format.dateTime(0))").contains("\"relative\""));
 }
 
 #[test]

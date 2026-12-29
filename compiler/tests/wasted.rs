@@ -4,7 +4,6 @@ use std::ops::Sub;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use loom_compiler::libraries::Libraries;
 use loom_compiler::next;
 use loom_page::drawing::{Look, Text};
 use loom_page::faults::Fault;
@@ -15,6 +14,8 @@ use loom_page::numbers::Counter;
 use loom_page::pointer::{MOUSE, MOVE, Pointer};
 use loom_page::view::{Event, Logic, View};
 use loom_page::{Document, LongList, NodeKind, PropKey, Record, Value};
+
+mod older;
 
 struct Counting;
 
@@ -141,19 +142,6 @@ fn converted(source: &str) -> Document {
     let source = format!("// converted\n{TYPES}{source}");
     let options = next::Options { component: Some("Main"), ..next::Options::default() };
     next::compile(&source, &options).unwrap_or_else(|e| panic!("{e}\n{source}")).document
-}
-
-fn of_today(source: &str) -> Document {
-    let libraries = Libraries::standard();
-    let options = loom_compiler::Options {
-        prelude: None,
-        libraries: &libraries,
-        resolver: None,
-        source_id: None,
-        lints: false,
-        pixels: false,
-    };
-    loom_compiler::compile(source, &options).unwrap_or_else(|e| panic!("{e}\n{source}")).document
 }
 
 fn in_state(rows: u64) -> Value {
@@ -635,7 +623,7 @@ fn a_list_in_a_page_whose_app_gave_no_theme_yet_builds_only_what_is_near_the_scr
 fn a_grid_with_sections_over_a_list_in_state_builds_only_what_is_near_the_screen() {
     let source = "state rows = []
 ScrollView { LazyGrid(columns: 3) { for r in rows key r.id { Text(r.title).section(r.id % 100 == 0) } } }";
-    let mut page = Page::open(of_today(source), &[]);
+    let mut page = Page::open(older::page("wasted", source).unwrap(), &[]);
     let Done { prepared, texts, .. } = page.set("rows", in_state(ROWS));
     assert!(prepared <= 3 * SHOWN, "A5: {prepared} rows prepared, {texts} texts measured");
 }

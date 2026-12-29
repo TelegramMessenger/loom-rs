@@ -1,5 +1,3 @@
-use loom_compiler::libraries::Libraries;
-use loom_compiler::{Options, compile};
 use loom_page::drawing::Content;
 use loom_page::keys::{Key, Taken};
 use loom_page::pointer::{DOWN, FOCUSES, MOVE, Pointer, UP};
@@ -162,27 +160,6 @@ fn a_group_with_children_says_its_name_and_what_is_in_it() {
         r#"HStack { Text("Ann"); Text("3 new") }.accessibility("Chat", role: "groupWithChildren")"#,
         "AXGroup \"Chat\"\n  AXStaticText \"Ann\" value \"Ann\"\n  AXStaticText \"3 new\" value \"3 new\"",
     );
-}
-
-#[test]
-fn a_role_that_does_not_exist_is_refused() {
-    let compiled = |role: &str| {
-        let source = format!("Text(\"a\").accessibility(\"b\", role: \"{role}\")");
-        let libraries = Libraries::standard();
-        let options = Options {
-            prelude: None,
-            libraries: &libraries,
-            resolver: None,
-            source_id: None,
-            lints: false,
-            pixels: false,
-        };
-        compile(&source, &options).map(|_| ()).map_err(|e| e.message)
-    };
-    for role in ["button", "switch", "heading", "none", "tabGroup", "staticTextValue", "sensitive"] {
-        assert_eq!(compiled(role), Ok(()));
-    }
-    assert!(compiled("buton").unwrap_err().starts_with("unknown role \"buton\"; use button, "));
 }
 
 const FIELDS: &str = r#"

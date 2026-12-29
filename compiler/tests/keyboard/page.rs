@@ -1,13 +1,11 @@
 use std::cell::{Cell, RefCell};
-use std::fs;
 use std::mem;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 
 use loom_compiler::dump::value;
-use loom_compiler::libraries::{Libraries, Library};
-use loom_compiler::{Options, compile, next};
+use loom_compiler::next;
 use loom_page::drawing::{Content, ControlKind, IS_DISABLED, IS_FOCUSED, Look, Text};
 use loom_page::host::{Format, Host};
 use loom_page::keys::{Key, Taken};
@@ -95,19 +93,12 @@ pub struct Page {
 }
 
 fn compiled(source: &str) -> Document {
-    if source.contains("component Page") {
-        let options = next::Options { component: Some("Page"), ..next::Options::default() };
-        return next::compile(source, &options).unwrap_or_else(|e| panic!("{e}\n{source}")).document;
+    if !source.contains("component ") {
+        return older::page("keyboard", source).unwrap();
     }
-    if let Ok(document) = older::page("keyboard", source) {
-        return document;
-    }
-    let mut libraries = Libraries::standard();
-    let ui = fs::read_to_string(root().join("tests/compiler/libraries/ui.json")).unwrap();
-    libraries.declare(Library::from_json(&ui).unwrap());
-    let options =
-        Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false, pixels: false };
-    compile(source, &options).unwrap_or_else(|e| panic!("{e:?}")).document
+    let component = source.contains("component Page").then_some("Page");
+    let options = next::Options { component, ..next::Options::default() };
+    next::compile(source, &options).unwrap_or_else(|e| panic!("{e}\n{source}")).document
 }
 
 impl Page {

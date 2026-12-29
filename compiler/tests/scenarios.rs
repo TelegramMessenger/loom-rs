@@ -6,8 +6,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use loom_compiler::dump::{fnv, value};
-use loom_compiler::libraries::{Libraries, Library};
-use loom_compiler::{Options, Prelude, compile, next};
+use loom_compiler::next;
 use loom_page::curve::{Curve, Shape};
 use loom_page::drawing::{Content, Entry, Look, Text};
 use loom_page::host::{Format, Host, RowPlace};
@@ -88,22 +87,6 @@ fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("..")
 }
 
-fn libraries() -> Libraries {
-    let mut libraries = Libraries::standard();
-    for folder in ["tests/compiler/libraries", "tests/runtime/libraries"] {
-        let mut manifests: Vec<PathBuf> = fs::read_dir(root().join(folder))
-            .unwrap()
-            .map(|e| e.unwrap().path())
-            .filter(|p| p.extension().is_some_and(|x| x == "json"))
-            .collect();
-        manifests.sort();
-        for path in manifests {
-            libraries.declare(Library::from_json(&fs::read_to_string(&path).unwrap()).unwrap());
-        }
-    }
-    libraries
-}
-
 fn scenarios(folder: &str) -> Vec<PathBuf> {
     let mut paths: Vec<PathBuf> = fs::read_dir(root().join(folder))
         .unwrap()
@@ -120,24 +103,13 @@ fn header<'a>(script: &'a str, key: &str) -> Option<&'a str> {
 
 #[test]
 fn every_scenario_page_compiles() {
-    let libraries = libraries();
     let mut failures = Vec::new();
     let mut count = 0;
     for folder in ["tests/runtime", "tests/benchmarks", "tests/layout", "tests/motion", "tests/access"] {
         for path in scenarios(folder) {
             let script = fs::read_to_string(&path).unwrap();
             let page = header(&script, "page").expect("a scenario names its page");
-            let prelude = header(&script, "prelude")
-                .map(|p| Prelude::parse(&fs::read_to_string(root().join(p)).unwrap()).unwrap());
-            let options = Options {
-                prelude: prelude.as_ref(),
-                libraries: &libraries,
-                resolver: None,
-                source_id: Some(page),
-                lints: false,
-                pixels: false,
-            };
-            if let Err(error) = document_of(page, &options) {
+            if let Err(error) = document_of(page) {
                 failures.push(format!("{}: {error}", path.display()));
             }
             count += 1;
@@ -147,12 +119,13 @@ fn every_scenario_page_compiles() {
     assert!(count >= 72, "only {count} scenarios");
 }
 
-fn document_of(page: &str, options: &Options) -> Result<Document, String> {
+fn document_of(page: &str) -> Result<Document, String> {
     let path = root().join(page);
     if page.ends_with(".page") {
         return file::read(&fs::read(path).unwrap()).map_err(|e| format!("{e:?}"));
     }
-    compile(&fs::read_to_string(path).unwrap(), options).map(|c| c.document).map_err(|e| e.to_string())
+    let options = next::Options { id: Some(page), ..next::Options::default() };
+    next::compile(&fs::read_to_string(path).unwrap(), &options).map(|c| c.document).map_err(|e| e.to_string())
 }
 
 #[derive(Clone)]
@@ -166,7 +139,6 @@ struct Step {
 #[derive(Clone)]
 struct Script {
     page: String,
-    prelude: Option<String>,
     check: Option<String>,
     runs: usize,
     returns: HashMap<String, Value>,
@@ -180,7 +152,6 @@ struct Script {
 fn script(path: &Path) -> Script {
     let mut script = Script {
         page: String::new(),
-        prelude: None,
         check: None,
         runs: 1,
         returns: HashMap::new(),
@@ -201,7 +172,6 @@ fn script(path: &Path) -> Script {
         let rest = parts.next().unwrap_or("");
         match verb {
             "page" => script.page = name,
-            "prelude" => script.prelude = Some(name),
             "check" => script.check = Some(name),
             "runs" => script.runs = name.parse().unwrap(),
             "measure" => measuring = true,
@@ -522,18 +492,8 @@ struct Run {
 }
 
 impl Run {
-    fn load(script: &Script, libraries: &Libraries) -> Run {
-        let prelude =
-            script.prelude.as_ref().map(|p| Prelude::parse(&fs::read_to_string(root().join(p)).unwrap()).unwrap());
-        let options = Options {
-            prelude: prelude.as_ref(),
-            libraries,
-            resolver: None,
-            source_id: Some(&script.page),
-            lints: false,
-            pixels: false,
-        };
-        let mut document = document_of(&script.page, &options).unwrap();
+    fn load(script: &Script) -> Run {
+        let mut document = document_of(&script.page).unwrap();
         script.older.iter().for_each(|(key, values)| set_as_older_pages_have_it(&mut document, *key, values));
         script.unsaid.iter().for_each(|(key, values)| leave_out_as_older_pages_do(&mut document, *key, values));
         for (name, value) in &script.first {
@@ -735,11 +695,10 @@ impl Report {
 
 #[test]
 fn scenarios_give_swift_answers() {
-    let libraries = libraries();
     let mut failures = Vec::new();
     for name in RUN {
         let script = script(&root().join(format!("tests/runtime/{name}.scenario")));
-        let mut run = Run::load(&script, &libraries);
+        let mut run = Run::load(&script);
         let mut report =
             Report { last: Vec::new(), tree: String::new(), out: Vec::new(), frames: false, visible: false };
         run.update(START);
@@ -767,10 +726,9 @@ fn scenarios_give_swift_answers() {
 
 #[test]
 fn benchmarks_end_where_their_scenarios_say() {
-    let libraries = libraries();
     for name in TIMED {
         let script = script(&root().join(format!("tests/benchmarks/{name}.scenario")));
-        let mut run = Run::load(&script, &libraries);
+        let mut run = Run::load(&script);
         run.update(START);
         for step in &script.setup {
             run.play(step);
@@ -829,14 +787,8 @@ fn handlers_run_in_a_small_stack() {
     assert!(count.is_some_and(|c| c > 9), "{count:?}");
 }
 
-fn layout_differences(
-    name: &str,
-    script: &Script,
-    libraries: &Libraries,
-    visible: bool,
-    failures: &mut Vec<String>,
-) -> String {
-    let mut run = Run::load(script, libraries);
+fn layout_differences(name: &str, script: &Script, visible: bool, failures: &mut Vec<String>) -> String {
+    let mut run = Run::load(script);
     run.view.set_theme(theme());
     let mut steps = script.setup.iter().chain(&script.measured).peekable();
     if let Some(first) = steps.next_if(|s| s.verb == "size") {
@@ -913,13 +865,12 @@ fn check_layout_differences(name: &str, found: &str, failures: &mut Vec<String>)
 
 #[test]
 fn layout_gives_swift_frames() {
-    let libraries = libraries();
     let mut failures = Vec::new();
     for path in scenarios("tests/layout") {
         let name = path.file_stem().unwrap().to_str().unwrap().to_string();
         let script = script(&path);
         let visible = script.setup.iter().chain(&script.measured).any(|s| s.verb == "long");
-        let found = layout_differences(&name, &script, &libraries, visible, &mut failures);
+        let found = layout_differences(&name, &script, visible, &mut failures);
         if visible {
             let mut state = script.clone();
             for step in state.setup.iter_mut().chain(&mut state.measured) {
@@ -927,10 +878,10 @@ fn layout_gives_swift_frames() {
                     step.verb = "rows".into();
                 }
             }
-            let rows = layout_differences(&name, &state, &libraries, true, &mut failures);
+            let rows = layout_differences(&name, &state, true, &mut failures);
             check_layout_differences(&format!("{name}-from-an-empty-list"), &rows, &mut failures);
             state.first = names_of_rows(&state).map(|name| (name, Value::Int(0))).collect();
-            let rows = layout_differences(&name, &state, &libraries, true, &mut failures);
+            let rows = layout_differences(&name, &state, true, &mut failures);
             if rows != found {
                 failures.push(format!("{name}: rows in state differ from Swift's otherwise than the app's:\n{rows}"));
             }
@@ -983,12 +934,11 @@ fn unmirrored(ltr: &View, rtl: &View, at: &str) -> Vec<String> {
 
 #[test]
 fn right_to_left_frames_mirror_left_to_right_ones() {
-    let libraries = libraries();
     let mut faults = Vec::new();
     for path in scenarios("tests/layout") {
         let name = path.file_stem().unwrap().to_str().unwrap().to_string();
         let script = script(&path);
-        let mut runs = [Run::load(&script, &libraries), Run::load(&script, &libraries)];
+        let mut runs = [Run::load(&script), Run::load(&script)];
         runs[0].view.set_theme(theme());
         runs[1].view.set_theme(Theme { right_to_left: true, ..theme() });
         let mut steps = script.setup.iter().chain(&script.measured).peekable();
@@ -1030,7 +980,6 @@ component Page {{
 fn scroll_in_rows(page: &str) {
     let script = Script {
         page: String::new(),
-        prelude: None,
         check: None,
         runs: 1,
         returns: HashMap::new(),
@@ -1400,11 +1349,10 @@ fn motion_theme() -> Theme {
 
 #[test]
 fn animations_give_swift_answers() {
-    let libraries = libraries();
     let mut failures = Vec::new();
     for name in MOTION {
         let script = script(&root().join(format!("tests/motion/{name}.scenario")));
-        let mut run = Run::load(&script, &libraries);
+        let mut run = Run::load(&script);
         run.view.set_theme(motion_theme());
         let mut steps = script.setup.iter().chain(&script.measured).peekable();
         if let Some(first) = steps.next_if(|s| s.verb == "size") {

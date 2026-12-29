@@ -1,7 +1,6 @@
 use std::sync::Arc;
 
-use loom_compiler::libraries::Libraries;
-use loom_compiler::{CompileError, Options, compile, next};
+use loom_compiler::next;
 use loom_page::drawing::{Align, Content, IS_RIGHT_TO_LEFT, Style, Text};
 use loom_page::look::{Font, NamedFont, Theme};
 use loom_page::view::{Logic, View};
@@ -29,17 +28,8 @@ fn opened_at(source: &str, width: f64, height: f64, right_to_left: bool) -> View
 }
 
 fn old_opened_at(source: &str, width: f64, height: f64, right_to_left: bool) -> View {
-    let document = older::page("direction", source).unwrap_or_else(|_| old_compiled(source).unwrap());
+    let document = older::page("direction", source).unwrap();
     drawn(document, width, height, right_to_left)
-}
-
-fn old_compiled(source: &str) -> Result<Document, CompileError> {
-    let libraries = Libraries::standard();
-    compile(source, &old_options(&libraries)).map(|c| c.document)
-}
-
-fn old_options(libraries: &Libraries) -> Options<'_> {
-    Options { prelude: None, libraries, resolver: None, source_id: None, lints: false, pixels: false }
 }
 
 fn drawn(document: Document, width: f64, height: f64, right_to_left: bool) -> View {
@@ -1656,16 +1646,6 @@ fn only_an_image_is_mirrored() {
     assert!(next::compile("extern image arrow component Page { Image(.arrow).mirrored() }", &OPTIONS).is_ok());
 }
 
-#[test]
-fn glyphs_never_flip() {
-    for view in [r#"Text("Next")"#, r#"TextField("Name", text: $name)"#, r#"SearchField("Find", text: $name)"#] {
-        let error = old_compiled(&format!("state name = \"\"\n{view}.flipsForRightToLeft()"));
-        let error = error.err().unwrap_or_else(|| panic!("{view} compiled"));
-        assert!(format!("{error:?}").contains("never mirror"), "{error:?}");
-    }
-    assert!(old_compiled("Image(\"arrow\").flipsForRightToLeft()").is_ok());
-}
-
 fn text_of_id(view: &View, id: &str) -> String {
     match &view.drawing().unwrap().look_of(item(view, id)).unwrap().content {
         Content::Text(t) => t.runs.iter().map(|r| &*r.text).collect(),
@@ -1738,24 +1718,4 @@ fn the_app_never_sees_env_rtl_in_a_contract() {
     assert_eq!(found.parameters.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["n"]);
     let written = found.json();
     assert!(!written.contains("rtl") && !written.contains("rightToLeft"), "{written}");
-}
-
-#[test]
-fn an_old_page_reads_env_rtl_and_no_other_field() {
-    let source =
-        r#"VStack { Text("go \(env.rtl ? "left" : "right"), \(env.rtl)").id("t"); Text(env.rtl ? "a" : "b") }"#;
-    let mut view = old_opened_at(source, 300.0, 400.0, true);
-    assert_eq!(text_of_id(&view, "t"), "go left, true");
-    view.set_theme(theme(false));
-    view.update(1.0);
-    assert_eq!(text_of_id(&view, "t"), "go right, false");
-    assert_eq!(view.document().state.iter().filter(|s| &*s.name == "env.rtl").count(), 1);
-    let plain = old_compiled("Text(\"plain\")").unwrap();
-    assert!(plain.state.iter().all(|s| &*s.name != "env.rtl"));
-    let error = old_compiled(r#"Text(env.reduceMotion ? "a" : "b")"#).expect_err("env.reduceMotion compiled");
-    assert!(format!("{error:?}").contains("env"), "{error:?}");
-    let libraries = Libraries::standard();
-    let found =
-        loom_compiler::contract("state n = 0\nText(env.rtl ? \"a\" : \"b\")", &old_options(&libraries)).unwrap();
-    assert_eq!(found.states.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(), ["n"]);
 }

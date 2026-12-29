@@ -45,7 +45,7 @@ The ones in `tests/benchmarks/chat` are a chat of invented messages, which `pyth
 
 `loom-runtime-bench` prints a second line for each benchmark, `<name> work`, with the work its timed part did: the items described, the items measured, the texts measured, the rows prepared and the rows of the app that it read. A row is prepared when it is made, and when an update goes into it. [`work.txt`](../benchmarks/work.txt) has those five counts for every benchmark and `cargo test -p loom-bench --test work` checks them, so a change that does more work fails on any machine. `LOOM_WORK_WRITE=1` rewrites the file from the current run; read the diff before committing it.
 
-Every library in `tests/compiler/libraries` and `libraries` is declared. The app's functions don't do anything: the answers list each call to them.
+The app's functions don't do anything: the answers list each call to them.
 
 ## The answers
 

@@ -3,8 +3,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use loom_compiler::dump::{dump, value as print};
-use loom_compiler::libraries::{Libraries, Library};
-use loom_compiler::{Options, Prelude, compile, next};
+use loom_compiler::next;
 use loom_page::machine::{Machine, Program};
 use loom_page::{Document, Record, Value, vm};
 
@@ -30,8 +29,6 @@ impl Random {
 struct Page {
     path: PathBuf,
     source: String,
-    prelude: Option<Prelude>,
-    corpus: bool,
 }
 
 fn root() -> PathBuf {
@@ -42,7 +39,7 @@ fn loom_files(folder: &Path) -> Vec<PathBuf> {
     let mut files: Vec<PathBuf> = fs::read_dir(folder)
         .unwrap()
         .map(|e| e.unwrap().path())
-        .filter(|p| p.extension().is_some_and(|x| x == "loom") && !p.ends_with("prelude.loom"))
+        .filter(|p| p.extension().is_some_and(|x| x == "loom"))
         .collect();
     files.sort();
     files
@@ -50,22 +47,10 @@ fn loom_files(folder: &Path) -> Vec<PathBuf> {
 
 fn pages() -> Vec<Page> {
     let mut pages = Vec::new();
-    let mut folders: Vec<PathBuf> =
-        fs::read_dir(root().join("compiler/pages")).unwrap().map(|e| e.unwrap().path()).collect();
-    folders.sort();
-    for folder in folders {
-        let prelude_path = folder.join("prelude.loom");
-        for path in loom_files(&folder) {
-            let prelude =
-                prelude_path.exists().then(|| Prelude::parse(&fs::read_to_string(&prelude_path).unwrap()).unwrap());
+    for folder in ["compiler/pages/demos", "interpreter/pages", "benchmarks"] {
+        for path in loom_files(&root().join(folder)) {
             let source = fs::read_to_string(&path).unwrap();
-            pages.push(Page { path, source, prelude, corpus: true });
-        }
-    }
-    for folder in [root().join("interpreter/pages"), root().join("benchmarks")] {
-        for path in loom_files(&folder) {
-            let source = fs::read_to_string(&path).unwrap();
-            pages.push(Page { path, source, prelude: None, corpus: false });
+            pages.push(Page { path, source });
         }
     }
     pages
@@ -163,36 +148,18 @@ fn value(random: &mut Random, depth: usize) -> Value {
     }
 }
 
-fn options<'a>(page: &'a Page, corpus: &'a Libraries, standard: &'a Libraries) -> Options<'a> {
-    Options {
-        prelude: page.prelude.as_ref(),
-        libraries: if page.corpus { corpus } else { standard },
-        resolver: None,
-        source_id: page.path.to_str(),
-        lints: false,
-        pixels: false,
-    }
+fn options(page: &Page) -> next::Options<'_> {
+    next::Options { id: page.path.to_str(), ..next::Options::default() }
 }
 
-fn run(iterations: usize) -> (usize, usize, usize) {
-    let mut corpus = Libraries::standard();
-    for entry in fs::read_dir(root().join("compiler/libraries")).unwrap() {
-        let path = entry.unwrap().path();
-        if path.extension().is_some_and(|x| x == "json") {
-            corpus.declare(Library::from_json(&fs::read_to_string(&path).unwrap()).unwrap());
-        }
+fn run(iterations: usize) -> (usize, usize) {
+    let pages = pages();
+    for page in &pages {
+        assert!(next::compile(&page.source, &options(page)).is_ok(), "{}", page.path.display());
     }
-    let standard = Libraries::standard();
-    let compiles = |page: &Page| match compile(&page.source, &options(page, &corpus, &standard)) {
-        Ok(_) => true,
-        Err(e) if next::is_converted(&page.source) => panic!("{}: {e}", page.path.display()),
-        Err(_) => false,
-    };
-    let pages: Vec<Page> = pages().into_iter().filter(compiles).collect();
-    assert!(pages.len() > 20, "only {} pages compile", pages.len());
+    assert!(pages.len() > 20, "only {} pages", pages.len());
     let mut random = Random(0x2545_F491_4F6C_DD1D);
     let mut compiled = 0;
-    let mut converted = 0;
     let mut compared = 0;
     let mut stack = Vec::new();
     for iteration in 0..iterations * 4 {
@@ -201,10 +168,9 @@ fn run(iterations: usize) -> (usize, usize, usize) {
         }
         let page = random.pick(&pages);
         let source = mutate(&page.source, &mut random);
-        let Ok(result) = compile(&source, &options(page, &corpus, &standard)) else { continue };
+        let Ok(result) = next::compile(&source, &options(page)) else { continue };
         let document = result.document;
         compiled += 1;
-        converted += usize::from(next::is_converted(&page.source));
         let program = Program::prepare(&document.exprs);
         let mut machine = Machine::new(&program);
         let initial: Vec<Value> = document.state.iter().map(|s| s.initial.clone()).collect();
@@ -235,7 +201,7 @@ fn run(iterations: usize) -> (usize, usize, usize) {
             }
         }
     }
-    (compiled, converted, compared)
+    (compiled, compared)
 }
 
 fn shown(value: &Value) -> String {
@@ -248,10 +214,9 @@ fn mutated_pages_run_the_same_on_both_interpreters() {
         .ok()
         .and_then(|n| n.parse().ok())
         .unwrap_or(if cfg!(debug_assertions) { 1_500 } else { 6_000 });
-    let (compiled, converted, compared) =
+    let (compiled, compared) =
         std::thread::Builder::new().stack_size(256 << 20).spawn(move || run(iterations)).unwrap().join().unwrap();
     assert!(compiled == iterations / 3, "only {compiled} of {} mutated pages compiled", iterations * 4);
-    assert!(converted > compiled / 4, "only {converted} of {compiled} were in the new language");
     assert!(compared > compiled * 10, "only {compared} expressions compared");
 }
 

@@ -1,19 +1,14 @@
 use std::cell::Cell;
-use std::fs;
-use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 
-use loom_compiler::libraries::{Libraries, Library};
-use loom_compiler::{Options, compile, next};
+use loom_compiler::next;
 use loom_page::drawing::{Content, Look, Text};
 use loom_page::host::{Format, Host};
 use loom_page::layout::{Rect, TextSize};
 use loom_page::look::Theme;
 use loom_page::view::{Logic, View};
-use loom_page::{Document, PropKey, Value, file};
-
-const API: &str = r#"{"name": "api", "functions": [{"name": "api.lookup", "parameters": ["n"], "kind": "pure"}]}"#;
+use loom_page::{Document, PropKey, Value};
 
 struct Measurer {
     calls: Rc<Cell<u32>>,
@@ -59,22 +54,9 @@ impl Host for Measurer {
     }
 }
 
-fn libraries() -> Libraries {
-    let mut libraries = Libraries::standard();
-    libraries.declare(Library::from_json(API).unwrap());
-    libraries
-}
-
 fn compiled(source: &str) -> Result<Document, String> {
     let options = next::Options { component: Some("Page"), ..next::Options::default() };
     next::compile(source, &options).map(|c| c.document).map_err(|e| e.message)
-}
-
-fn old_compiled(source: &str, pixels: bool) -> Result<Document, String> {
-    let libraries = libraries();
-    let options =
-        Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false, pixels };
-    compile(source, &options).map(|c| c.document).map_err(|e| e.to_string())
 }
 
 struct Page {
@@ -141,13 +123,6 @@ impl Page {
 }
 
 const SCALES: [f64; 7] = [1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0];
-
-#[test]
-fn lengths_need_the_switch() {
-    let e = old_compiled("Rect().frame(width: 12px, height: 1)", false).unwrap_err();
-    assert!(e.contains("pixel switch"), "{e}");
-    assert!(old_compiled("Rect().frame(width: 12px, height: 1)", true).is_ok());
-}
 
 #[test]
 fn a_length_is_whole_pixels_and_sums_stay_whole() {
@@ -327,81 +302,6 @@ component Page(data: Cell = Cell(w: 1), w: px = -1px) {{
             panic!("{width}: {e}");
         }
     }
-}
-
-#[test]
-fn units_are_checked_on_an_old_page() {
-    let fails = [
-        ("Rect().frame(width: 12px + 3, height: 1)", "adds only to a length"),
-        ("Rect().frame(width: 12px, height: 1).opacity(12px < 3 ? 1 : 0)", "compares only with a length"),
-        ("Rect().frame(width: 3 / 12px, height: 1)", "doesn't divide by a length"),
-        ("Rect().frame(width: 12px * 12px, height: 1)", "multiplies only by a number"),
-        ("Rect().frame(width: 12px / 2, height: 1)", "round it with floor, round or ceil"),
-        ("Rect().frame(width: 12px * 0.5, height: 1)", "round it with floor, round or ceil"),
-        ("Rect().frame(width: 12px % 5px, height: 1)", "doesn't take lengths"),
-        ("state w = 12px\nRect().frame(width: w, height: 1)", "starts from a length"),
-        ("state data = [\"w\": 1]\nRect().frame(width: data.w + 12px, height: 1)", "declare it"),
-        ("func f(x, n) = n == 0 ? x + 1px : f(x, n - 1)\nRect().frame(width: f(2px, 2), height: 1)", "declare it"),
-    ];
-    for (source, message) in fails {
-        let e = old_compiled(source, true).unwrap_err();
-        assert!(e.contains(message), "{source}: {e}");
-    }
-    let fine = [
-        "Rect().frame(width: floor(12px / 2), height: 1)",
-        "Rect().frame(width: 12px * 3 - 1px, height: -12px + 24px)",
-        "state w: px = 0\nRect().frame(width: max(w, 10px), height: clamp(w, 1px, 20px))",
-        "state w: px = -1\nRect().frame(width: w < 0px ? 1px : w, height: 1)",
-        "func f(x: px, n) = n == 0 ? x + 1px : f(x, n - 1)\nRect().frame(width: f(2px, 2), height: 1)",
-        "Rect().frame(width: round(12px * 0.5), height: ceil(7px / 2))",
-        "let share = 0.3\nstate w: px = 0\nRect().frame(width: floor(w * (1 - share)), height: 1)",
-    ];
-    for source in fine {
-        if let Err(e) = old_compiled(source, true) {
-            panic!("{source}: {e}");
-        }
-    }
-}
-
-fn corpus() -> Vec<(PathBuf, String)> {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests");
-    let mut out = Vec::new();
-    let compiled = ["benchmarks", "pages", "edge", "swift"].map(|folder| format!("interpreter/compiled/{folder}"));
-    for folder in [String::from("compiler/pages/swift")].into_iter().chain(compiled) {
-        for entry in fs::read_dir(root.join(folder)).unwrap() {
-            let path = entry.unwrap().path();
-            if path.extension().is_some_and(|e| e == "loom") {
-                let source = fs::read_to_string(&path).unwrap();
-                out.push((path, source));
-            }
-        }
-    }
-    out
-}
-
-#[test]
-fn pages_without_lengths_compile_to_the_same_bytes() {
-    let mut libraries = libraries();
-    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/compiler/libraries");
-    for entry in fs::read_dir(folder).unwrap() {
-        let path = entry.unwrap().path();
-        if path.extension().is_some_and(|e| e == "json") {
-            libraries.declare(Library::from_json(&fs::read_to_string(&path).unwrap()).unwrap());
-        }
-    }
-    let mut compared = 0;
-    for (path, source) in corpus() {
-        let build = |pixels| {
-            let options =
-                Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false, pixels };
-            compile(&source, &options).map(|c| file::write(&c.document)).map_err(|e| e.to_string())
-        };
-        let Ok(off) = build(false) else { continue };
-        let on = build(true).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-        assert!(off == on, "{} compiles to other bytes with pixel lengths on", path.display());
-        compared += 1;
-    }
-    assert!(compared >= 25, "{compared}");
 }
 
 fn grid(pixels: bool) -> String {

@@ -2,15 +2,13 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use loom_compiler::libraries::Libraries;
-use loom_compiler::{Options, compile};
 use loom_page::drawing::{Content, Kind, Look, Text};
 use loom_page::host::{Format, Host};
 use loom_page::layout::{Extent, Motion, TextSize};
 use loom_page::look::Theme;
 use loom_page::pointer::{CONTROL, DOWN, LEFT, MOUSE, MOVE, Pointer, RIGHT, SHIFT, UP};
 use loom_page::view::{Event, Logic, View};
-use loom_page::{Document, LongList, PropValue, Record, Value, json};
+use loom_page::{Document, LongList, Record, Value, json};
 
 mod older;
 
@@ -60,14 +58,7 @@ thread_local! {
 }
 
 fn compiled(source: &str) -> Document {
-    older::page("only_old", source).unwrap_or_else(|_| from_the_old_compiler(source))
-}
-
-fn from_the_old_compiler(source: &str) -> Document {
-    let libraries = Libraries::standard();
-    let options =
-        Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false, pixels: false };
-    compile(source, &options).unwrap_or_else(|e| panic!("{e:?}")).document
+    older::page("only_old", source).unwrap()
 }
 
 fn opened(source: &str) -> View {
@@ -397,15 +388,6 @@ VStack {
 }
 
 #[test]
-fn a_control_that_is_given_a_value_asks_for_a_binding() {
-    let libraries = Libraries::standard();
-    let options =
-        Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false, pixels: false };
-    let page = "state on = false\ncomponent Sw(on: bool) { Toggle(isOn: $on) }\nSw(on: true)";
-    assert!(compile(page, &options).err().unwrap().message.starts_with("expected a $binding"));
-}
-
-#[test]
 fn many_rows_of_one_name_each_ask_once() {
     let source = r#"title "Many"
 state asked = 0
@@ -729,95 +711,6 @@ VStack(spacing: 0) {
     assert_eq!(shown_texts(&view), ["kept"]);
     view.update(START + 2.0);
     assert_eq!(names(&view), ["parent"]);
-}
-
-#[test]
-fn a_view_with_more_than_64_computed_properties_restyles() {
-    let mut page = Page::open(
-        r#"title "Many"
-state m = 1
-state n = 1
-VStack {
-    Text("many")
-        .padding(m + 1)
-        .paddingH(m + 1)
-        .paddingV(m + 1)
-        .paddingTop(m + 1)
-        .paddingBottom(m + 1)
-        .paddingLeading(m + 1)
-        .paddingTrailing(m + 1)
-        .width(m + 1)
-        .height(m + 1)
-        .minWidth(m + 1)
-        .maxWidth(m + 1)
-        .minHeight(m + 1)
-        .maxHeight(m + 1)
-        .grow(m + 1)
-        .cornerRadius(m + 1)
-        .borderWidth(m + 1)
-        .opacity(n > 1 ? 0.5 : 1)
-        .fontSize(m + 1)
-        .lineLimit(m + 1)
-        .offsetX(m + 1)
-        .offsetY(m + 1)
-        .scale(m + 1)
-        .rotation(m + 1)
-        .aspect(m + 1)
-        .priority(m + 1)
-        .margin(m + 1)
-        .marginH(m + 1)
-        .marginV(m + 1)
-        .marginTop(m + 1)
-        .marginBottom(m + 1)
-        .marginLeading(m + 1)
-        .marginTrailing(m + 1)
-        .lineHeight(m + 1)
-        .lineHeightPoints(m + 1)
-        .minValue(m + 1)
-        .scaleX(m + 1)
-        .scaleY(m + 1)
-        .pressScale(m + 1)
-        .pressOpacity(m + 1)
-        .spacing(m + 1)
-        .step(m + 1)
-        .rowSpacing(m + 1)
-        .minCellWidth(m + 1)
-        .cellHeight(m + 1)
-        .background(m > 0 ? "text" : "text")
-        .foreground(m > 0 ? "text" : "text")
-        .borderColor(m > 0 ? "text" : "text")
-        .tint(m > 0 ? "text" : "text")
-        .hoverColor(m > 0 ? "text" : "text")
-        .hoverTint(m > 0 ? "text" : "text")
-        .pressTint(m > 0 ? "text" : "text")
-        .maxValue(m + 1)
-        .accessibilityLabel("a\(m)")
-        .accessibilityValue("a\(m)")
-        .accessibilityHelp("a\(m)")
-        .tooltip("a\(m)")
-        .cursor("a\(m)")
-        .accessibilityRole("a\(m)")
-        .clip(m > 9)
-        .disabled(m > 9)
-        .monospaced(m > 9)
-        .strikethrough(m > 9)
-        .underline(m > 9)
-        .compact(m > 9)
-        .hidden(m > 9)
-        .pressColor(m > 0 ? "text" : "text")
-        .id("many")
-}
-"#,
-    );
-    let item = page.entry("many").0;
-    let view = &mut page.view;
-    let node = &view.document().nodes[view.items().node(item) as usize];
-    assert!(node.props.iter().filter(|p| matches!(p.value, PropValue::Expr(_))).count() > 64);
-    let before = view.drawing().unwrap().look_of(item).unwrap().style.clone();
-    view.set(view.slot("n").unwrap(), Value::Int(2));
-    view.update(START + 0.1);
-    assert_eq!(shown_texts(view), ["many"]);
-    assert_ne!(view.drawing().unwrap().look_of(item).unwrap().style, before);
 }
 
 #[test]

@@ -3,8 +3,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 
-use loom_compiler::libraries::{Libraries, Library};
-use loom_compiler::{Options, Prelude, compile, next};
+use loom_compiler::next;
 use loom_page::drawing::{Content, Look, Text};
 use loom_page::host::{Format, Host};
 use loom_page::layout::{Rect, TextSize};
@@ -18,60 +17,34 @@ fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests")
 }
 
-fn libraries() -> Libraries {
-    let mut libraries = Libraries::standard();
-    for folder in ["compiler/libraries", "runtime/libraries"] {
-        let mut manifests: Vec<PathBuf> = fs::read_dir(root().join(folder))
-            .unwrap()
-            .map(|e| e.unwrap().path())
-            .filter(|p| p.extension().is_some_and(|x| x == "json"))
-            .collect();
-        manifests.sort();
-        for path in manifests {
-            libraries.declare(Library::from_json(&fs::read_to_string(&path).unwrap()).unwrap());
-        }
-    }
-    libraries
-}
-
 fn loom_files(folder: &Path) -> Vec<PathBuf> {
     let mut files: Vec<PathBuf> = fs::read_dir(folder)
         .unwrap()
         .map(|e| e.unwrap().path())
-        .filter(|p| p.extension().is_some_and(|x| x == "loom") && !p.ends_with("prelude.loom"))
+        .filter(|p| p.extension().is_some_and(|x| x == "loom"))
         .collect();
     files.sort();
     files
 }
 
 fn documents() -> Vec<(PathBuf, Document)> {
-    let libraries = libraries();
-    let mut folders: Vec<PathBuf> =
-        fs::read_dir(root().join("compiler/pages")).unwrap().map(|e| e.unwrap().path()).collect();
-    folders.sort();
-    folders.extend(
-        ["interpreter/pages", "runtime/pages", "benchmarks", "layout/pages", "drawing/pages", "drawing/edges"]
-            .map(|f| root().join(f)),
-    );
+    let folders = [
+        "compiler/pages/demos",
+        "interpreter/pages",
+        "runtime/pages",
+        "benchmarks",
+        "layout/pages",
+        "drawing/pages",
+        "drawing/edges",
+    ]
+    .map(|f| root().join(f));
     let mut documents = Vec::new();
     for folder in folders {
-        let prelude_path = folder.join("prelude.loom");
-        let prelude =
-            prelude_path.exists().then(|| Prelude::parse(&fs::read_to_string(&prelude_path).unwrap()).unwrap());
         for path in loom_files(&folder) {
-            let options = Options {
-                prelude: prelude.as_ref(),
-                libraries: &libraries,
-                resolver: None,
-                source_id: path.to_str(),
-                lints: false,
-                pixels: false,
-            };
+            let options = next::Options { id: path.to_str(), ..next::Options::default() };
             let source = fs::read_to_string(&path).unwrap();
-            match compile(&source, &options) {
-                Ok(result) => documents.push((path, result.document)),
-                Err(error) => assert!(!next::is_converted(&source), "{}: {error}", path.display()),
-            }
+            let compiled = next::compile(&source, &options).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+            documents.push((path, compiled.document));
         }
     }
     for folder in ["runtime", "drawing_edges"] {

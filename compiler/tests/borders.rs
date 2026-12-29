@@ -1,7 +1,6 @@
 use std::sync::Arc;
 
-use loom_compiler::libraries::Libraries;
-use loom_compiler::{Options, compile, next};
+use loom_compiler::next;
 use loom_page::look::Theme;
 use loom_page::motion::CORNERS;
 use loom_page::view::{Logic, View};
@@ -12,13 +11,6 @@ mod older;
 fn compiled(source: &str) -> Result<Document, String> {
     let options = next::Options { component: Some("Page"), ..next::Options::default() };
     next::compile(source, &options).map(|c| c.document).map_err(|e| e.message)
-}
-
-fn old_compiled(source: &str) -> Result<Document, String> {
-    let libraries = Libraries::standard();
-    let options =
-        Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false, pixels: false };
-    compile(source, &options).map(|c| c.document).map_err(|e| e.message)
 }
 
 fn opened(source: &str) -> View {
@@ -86,8 +78,6 @@ component Page {
     )
     .unwrap_err();
     assert_eq!(message, "There is no BorderBackground `.middle`. There is `full` and `inner`");
-    let message = old_compiled("Rect().border(.line, width: 1, background: .middle)").unwrap_err();
-    assert_eq!(message, "a border's background is .inner or .outer");
 }
 
 #[test]

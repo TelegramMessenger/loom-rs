@@ -1333,33 +1333,6 @@ impl Model {
     }
 }
 
-fn old_page_with_rules(random: &mut Random) -> String {
-    let (open, close) = [
-        ("ScrollView { List(spacing: 0) {", "} }"),
-        ("VStack(spacing: 0) {", "}"),
-        ("ScrollView(.horizontal) { List(.horizontal, spacing: 0) {", "} }"),
-    ][random.below(3)];
-    let mut rule = |name: &str| {
-        let conditions = [
-            "r == a",
-            "r % 5 == b",
-            "i % 7 == b + 2",
-            "b == 1",
-            "lifted",
-            "count(rows) < 9",
-            "l10n(\"\\(r)\") == \"7\"",
-        ];
-        let rules = ["moveDisabled", "section", "sticky"];
-        let (rule, condition) = (rules[random.below(3)], conditions[random.below(conditions.len())]);
-        format!("Text(\"{name} \\(r)\").frame(width: 60, height: 40).{rule}({condition})")
-    };
-    let (one, other) = (rule("one"), rule("other"));
-    let row = rows_of(random.below(7), one, other);
-    format!(
-        "state rows = []\nstate a = 0\nstate b = 0\n{open}\nfor r, i in rows key r % 50 {{\n{row}\n}}.onMove {{ rows.move(from: from, to: to) }}\n{close}"
-    )
-}
-
 fn page_with_rules(random: &mut Random) -> String {
     let (open, close) = [
         ("ScrollView { List {", "} }"),
@@ -1403,11 +1376,6 @@ fn rows_of(kind: usize, one: String, other: String) -> String {
 #[test]
 fn random_rows_say_the_moves_that_are_worked_out_anew() {
     random_rows_move(page_with_rules);
-}
-
-#[test]
-fn random_rows_of_an_old_page_say_the_moves_that_are_worked_out_anew() {
-    random_rows_move(old_page_with_rules);
 }
 
 fn random_rows_move(write: impl Fn(&mut Random) -> String) {

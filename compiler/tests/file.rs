@@ -3,8 +3,7 @@ use std::panic;
 use std::path::{Path, PathBuf};
 
 use loom_compiler::dump::{dump, value};
-use loom_compiler::libraries::{Libraries, Library};
-use loom_compiler::{Options, Prelude, compile, next};
+use loom_compiler::next;
 use loom_page::machine::{Machine, Program};
 use loom_page::{
     Action, ActionOp, Change, Document, Expr, Extra, FaultCode, FaultPlace, FirstValue, Instr, NodeKind, Overlap, Prop,
@@ -16,30 +15,14 @@ fn corpus() -> PathBuf {
 }
 
 fn compiled_pages() -> Vec<(String, Vec<u8>, String)> {
-    let mut libraries = Libraries::standard();
-    for entry in fs::read_dir(corpus().join("libraries")).unwrap() {
-        let path = entry.unwrap().path();
-        libraries.declare(Library::from_json(&fs::read_to_string(&path).unwrap()).unwrap());
-    }
     let mut pages = Vec::new();
-    for folder in fs::read_dir(corpus().join("pages")).unwrap() {
-        let folder = folder.unwrap().path();
-        let prelude_path = folder.join("prelude.loom");
-        let prelude =
-            prelude_path.exists().then(|| Prelude::parse(&fs::read_to_string(&prelude_path).unwrap()).unwrap());
-        for entry in fs::read_dir(&folder).unwrap() {
+    for folder in ["pages/demos", "../interpreter/pages", "../runtime/pages"] {
+        for entry in fs::read_dir(corpus().join(folder)).unwrap() {
             let path = entry.unwrap().path();
-            if path.extension().is_none_or(|e| e != "loom") || path.ends_with("prelude.loom") {
+            if path.extension().is_none_or(|e| e != "loom") {
                 continue;
             }
-            let options = Options {
-                prelude: prelude.as_ref(),
-                libraries: &libraries,
-                resolver: None,
-                source_id: path.to_str(),
-                lints: false,
-                pixels: false,
-            };
+            let options = next::Options { id: path.to_str(), ..next::Options::default() };
             let source = fs::read_to_string(&path).unwrap();
             let lines: Vec<&str> = source.split('\n').collect();
             let variants = std::iter::once(source.clone()).chain((0..lines.len()).map(|n| {
@@ -49,7 +32,7 @@ fn compiled_pages() -> Vec<(String, Vec<u8>, String)> {
             }));
             let name = path.file_stem().unwrap().to_string_lossy().into_owned();
             for (n, variant) in variants.enumerate() {
-                if let Ok(c) = compile(&variant, &options) {
+                if let Ok(c) = next::compile(&variant, &options) {
                     pages.push((format!("{name}#{n}"), file::write(&c.document), dump(&c.document, &[])));
                 }
             }
@@ -209,21 +192,12 @@ fn with_nothing_extra(source: &str) -> Document {
     Document { extra: None, ..compiled(source) }
 }
 
-fn old_compiled(source: &str) -> Document {
-    let libraries = Libraries::standard();
-    let options =
-        Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false, pixels: false };
-    compile(source, &options).unwrap().document
-}
-
 #[test]
 fn a_page_compiled_in_format_3_loads_and_is_written_back_byte_for_byte() {
     let bytes = fs::read(format().join("v3.page")).unwrap();
     assert_eq!(bytes[4..6], 3u16.to_le_bytes());
     let document = file::read(&bytes).unwrap();
     assert_eq!(file::write(&document), bytes);
-    let source = fs::read_to_string(format().join("v3.loom")).unwrap().replace("\r\n", "\n");
-    assert_eq!(file::write(&old_compiled(&source)), bytes);
 }
 
 fn with_one_key(key: PropKey) -> (Vec<u8>, usize) {
@@ -273,19 +247,19 @@ fn a_page_with_a_key_beyond_the_first_byte_round_trips_in_format_4() {
 
 #[test]
 fn a_page_written_in_format_5_loads_and_is_written_back_byte_for_byte() {
-    let source = fs::read_to_string(format().join("v5.loom")).unwrap().replace("\r\n", "\n");
-    let mut document = old_compiled(&source);
-    document.extra = Some(Box::new(Extra { needed: [0].into(), ..Extra::default() }));
     let bytes = fs::read(format().join("v5.page")).unwrap();
     assert_eq!(bytes[4..6], 5u16.to_le_bytes());
-    assert_eq!(file::write(&file::read(&bytes).unwrap()), bytes);
+    let document = file::read(&bytes).unwrap();
+    assert_eq!(document.extra, Some(Box::new(Extra { needed: [0].into(), ..Extra::default() })));
     assert_eq!(file::write(&document), bytes);
 }
 
 #[test]
 fn a_page_written_in_format_6_loads_and_is_written_back_byte_for_byte() {
     let source = fs::read_to_string(format().join("v6.loom")).unwrap().replace("\r\n", "\n");
-    let mut document = old_compiled(&source);
+    let bytes = fs::read(format().join("v6.page")).unwrap();
+    assert_eq!(bytes[4..6], 6u16.to_le_bytes());
+    let document = file::read(&bytes).unwrap();
     let is_index = |i: &Instr| matches!(i, Instr::Index | Instr::LocalIndex(..));
     let ats = document.exprs.iter().map(|e| e.code.iter().position(is_index));
     let codes = ats.enumerate().filter_map(|(expr, at)| Some(FaultCode::Index { expr: expr as i32, at: at? as u32 }));
@@ -295,10 +269,7 @@ fn a_page_written_in_format_6_loads_and_is_written_back_byte_for_byte() {
         .map(|(code, line)| FaultPlace { code, component: "Row".into(), file: "v6.loom".into(), line })
         .collect();
     assert_eq!(places.len(), 4);
-    document.extra = Some(Box::new(Extra { places: places.into(), ..Extra::default() }));
-    let bytes = fs::read(format().join("v6.page")).unwrap();
-    assert_eq!(bytes[4..6], 6u16.to_le_bytes());
-    assert_eq!(file::write(&file::read(&bytes).unwrap()), bytes);
+    assert_eq!(document.extra, Some(Box::new(Extra { places: places.into(), ..Extra::default() })));
     assert_eq!(file::write(&document), bytes);
 }
 
