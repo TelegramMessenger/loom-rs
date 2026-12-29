@@ -191,8 +191,9 @@ impl Hand {
         assert!((told - shown).abs() < 0.5, "{when}: told {told}, shown at {shown}, {rested:?}");
         self.passes(0.6);
         self.session.events();
-        let row = ((shown + 75.0) / 50.0).floor() + first_row;
-        let events = self.click(100.0, 75.0);
+        let place = ((shown + 75.0) / 50.0).floor();
+        let row = place + first_row;
+        let events = self.click(100.0, (place + 0.5) * 50.0 - shown);
         println!("{when}: told {told}, shown at {shown}: {events:?}");
         assert!(events.contains(&format!("tap {row}")), "{when}: {events:?}, not row {row}");
     }
