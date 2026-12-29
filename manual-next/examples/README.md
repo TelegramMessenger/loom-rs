@@ -1,6 +1,6 @@
 # Examples
 
-Small whole pages to copy from. A test compiles them with every change. Their colors, fonts and pictures are those of [app.loom](../app.loom), so compile them [with it](../reference/language/files.md#compile-and-look). The first line, `// converted`, has to stay. Three of them have several components, so name the page: `--component PhotoPage` for the menu, `SearchPage` for the search and `SettingsPage` for the settings.
+Small whole pages to copy from. A test compiles them with every change. Their colors, fonts and pictures are those of [app.loom](../app.loom), so compile them [with it](../reference/language/files.md#compile-and-look). The first line, `// converted`, has to stay. Four of them have several components, so name the page: `--component PhotoPage` for the menu, `SearchPage` for the search, `SettingsPage` for the settings and `SharedMedia` for the tabs.
 
 | Page | Shows |
 | --- | --- |
@@ -9,6 +9,7 @@ Small whole pages to copy from. A test compiles them with every change. Their co
 | [form.loom](form.loom) | Fields with a limit, a question to the app, what happens when it fails, a button that waits |
 | [undo.loom](undo.loom) | A row that leaves, five seconds to bring it back, and only then an event to the app. If the page closes in between, the app isn't told, and the row stays. |
 | [menu.loom](menu.loom) | A menu where the user clicked, that closes on a click beside it and on Escape |
+| [tabs.loom](tabs.loom) | Tabs that the page draws, what they show fading from one to the other, and which one a screen reader hears as chosen |
 
 <!-- settings.loom
 given sounds true
@@ -86,4 +87,17 @@ menuAt 100 80
 wait 1
 tapAt 130 138
 tells emit delete[]
+-->
+
+<!-- tabs.loom
+given media 12
+given files 3
+given links 0
+shows Media 12
+shows No media yet
+tap Files 3
+shows No files yet
+wait 1
+hides No media yet
+rests
 -->
