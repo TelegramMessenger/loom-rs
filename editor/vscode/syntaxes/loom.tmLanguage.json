@@ -6,67 +6,10 @@
   ],
   "patterns": [
     {
-      "begin": "\\A\\x{FEFF}?(// converted)$",
-      "beginCaptures": {
-        "1": {
-          "name": "comment.line.double-slash.loom"
-        }
-      },
-      "end": "(?!)",
-      "patterns": [
-        {
-          "include": "#new"
-        }
-      ]
-    },
-    {
       "include": "#code"
     }
   ],
   "repository": {
-    "code": {
-      "patterns": [
-        {
-          "include": "#comments"
-        },
-        {
-          "include": "#strings"
-        },
-        {
-          "include": "#numbers"
-        },
-        {
-          "include": "#declarations"
-        },
-        {
-          "include": "#control"
-        },
-        {
-          "include": "#constants"
-        },
-        {
-          "include": "#bindings"
-        },
-        {
-          "include": "#labels"
-        },
-        {
-          "include": "#cases"
-        },
-        {
-          "include": "#modifiers"
-        },
-        {
-          "include": "#calls"
-        },
-        {
-          "include": "#operators"
-        },
-        {
-          "include": "#punctuation"
-        }
-      ]
-    },
     "comments": {
       "patterns": [
         {
@@ -79,521 +22,6 @@
           "end": "\\*/"
         }
       ]
-    },
-    "strings": {
-      "patterns": [
-        {
-          "name": "string.quoted.triple.loom",
-          "begin": "\"\"\"",
-          "end": "\"\"\""
-        },
-        {
-          "name": "string.quoted.double.loom",
-          "begin": "\"",
-          "end": "\"",
-          "patterns": [
-            {
-              "name": "meta.embedded.expression.loom",
-              "begin": "\\\\\\(",
-              "beginCaptures": {
-                "0": {
-                  "name": "punctuation.section.embedded.begin.loom"
-                }
-              },
-              "end": "\\)",
-              "endCaptures": {
-                "0": {
-                  "name": "punctuation.section.embedded.end.loom"
-                }
-              },
-              "patterns": [
-                {
-                  "include": "#parentheses"
-                },
-                {
-                  "include": "#code"
-                }
-              ]
-            },
-            {
-              "name": "constant.character.escape.loom",
-              "match": "\\\\."
-            }
-          ]
-        }
-      ]
-    },
-    "parentheses": {
-      "begin": "\\(",
-      "beginCaptures": {
-        "0": {
-          "name": "punctuation.section.parens.begin.loom"
-        }
-      },
-      "end": "\\)",
-      "endCaptures": {
-        "0": {
-          "name": "punctuation.section.parens.end.loom"
-        }
-      },
-      "patterns": [
-        {
-          "include": "#parentheses"
-        },
-        {
-          "include": "#code"
-        }
-      ]
-    },
-    "numbers": {
-      "match": "(?<![@\\p{L}\\p{N}_])\\d[\\d_]*(?:\\.\\d[\\d_]*)?(px(?![@\\p{L}\\p{N}_])|%(?=\\s*(?:[),\\]};]|$|//|/\\*)))?",
-      "name": "constant.numeric.loom",
-      "captures": {
-        "1": {
-          "name": "keyword.other.unit.loom"
-        }
-      }
-    },
-    "declarations": {
-      "patterns": [
-        {
-          "match": "(?<![@\\p{L}\\p{N}_.$])(export)(?![@\\p{L}\\p{N}_])(?=\\s+(?:type|enum|func|async|component|let)(?![@\\p{L}\\p{N}_]))",
-          "name": "storage.modifier.loom"
-        },
-        {
-          "match": "(?<![@\\p{L}\\p{N}_.$])(exclusive)(?![@\\p{L}\\p{N}_])(?=\\s+on\\s)",
-          "name": "storage.modifier.loom"
-        },
-        {
-          "match": "(?<![@\\p{L}\\p{N}_.$])(async)(?![@\\p{L}\\p{N}_])(?=\\s+func\\s)",
-          "name": "storage.modifier.loom"
-        },
-        {
-          "match": "(?<![@\\p{L}\\p{N}_.$])(title)(?![@\\p{L}\\p{N}_])(?=\\s*\")",
-          "name": "storage.type.title.loom"
-        },
-        {
-          "match": "(?<![@\\p{L}\\p{N}_.$])(meta)(?![@\\p{L}\\p{N}_])\\s+([@\\p{L}_][@\\p{L}\\p{N}_]*)(?=\\s*=)",
-          "captures": {
-            "1": {
-              "name": "storage.type.meta.loom"
-            },
-            "2": {
-              "name": "variable.other.loom"
-            }
-          }
-        },
-        {
-          "match": "(?<![@\\p{L}\\p{N}_.$])(import)(?![@\\p{L}\\p{N}_])(?:\\s+([@\\p{L}_][@\\p{L}\\p{N}_]*))?(?:\\s+(from)(?=\\s*\"))?",
-          "captures": {
-            "1": {
-              "name": "keyword.control.import.loom"
-            },
-            "2": {
-              "name": "entity.name.namespace.loom"
-            },
-            "3": {
-              "name": "keyword.control.import.loom"
-            }
-          }
-        },
-        {
-          "match": "(?<![@\\p{L}\\p{N}_.$])(shader)(?![@\\p{L}\\p{N}_])\\s+([@\\p{L}_][@\\p{L}\\p{N}_]*)(?=\\s*\")",
-          "captures": {
-            "1": {
-              "name": "storage.type.shader.loom"
-            },
-            "2": {
-              "name": "entity.name.function.loom"
-            }
-          }
-        },
-        {
-          "match": "(?<![@\\p{L}\\p{N}_.$])(on)(?![@\\p{L}\\p{N}_])\\s+([@\\p{L}_][@\\p{L}\\p{N}_]*)(?=\\s*[({])",
-          "captures": {
-            "1": {
-              "name": "storage.type.handler.loom"
-            },
-            "2": {
-              "name": "entity.name.function.loom"
-            }
-          }
-        },
-        {
-          "match": "(?<![@\\p{L}\\p{N}_.$])(slot)(?![@\\p{L}\\p{N}_])\\s+([@\\p{L}_][@\\p{L}\\p{N}_]*)",
-          "captures": {
-            "1": {
-              "name": "storage.type.slot.loom"
-            },
-            "2": {
-              "name": "entity.name.function.loom"
-            }
-          }
-        },
-        {
-          "begin": "(?<![@\\p{L}\\p{N}_.$])(state|let|var)(?![@\\p{L}\\p{N}_])\\s+([@\\p{L}_][@\\p{L}\\p{N}_]*)\\s*(:)",
-          "beginCaptures": {
-            "1": {
-              "name": "storage.type.loom"
-            },
-            "2": {
-              "name": "variable.other.loom"
-            },
-            "3": {
-              "name": "punctuation.separator.type.loom"
-            }
-          },
-          "end": "(?==)|$",
-          "patterns": [
-            {
-              "include": "#comments"
-            },
-            {
-              "include": "#types"
-            }
-          ]
-        },
-        {
-          "match": "(?<![@\\p{L}\\p{N}_.$])(state|let|var)(?![@\\p{L}\\p{N}_])\\s+([@\\p{L}_][@\\p{L}\\p{N}_]*)(?=\\s*=)",
-          "captures": {
-            "1": {
-              "name": "storage.type.loom"
-            },
-            "2": {
-              "name": "variable.other.loom"
-            }
-          }
-        },
-        {
-          "begin": "(?<![@\\p{L}\\p{N}_.$])(component)(?![@\\p{L}\\p{N}_])\\s+([@\\p{L}_][@\\p{L}\\p{N}_]*)",
-          "beginCaptures": {
-            "1": {
-              "name": "storage.type.component.loom"
-            },
-            "2": {
-              "name": "entity.name.type.component.loom"
-            }
-          },
-          "end": "(?<=\\))|(?=\\{)",
-          "patterns": [
-            {
-              "include": "#comments"
-            },
-            {
-              "include": "#parameters"
-            }
-          ]
-        },
-        {
-          "begin": "(?<![@\\p{L}\\p{N}_.$])(func)(?![@\\p{L}\\p{N}_])\\s+([@\\p{L}_][@\\p{L}\\p{N}_]*)",
-          "beginCaptures": {
-            "1": {
-              "name": "storage.type.function.loom"
-            },
-            "2": {
-              "name": "entity.name.function.loom"
-            }
-          },
-          "end": "(?=[{=])",
-          "patterns": [
-            {
-              "include": "#comments"
-            },
-            {
-              "include": "#generics"
-            },
-            {
-              "include": "#parameters"
-            },
-            {
-              "include": "#results"
-            }
-          ]
-        },
-        {
-          "begin": "(?<![@\\p{L}\\p{N}_.$])(type|enum)(?![@\\p{L}\\p{N}_])\\s+([@\\p{L}_][@\\p{L}\\p{N}_]*)\\s*(\\{)",
-          "beginCaptures": {
-            "1": {
-              "name": "storage.type.loom"
-            },
-            "2": {
-              "name": "entity.name.type.loom"
-            },
-            "3": {
-              "name": "punctuation.section.block.begin.loom"
-            }
-          },
-          "end": "\\}",
-          "endCaptures": {
-            "0": {
-              "name": "punctuation.section.block.end.loom"
-            }
-          },
-          "patterns": [
-            {
-              "include": "#comments"
-            },
-            {
-              "begin": "([@\\p{L}_][@\\p{L}\\p{N}_]*)\\s*(:)",
-              "beginCaptures": {
-                "1": {
-                  "name": "variable.other.property.loom"
-                },
-                "2": {
-                  "name": "punctuation.separator.type.loom"
-                }
-              },
-              "end": "(?=[,}])|$",
-              "patterns": [
-                {
-                  "include": "#comments"
-                },
-                {
-                  "include": "#types"
-                }
-              ]
-            },
-            {
-              "begin": "([@\\p{L}_][@\\p{L}\\p{N}_]*)\\s*(\\()",
-              "beginCaptures": {
-                "1": {
-                  "name": "variable.other.enummember.loom"
-                }
-              },
-              "end": "\\)",
-              "patterns": [
-                {
-                  "include": "#types"
-                }
-              ]
-            },
-            {
-              "match": "[@\\p{L}_][@\\p{L}\\p{N}_]*",
-              "name": "variable.other.enummember.loom"
-            }
-          ]
-        }
-      ]
-    },
-    "parameters": {
-      "begin": "\\(",
-      "beginCaptures": {
-        "0": {
-          "name": "punctuation.section.parens.begin.loom"
-        }
-      },
-      "end": "\\)",
-      "endCaptures": {
-        "0": {
-          "name": "punctuation.section.parens.end.loom"
-        }
-      },
-      "patterns": [
-        {
-          "include": "#comments"
-        },
-        {
-          "begin": "=",
-          "beginCaptures": {
-            "0": {
-              "name": "keyword.operator.loom"
-            }
-          },
-          "end": "(?=[,)])",
-          "patterns": [
-            {
-              "include": "#parentheses"
-            },
-            {
-              "include": "#lists"
-            },
-            {
-              "include": "#code"
-            }
-          ]
-        },
-        {
-          "begin": ":",
-          "beginCaptures": {
-            "0": {
-              "name": "punctuation.separator.type.loom"
-            }
-          },
-          "end": "(?=[,)=])",
-          "patterns": [
-            {
-              "include": "#types"
-            }
-          ]
-        },
-        {
-          "match": "[@\\p{L}_][@\\p{L}\\p{N}_]*",
-          "name": "variable.parameter.loom"
-        }
-      ]
-    },
-    "lists": {
-      "begin": "\\[",
-      "end": "\\]",
-      "patterns": [
-        {
-          "include": "#lists"
-        },
-        {
-          "include": "#code"
-        }
-      ]
-    },
-    "generics": {
-      "begin": "<",
-      "end": ">",
-      "patterns": [
-        {
-          "match": "[@\\p{L}_][@\\p{L}\\p{N}_]*",
-          "name": "entity.name.type.parameter.loom"
-        }
-      ]
-    },
-    "results": {
-      "begin": "->",
-      "beginCaptures": {
-        "0": {
-          "name": "keyword.operator.arrow.loom"
-        }
-      },
-      "end": "(?=[{=])",
-      "patterns": [
-        {
-          "include": "#comments"
-        },
-        {
-          "include": "#types"
-        }
-      ]
-    },
-    "types": {
-      "patterns": [
-        {
-          "match": "(?<![@\\p{L}\\p{N}_])(?:string|int|double|number|bool|record|value|any)(?![@\\p{L}\\p{N}_])",
-          "name": "support.type.primitive.loom"
-        },
-        {
-          "match": "[@\\p{L}_][@\\p{L}\\p{N}_]*",
-          "name": "entity.name.type.loom"
-        },
-        {
-          "match": "\\?",
-          "name": "keyword.operator.optional.loom"
-        }
-      ]
-    },
-    "control": {
-      "patterns": [
-        {
-          "match": "(?<![@\\p{L}\\p{N}_.$])(for|ForEach)(?![@\\p{L}\\p{N}_])\\s+([@\\p{L}_][@\\p{L}\\p{N}_]*)(?:\\s*,\\s*([@\\p{L}_][@\\p{L}\\p{N}_]*))?\\s+(in)(?![@\\p{L}\\p{N}_])",
-          "captures": {
-            "1": {
-              "name": "keyword.control.loom"
-            },
-            "2": {
-              "name": "variable.other.loom"
-            },
-            "3": {
-              "name": "variable.other.loom"
-            },
-            "4": {
-              "name": "keyword.control.loom"
-            }
-          }
-        },
-        {
-          "match": "(?<![@\\p{L}\\p{N}_.$])(catch)(?![@\\p{L}\\p{N}_])(?:\\s+([@\\p{L}_][@\\p{L}\\p{N}_]*))?(?=\\s*\\{)",
-          "captures": {
-            "1": {
-              "name": "keyword.control.loom"
-            },
-            "2": {
-              "name": "variable.other.loom"
-            }
-          }
-        },
-        {
-          "match": "(?<![@\\p{L}\\p{N}_.$])(if|else|return|try|await)(?![@\\p{L}\\p{N}_])(?!\\s*:)",
-          "name": "keyword.control.loom"
-        },
-        {
-          "match": "(?<=\\S\\s)(key|id)(?=\\s+[@\\p{L}_\"(\\[])",
-          "name": "keyword.control.loom"
-        },
-        {
-          "match": "(?<![@\\p{L}\\p{N}_.$])(from)(?![@\\p{L}\\p{N}_])(?=\\s+[@\\p{L}_][@\\p{L}\\p{N}_]*\\.)",
-          "name": "keyword.control.loom"
-        },
-        {
-          "match": "(?<![@\\p{L}\\p{N}_.$])(emit|send|withAnimation|animate|after|every|debounce|throttle)(?![@\\p{L}\\p{N}_])(?=\\s*\\()",
-          "name": "keyword.control.loom"
-        },
-        {
-          "match": "(?<![@\\p{L}\\p{N}_.$])(withAnimation|animate)(?![@\\p{L}\\p{N}_])(?=\\s*\\{)",
-          "name": "keyword.control.loom"
-        },
-        {
-          "match": "(?<![@\\p{L}\\p{N}_.$])content(?=\\s*(?:\\}|$))",
-          "name": "variable.language.content.loom"
-        }
-      ]
-    },
-    "constants": {
-      "match": "(?<![@\\p{L}\\p{N}_.$])(true|false|nil|null|infinity)(?![@\\p{L}\\p{N}_])(?!\\s*\\()",
-      "name": "constant.language.loom"
-    },
-    "bindings": {
-      "match": "(\\$)([@\\p{L}_][@\\p{L}\\p{N}_]*)",
-      "captures": {
-        "1": {
-          "name": "keyword.operator.binding.loom"
-        },
-        "2": {
-          "name": "variable.other.loom"
-        }
-      }
-    },
-    "labels": {
-      "patterns": [
-        {
-          "match": "(?<=[(,\\[{]|[(,\\[{]\\s)([@\\p{L}_][@\\p{L}\\p{N}_]*)\\s*(:)",
-          "captures": {
-            "1": {
-              "name": "variable.parameter.label.loom"
-            },
-            "2": {
-              "name": "punctuation.separator.label.loom"
-            }
-          }
-        },
-        {
-          "match": "^\\s*([@\\p{L}_][@\\p{L}\\p{N}_]*)\\s*(:)",
-          "captures": {
-            "1": {
-              "name": "variable.parameter.label.loom"
-            },
-            "2": {
-              "name": "punctuation.separator.label.loom"
-            }
-          }
-        }
-      ]
-    },
-    "cases": {
-      "match": "(?<=[(\\[{,:=?|&!]|[(\\[{,:=?|&!]\\s|^return\\s|\\sreturn\\s)(\\.)([@\\p{L}_][@\\p{L}\\p{N}_]*)",
-      "captures": {
-        "1": {
-          "name": "punctuation.accessor.loom"
-        },
-        "2": {
-          "name": "variable.other.enummember.loom"
-        }
-      }
     },
     "modifiers": {
       "match": "(\\?\\.|\\.)\\s*([@\\p{L}_][@\\p{L}\\p{N}_]*)(?=\\s*[({])",
@@ -670,46 +98,46 @@
         }
       ]
     },
-    "new": {
+    "code": {
       "patterns": [
         {
           "include": "#comments"
         },
         {
-          "include": "#new-strings"
+          "include": "#strings"
         },
         {
-          "include": "#new-numbers"
+          "include": "#numbers"
         },
         {
-          "include": "#new-colors"
+          "include": "#colors"
         },
         {
-          "include": "#new-declarations"
+          "include": "#declarations"
         },
         {
-          "include": "#new-labels"
+          "include": "#labels"
         },
         {
-          "include": "#new-control"
+          "include": "#control"
         },
         {
-          "include": "#new-constants"
+          "include": "#constants"
         },
         {
-          "include": "#new-names"
+          "include": "#names"
         },
         {
-          "include": "#new-bindings"
+          "include": "#bindings"
         },
         {
-          "include": "#new-arguments"
+          "include": "#arguments"
         },
         {
-          "include": "#new-cases"
+          "include": "#cases"
         },
         {
-          "include": "#new-members"
+          "include": "#members"
         },
         {
           "include": "#modifiers"
@@ -725,7 +153,7 @@
         }
       ]
     },
-    "new-strings": {
+    "strings": {
       "patterns": [
         {
           "name": "string.quoted.triple.loom",
@@ -753,10 +181,10 @@
               },
               "patterns": [
                 {
-                  "include": "#new-parentheses"
+                  "include": "#parentheses"
                 },
                 {
-                  "include": "#new"
+                  "include": "#code"
                 }
               ]
             },
@@ -772,7 +200,7 @@
         }
       ]
     },
-    "new-parentheses": {
+    "parentheses": {
       "begin": "\\(",
       "beginCaptures": {
         "0": {
@@ -787,14 +215,14 @@
       },
       "patterns": [
         {
-          "include": "#new-parentheses"
+          "include": "#parentheses"
         },
         {
-          "include": "#new"
+          "include": "#code"
         }
       ]
     },
-    "new-lists": {
+    "lists": {
       "begin": "\\[",
       "beginCaptures": {
         "0": {
@@ -809,14 +237,14 @@
       },
       "patterns": [
         {
-          "include": "#new-lists"
+          "include": "#lists"
         },
         {
-          "include": "#new"
+          "include": "#code"
         }
       ]
     },
-    "new-braces": {
+    "braces": {
       "begin": "\\{",
       "beginCaptures": {
         "0": {
@@ -831,14 +259,14 @@
       },
       "patterns": [
         {
-          "include": "#new-braces"
+          "include": "#braces"
         },
         {
-          "include": "#new"
+          "include": "#code"
         }
       ]
     },
-    "new-numbers": {
+    "numbers": {
       "match": "(?<![\\p{L}\\p{N}\\p{M}_])\\d[\\d_]*(?:\\.\\d[\\d_]*)?(px(?![\\p{L}\\p{N}\\p{M}_])|%(?![\\p{L}\\p{N}_(\"#\\[=]))?",
       "name": "constant.numeric.loom",
       "captures": {
@@ -847,7 +275,7 @@
         }
       }
     },
-    "new-colors": {
+    "colors": {
       "patterns": [
         {
           "match": "#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3})(?![\\p{L}\\p{N}])",
@@ -859,7 +287,7 @@
         }
       ]
     },
-    "new-declarations": {
+    "declarations": {
       "patterns": [
         {
           "match": "(?<![\\p{L}\\p{N}\\p{M}_.$])(extern|public|kept|exclusive|latest)(?![\\p{L}\\p{N}\\p{M}_])(?=\\s+[\\p{L}_])",
@@ -976,10 +404,10 @@
               "include": "#comments"
             },
             {
-              "include": "#new-generics"
+              "include": "#generics"
             },
             {
-              "include": "#new-parameters"
+              "include": "#parameters"
             }
           ]
         },
@@ -1005,10 +433,10 @@
               "include": "#comments"
             },
             {
-              "include": "#new-generics"
+              "include": "#generics"
             },
             {
-              "include": "#new-parameters"
+              "include": "#parameters"
             }
           ]
         },
@@ -1028,10 +456,10 @@
               "include": "#comments"
             },
             {
-              "include": "#new-generics"
+              "include": "#generics"
             },
             {
-              "include": "#new-parameters"
+              "include": "#parameters"
             }
           ]
         },
@@ -1051,10 +479,10 @@
               "include": "#comments"
             },
             {
-              "include": "#new-generics"
+              "include": "#generics"
             },
             {
-              "include": "#new-parameters"
+              "include": "#parameters"
             }
           ]
         },
@@ -1071,7 +499,7 @@
               "include": "#comments"
             },
             {
-              "include": "#new-types"
+              "include": "#types"
             }
           ]
         },
@@ -1094,7 +522,7 @@
               "include": "#comments"
             },
             {
-              "include": "#new-types"
+              "include": "#types"
             }
           ]
         },
@@ -1148,10 +576,10 @@
                   "include": "#comments"
                 },
                 {
-                  "include": "#new-default"
+                  "include": "#default"
                 },
                 {
-                  "include": "#new-types"
+                  "include": "#types"
                 }
               ]
             },
@@ -1173,7 +601,7 @@
               },
               "patterns": [
                 {
-                  "include": "#new-types"
+                  "include": "#types"
                 }
               ]
             },
@@ -1185,7 +613,7 @@
         }
       ]
     },
-    "new-default": {
+    "default": {
       "begin": "=(?!>)",
       "beginCaptures": {
         "0": {
@@ -1195,20 +623,20 @@
       "end": "(?=[,)}])",
       "patterns": [
         {
-          "include": "#new-parentheses"
+          "include": "#parentheses"
         },
         {
-          "include": "#new-lists"
+          "include": "#lists"
         },
         {
-          "include": "#new-braces"
+          "include": "#braces"
         },
         {
-          "include": "#new"
+          "include": "#code"
         }
       ]
     },
-    "new-parameters": {
+    "parameters": {
       "begin": "\\(",
       "beginCaptures": {
         "0": {
@@ -1226,7 +654,7 @@
           "include": "#comments"
         },
         {
-          "include": "#new-default"
+          "include": "#default"
         },
         {
           "begin": ":",
@@ -1241,7 +669,7 @@
               "include": "#comments"
             },
             {
-              "include": "#new-types"
+              "include": "#types"
             }
           ]
         },
@@ -1255,7 +683,7 @@
         }
       ]
     },
-    "new-generics": {
+    "generics": {
       "begin": "<",
       "beginCaptures": {
         "0": {
@@ -1275,7 +703,7 @@
         }
       ]
     },
-    "new-types": {
+    "types": {
       "patterns": [
         {
           "begin": "\\(",
@@ -1295,7 +723,7 @@
               "include": "#comments"
             },
             {
-              "include": "#new-types"
+              "include": "#types"
             }
           ]
         },
@@ -1317,7 +745,7 @@
               "include": "#comments"
             },
             {
-              "include": "#new-types"
+              "include": "#types"
             }
           ]
         },
@@ -1339,7 +767,7 @@
         }
       ]
     },
-    "new-control": {
+    "control": {
       "patterns": [
         {
           "match": "(?<![\\p{L}\\p{N}\\p{M}_.$])(for)(?![\\p{L}\\p{N}\\p{M}_])\\s+([\\p{L}_][\\p{L}\\p{N}\\p{M}_]*)(?:\\s*,\\s*([\\p{L}_][\\p{L}\\p{N}\\p{M}_]*))?\\s+(in)(?![\\p{L}\\p{N}\\p{M}_])",
@@ -1418,11 +846,11 @@
         }
       ]
     },
-    "new-constants": {
+    "constants": {
       "match": "(?<![\\p{L}\\p{N}\\p{M}_.$])(true|false|nil)(?![\\p{L}\\p{N}\\p{M}_])",
       "name": "constant.language.loom"
     },
-    "new-names": {
+    "names": {
       "patterns": [
         {
           "match": "\\(\\s*([\\p{L}_][\\p{L}\\p{N}\\p{M}_]*(?:\\s*,\\s*[\\p{L}_][\\p{L}\\p{N}\\p{M}_]*)*)\\s*\\)(?=\\s*=>)",
@@ -1456,7 +884,7 @@
         }
       ]
     },
-    "new-bindings": {
+    "bindings": {
       "match": "(\\$)([\\p{L}_][\\p{L}\\p{N}\\p{M}_]*)",
       "captures": {
         "1": {
@@ -1467,7 +895,7 @@
         }
       }
     },
-    "new-labels": {
+    "labels": {
       "patterns": [
         {
           "match": "(?:^\\s*|(?<![\\p{L}\\p{N}\\p{M}_.$]))([\\p{L}_][\\p{L}\\p{N}\\p{M}_]*)\\s*(:)(?=\\s*\\{(?!\\s*\\.\\.\\.))",
@@ -1493,7 +921,7 @@
         }
       ]
     },
-    "new-arguments": {
+    "arguments": {
       "match": "^\\s*(?!else(?![\\p{L}\\p{N}\\p{M}_]))([\\p{L}_][\\p{L}\\p{N}\\p{M}_]*)\\s*(:)",
       "captures": {
         "1": {
@@ -1504,7 +932,7 @@
         }
       }
     },
-    "new-cases": {
+    "cases": {
       "match": "(?<=[(\\[{,:=?|&!<>]|[^\\s)}\\]\"]\\s)(\\.)([\\p{L}_][\\p{L}\\p{N}\\p{M}_]*)",
       "captures": {
         "1": {
@@ -1515,7 +943,7 @@
         }
       }
     },
-    "new-members": {
+    "members": {
       "patterns": [
         {
           "match": "(?<![\\p{L}\\p{N}\\p{M}_.$])([\\p{L}_][\\p{L}\\p{N}\\p{M}_]*)(\\.)(\\p{Lu}[\\p{L}\\p{N}\\p{M}_]*)",

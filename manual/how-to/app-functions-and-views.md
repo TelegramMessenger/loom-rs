@@ -22,7 +22,7 @@ Every function the page calls is in a library the app declares in a JSON manifes
 }
 ```
 
-Give it to `loom-compile --library chats.json` when the app builds, and list it in [`loom.json`](../reference/loom-json.md) for the editor. The app lists the same functions by their full names in `LoomApp.functions`; a page that calls one that isn't there doesn't load. In `call` and `subscribe`, the engine names a function by its index in that list.
+Give it to `loom-compile --library chats.json` when the app builds. The app lists the same functions by their full names in `LoomApp.functions`; a page that calls one that isn't there doesn't load. In `call` and `subscribe`, the engine names a function by its index in that list.
 
 ## A function that returns a value
 

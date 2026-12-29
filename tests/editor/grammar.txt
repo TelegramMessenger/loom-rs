@@ -1,93 +1,204 @@
-title "Settings" //comment
-    title = storage.type.title
-    Settings = string.quoted.double
-    //comment = comment.line.double-slash
-Text(title: title).font(.title)
-    title = variable.other.enummember
-    Text = entity.name.type
-    font = entity.name.function
-state scopes: [Scope] = []
-    state = storage.type
-    scopes = variable.other
-    Scope = entity.name.type
-state count: int? = 3
-    int = support.type.primitive
-    3 = constant.numeric
-state state = 1
-    state = variable.other
-type Scope { name: string, icon: Icon }
-    Scope = entity.name.type
-    icon = variable.other.property
+extern color accent, text // the theme's
+    extern = storage.modifier
+    color = storage.type
+    accent = variable.other.enummember
+    text = variable.other.enummember
+extern font heading,⏎    caption⏎let a = 1
+    caption = variable.other.enummember
+    let = storage.type
+extern library music { source title() -> string; async func find(text: string) -> [Verse]? } let a = 1
+    library = storage.type.library
+    music = entity.name.namespace
+    source = storage.type.function
+    title = entity.name.function
+    async = storage.modifier
     string = support.type.primitive
-    Icon = entity.name.type
-enum Kind { none, some(int) }
-    Kind = entity.name.type
-    none = variable.other.enummember
-component Row(title, kind: Kind = .none, size = f(1, 2), last) { content }
-    Row = entity.name.type.component
-    last = variable.parameter
-    none = variable.other.enummember
-    content = variable.language.content
-func twice<T>(x: T, n: number) -> [T] { return x }
-    twice = entity.name.function
-    n = variable.parameter
-    return = keyword.control
+    Verse = entity.name.type
+    let = storage.type
+extern layout Bubbles(gap: number = 4)⏎extern component Rows(ids: [int])
+    layout = storage.type.component
+    Bubbles = entity.name.type.component
+    gap = variable.parameter
     number = support.type.primitive
-on refresh(count) { items = [] }
+    4 = constant.numeric
+    Rows = entity.name.type.component
+import parts from "./parts.loom"
+    import = keyword.control.import
+    parts = entity.name.namespace
+    from = keyword.control.import
+type Photo { id: int, at: [string: int], move: (int, string) => bool = f(1, 2), Last: int }
+    Photo = entity.name.type
+    move = variable.other.property
+    bool = support.type.primitive
+    f = entity.name.function
+    Last = variable.other.property
+enum Sky { clear, clouds(number) }
+    clear = variable.other.enummember
+    clouds = variable.other.enummember
+    number = support.type.primitive
+component Bar(title: string = f(1, [2, 3]), $isOn: bool, pick: (int, int) => bool) { event next(id: int) }
+    Bar = entity.name.type.component
+    f = entity.name.function
+    $ = keyword.operator.binding
+    isOn = variable.parameter
+    pick = variable.parameter
+    event = storage.type.function
+    next = entity.name.function
+component Page { public async func open(id: int) { } }
+    Page = entity.name.type.component
+    public = storage.modifier
+    async = storage.modifier
+    open = entity.name.function
+look Bar.wide(state: string) { content }
+    look = storage.type.look
+    Bar = entity.name.type.component
+    wide = entity.name.function
+    state = variable.parameter
+    content = variable.language.content
+func firstOr<T>(items: [T], other: T) -> T = items.first() ?? other
+    firstOr = entity.name.function
+    T = entity.name.type
+    other = none
+layout Beside(gap: number) { slot time⏎    size(proposal) { return a }⏎    place(size) { a.place(x: 0) }⏎}
+    Beside = entity.name.type.component
+    time = entity.name.function
+    proposal = none
+    return = keyword.control
+environment barHeight: number = 64
+    environment = storage.type
+    barHeight = variable.other
+    number = support.type.primitive
+test "a tap" { let tile = show(Tile()) }
+    test = storage.type.test
+    tile = variable.other
+kept state photos: [Photo] = [] from album.photos(id)
+    kept = storage.modifier
+    state = storage.type
+    from = keyword.control
+    album = variable.other
+state sort: (int, int) => bool = less
+    sort = variable.other
+    => = keyword.operator.arrow
+    bool = support.type.primitive
+    less = none
+state text = once(title) from source(1)
+    once = keyword.control
+    from = keyword.control
+    source = entity.name.function
+driven pull = distance / 400
+    driven = storage.type
+    pull = variable.other
+latest on change(of: text) { old, now => find(now) }
+    latest = storage.modifier
     on = storage.type.handler
+    change = entity.name.function
+    of = variable.parameter.label
+    old = variable.parameter
+    find = entity.name.function
+on refresh(count) { emit done(count) }
     refresh = entity.name.function
-VStack(spacing: 8) { if a == b { Text("x") } else { Spacer() } }
-    VStack = entity.name.type
-    spacing = variable.parameter.label
-    if = keyword.control
+    emit = keyword.control
+    done = entity.name.function
+switch route {⏎    case .list: Text("a")⏎    case .entry(id): Text("b")⏎    else: Text("c")⏎}
+    switch = keyword.control
+    case = keyword.control
+    list = variable.other.enummember
+    entry = variable.other.enummember
     else = keyword.control
-    == = keyword.operator
-for item, i in items key item.id { Text(item.name) }
-    for = keyword.control
+if let photo = person.photo { Image(photo) } else { Text("a") }
+    if = keyword.control
+    let = storage.type
+    else = keyword.control
+if photo.owner.isKnown { Image(photo).menu { Divider() } }
+    owner = variable.other.property
+    isKnown = variable.other.property
+    menu = entity.name.function
+for photo, i in photos key photo.id { Tile(photo).onOpen { id => open(id) } }
     i = variable.other
     in = keyword.control
     key = keyword.control
-    name = variable.other.property
-Text(key: key, id: id).padding(top: 11)
+    onOpen = entity.name.function
+    open = entity.name.function
+Text("a", key: key, from: from).background(.material(.menu, else: .none))
     key = none
-    id = none
-    top = variable.parameter.label
-Text("a \(f("b)") + 1) c").bold()
-    + = keyword.operator
-    c = string.quoted.double
-    bold = entity.name.function
-Text("a\n")
-    \n = constant.character.escape
-Rect().frame(width: 12px, height: 50%)
-    px = keyword.other.unit
+    from = none
+    else = variable.parameter.label
+    none = variable.other.enummember
+Card { Image(a)⏎    failed: { parts.Avatar(b) }⏎}
+    failed = entity.name.function
+    parts = entity.name.namespace
+    Avatar = entity.name.type
+items.reduce(first, (sum, item) => sum + item.n)
+    first = none
+    item = none
+    n = variable.other.property
+items.map(item => { ...item, isOpen: true })
+    items = variable.other
+    ... = keyword.operator
+    isOpen = variable.parameter.label
+    true = constant.language
+let a = await(timeout: 3) all(first(), second())
+    await = keyword.control
+    timeout = variable.parameter.label
+    all = entity.name.function
+debounce(0.3) { withAnimation(.easeOut(0.2)) { isOpen.toggle() } }
+    debounce = keyword.control
+    withAnimation = keyword.control
+    easeOut = variable.other.enummember
+try { load() } catch reason { text = reason }
+    try = keyword.control
+    catch = keyword.control
+    text = none
+Slider($volume, max: 50%).frame(width: 12px).fill(#1a2b3c80)
+    $ = keyword.operator.binding
+    volume = variable.other
     % = keyword.other.unit
+    px = keyword.other.unit
+    #1a2b3c80 = constant.other.color
+Text("a").fill(#12)
+    #12 = invalid.illegal.color
 x = 50 % 2
     % = keyword.operator
-CheckBox(isOn: $sounds).onTap { emit("sounds", !sounds) }
-    $ = keyword.operator.binding
-    sounds = none
-    emit = keyword.control
-    onTap = entity.name.function
-x = all ? .one : .two
-    all = none
-    one = variable.other.enummember
-    two = variable.other.enummember
-after(0.5) { animate { open = true } }
-    after = keyword.control
-    animate = keyword.control
-    true = constant.language
-let x = after ? 1 : 2
-    after = none
+Text("\(names.join(", ")) \u{1f600}\n") + 1
+    names = variable.other
+    \u{1f600} = constant.character.escape
+    \n = constant.character.escape
+    + = keyword.operator
+Text("a\d")
+    \d = invalid.illegal.escape
+Text("a⏎let b = 1
+    let = storage.type
 x = """⏎a "b" \(c)⏎""" + 1
     + = keyword.operator
 /* a⏎ b */ x = nil
     nil = constant.language
-Text("x")⏎    .padding(8)⏎    .color(on ? .text : .accent)
+Text(a ? .one : b)⏎    .padding(8)⏎    .color(isOn ? .text : .accent)
+    one = variable.other.enummember
     padding = entity.name.function
-    on = none
     accent = variable.other.enummember
-import chat⏎import rows from "./rows.loom"
-    chat = entity.name.namespace
-    from = keyword.control.import
-x = chat.load(1)
-    load = entity.name.function
+for n in list key -n { Text(n) }
+    key = keyword.control
+for n in list  key  n { Text(n) }
+    key = keyword.control
+for n in list⏎    key "a" { Text(n) }
+    key = keyword.control
+for n in list key #fff { Text(n) }
+    key = keyword.control
+for key in list { Text(key) }
+    key = none
+Text(a > key - 1)
+    key = none
+let f = key -1
+    key = none
+Text(a, key -1)
+    key = none
+Text(key -1)
+    key = none
+return key -1
+    key = none
+VStack { if key -1 > 0 { Text("a") } }
+    key = none
+for n in list(1) key -n { Text(n) }
+    key = keyword.control
+for n in list⏎    key -n { Text(n) }
+    key = keyword.control

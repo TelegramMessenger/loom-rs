@@ -1,17 +1,13 @@
 use std::time::Instant;
 
-use loom_compiler::next::is_converted;
-
 use super::*;
 
-const PARTS: &str = "// converted
-type Person { id: int, name: string }
+const PARTS: &str = "type Person { id: int, name: string }
 component Row(title: string, wide: bool = false) {
     Text(title)
 }
 ";
-const HEAD: &str = "// converted
-import parts from \"./parts.loom\"
+const HEAD: &str = "import parts from \"./parts.loom\"
 type Task { id: int, title: string }
 extern string Hello
 extern library app { action remove(id: int) }
@@ -484,20 +480,20 @@ fn a_word_leads_to_where_it_is_declared() {
         Some((path.display().to_string(), line, word))
     };
     let at = |file: &str, line: usize, word: &str| Some((file.to_owned(), line, word.to_owned()));
-    assert_eq!(found("component Page { Text(\"\\(le|ft([]))\") }"), at("page.loom", 6, "left"));
-    assert_eq!(found("component Page { parts.R|ow(\"a\") }"), at("parts.loom", 2, "Row"));
-    assert_eq!(found("component Page { La|st(1) }"), at("page.loom", 9, "Last"));
-    assert_eq!(found("component Page {\n    La|st(1).onTap { left( }"), at("page.loom", 10, "Last"));
+    assert_eq!(found("component Page { Text(\"\\(le|ft([]))\") }"), at("page.loom", 5, "left"));
+    assert_eq!(found("component Page { parts.R|ow(\"a\") }"), at("parts.loom", 1, "Row"));
+    assert_eq!(found("component Page { La|st(1) }"), at("page.loom", 8, "Last"));
+    assert_eq!(found("component Page {\n    La|st(1).onTap { left( }"), at("page.loom", 9, "Last"));
     let same = "component Page {\n    func one() { tw|o( }\n    func two() { }\n    Text(\"a\")\n}";
-    assert_eq!(found(same), at("page.loom", 10, "two"));
-    assert_eq!(found("component Page {\n    La|st(1)\n    Text(\"é\" \"\")\n}"), at("page.loom", 12, "Last"));
-    assert_eq!(found("component Page { parts.Row(\"a\", wi|de: true) }"), at("parts.loom", 2, "wide"));
+    assert_eq!(found(same), at("page.loom", 9, "two"));
+    assert_eq!(found("component Page {\n    La|st(1)\n    Text(\"é\" \"\")\n}"), at("page.loom", 11, "Last"));
+    assert_eq!(found("component Page { parts.Row(\"a\", wi|de: true) }"), at("parts.loom", 1, "wide"));
     assert_eq!(found("component Page { Te|xt(\"a\") }"), None);
-    assert_eq!(found("component Page { Text(l10n(\"Hel|lo\")) }"), at("page.loom", 3, "Hello"));
+    assert_eq!(found("component Page { Text(l10n(\"Hel|lo\")) }"), at("page.loom", 2, "Hello"));
     let ids = "component Page {\n    List { Text(\"a\").id(\"last\") }.onTap { scroll.to(\"la|st\") }\n}";
-    assert_eq!(found(ids), at("page.loom", 9, "\"last\""));
+    assert_eq!(found(ids), at("page.loom", 8, "\"last\""));
     let later = "component Page {\n    Text(\"\\(si|ze)\").onTap { left( }\n    Text(\"a\" \"b\")\n}\nlet size = 1";
-    assert_eq!(found(later), at("page.loom", 12, "size"));
+    assert_eq!(found(later), at("page.loom", 11, "size"));
 }
 
 #[test]
@@ -515,7 +511,7 @@ fn line_ends_and_a_mark_at_the_start_change_nothing() {
 
 #[test]
 fn a_text_is_replaced_from_its_start() {
-    let page = "// converted\ncomponent Page {\n    List { Text(\"a\").id(\"last-message\") }\n        \
+    let page = "component Page {\n    List { Text(\"a\").id(\"last-message\") }\n        \
                 .onTap { scroll.to(\"last-m|\") }\n}";
     let (start, items) = with(page, |around, at| around.complete(at));
     assert_eq!(items.iter().map(|item| item.label.as_str()).collect::<Vec<_>>(), ["last-message"]);
@@ -530,7 +526,7 @@ fn pages() -> Vec<(String, String)> {
         if path.extension().is_some_and(|end| end == "loom") {
             let name = path.file_name().unwrap().to_string_lossy().into_owned();
             let text = std::fs::read_to_string(&path).unwrap().replace("\r\n", "\n");
-            all.push((name, if is_converted(&text) { text } else { format!("// converted\n{text}") }));
+            all.push((name, text));
         }
     }
     all.sort();
@@ -589,7 +585,7 @@ fn how_long_it_takes() {
     let end = "component Page {\n    state on = false\n    VStack {\n        Part1(\"a\")\n        \
                Text(on ? \"a\" : \"b\")\n    }\n}\n";
     let mut pages = pages();
-    pages.push(("large.loom".into(), format!("// converted\n{large}{end}")));
+    pages.push(("large.loom".into(), format!("{large}{end}")));
     let mut files = Files::default();
     files.open.extend(pages.iter().map(|(name, text)| (PathBuf::from(name), text.clone())));
     let project = Project::default();
@@ -601,7 +597,7 @@ fn how_long_it_takes() {
             )
         })
         .collect();
-    let long = format!("// converted\ncomponent Page {{\n    state on = false\n{rows}}}\n");
+    let long = format!("component Page {{\n    state on = false\n{rows}}}\n");
     pages.push(("long.loom".into(), long.clone()));
     files.open.insert(PathBuf::from("long.loom"), long);
     let median = |mut times: Vec<f64>| {

@@ -2,7 +2,6 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 
-use loom_compiler::libraries::{Libraries, Library};
 use loom_page::json;
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -10,8 +9,6 @@ pub struct Project {
     pub root: PathBuf,
     pub prelude: Option<PathBuf>,
     pub strings: Option<PathBuf>,
-    pub libraries: Vec<PathBuf>,
-    pub pixels: bool,
 }
 
 #[derive(Default)]
@@ -56,17 +53,6 @@ impl Files {
 }
 
 impl Project {
-    pub fn libraries(&self) -> Libraries {
-        let mut libraries = Libraries::standard();
-        for path in &self.libraries {
-            let library = fs::read_to_string(path).ok().and_then(|text| Library::from_json(&text).ok());
-            if let Some(library) = library {
-                libraries.declare(library);
-            }
-        }
-        libraries
-    }
-
     pub fn keys(&self) -> Vec<(String, String)> {
         let text = self.strings.as_ref().and_then(|path| fs::read_to_string(path).ok()).unwrap_or_default();
         let mut out = Vec::new();
@@ -100,13 +86,10 @@ fn from_settings(folder: &Path, text: &[u8]) -> Option<Project> {
     let value = json::read(text, 1 << 12, 8, false)?;
     let settings = value.as_record()?;
     let path = |name: &str| settings.get(name).and_then(|v| v.as_str()).map(|p| clean(&folder.join(p)));
-    let libraries = settings.get("libraries").and_then(|v| v.as_list()).unwrap_or_default();
     Some(Project {
         root: path("root").unwrap_or_else(|| folder.to_path_buf()),
         prelude: path("prelude"),
         strings: path("strings"),
-        libraries: libraries.iter().filter_map(|v| v.as_str()).map(|p| clean(&folder.join(p))).collect(),
-        pixels: settings.get("pixels").is_some_and(|v| v.is_truthy()),
     })
 }
 
@@ -123,7 +106,6 @@ fn from_project(folder: &Path, text: &str) -> Option<Project> {
         root: path("LoomRoot").unwrap_or_else(|| folder.to_path_buf()),
         prelude: path("LoomPrelude"),
         strings: path("LoomStrings"),
-        ..Project::default()
     })
 }
 
@@ -187,8 +169,8 @@ mod tests {
         assert_eq!(project.prelude, Some(folder.join("Pages").join("p.loom")));
         assert_eq!((project.root, project.strings), (folder.to_path_buf(), None));
         assert!(from_project(folder, "<Project />").is_none());
-        let project = from_settings(folder, br#"{"prelude": "../p.loom", "pixels": true}"#).unwrap();
+        let project =
+            from_settings(folder, br#"{"prelude": "../p.loom", "libraries": ["app.json"], "pixels": true}"#).unwrap();
         assert_eq!(project.prelude, Some(folder.parent().unwrap().join("p.loom")));
-        assert!(project.pixels);
     }
 }

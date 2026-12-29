@@ -33,7 +33,7 @@ state unread = 0 from chats.unread(chatId)
 Text(chats.title(chatId)).sheen()
 ```
 
-`loom-compile --library chats.json` declares it, and a [`loom.json`](loom-json.md) lists it for the editor.
+`loom-compile --library chats.json` declares it.
 
 ## Fields
 

@@ -135,11 +135,9 @@ fn two_open_pages_do_not_contradict_each_other_about_a_name() {
     let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("one-advice");
     std::fs::create_dir_all(&folder).unwrap();
     let [parts, a, b] = ["parts.loom", "a.loom", "b.loom"].map(|name| folder.join(name));
-    let page = |own: &str| {
-        format!("// converted\nimport \"./parts.loom\"\ncomponent Page {{\n{own}    Text(\"\\(Size)\")\n}}\n")
-    };
+    let page = |own: &str| format!("import \"./parts.loom\"\ncomponent Page {{\n{own}    Text(\"\\(Size)\")\n}}\n");
     let texts = [page("    let size = 1\n"), page("")];
-    std::fs::write(&parts, "// converted\nlet Size = 1\n").unwrap();
+    std::fs::write(&parts, "let Size = 1\n").unwrap();
     std::fs::write(&a, &texts[0]).unwrap();
     std::fs::write(&b, &texts[1]).unwrap();
     let mut editor = Editor::open(&b);
@@ -163,7 +161,7 @@ fn two_open_pages_do_not_contradict_each_other_about_a_name() {
 }
 
 #[test]
-fn a_converted_page_is_served() {
+fn a_page_tells_its_notes_names_and_colors() {
     let page = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/language/first.loom");
     let mut editor = Editor::open(&page);
     let text = "// converted

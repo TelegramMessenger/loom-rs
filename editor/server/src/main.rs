@@ -1,10 +1,7 @@
 mod answers;
 mod check;
 mod message;
-mod names;
-mod next;
 mod project;
-mod words;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::{self, BufReader, Write};
@@ -14,7 +11,6 @@ use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::thread;
 
 use loom_compiler::next::check::told_once;
-use loom_compiler::next::is_converted;
 use loom_page::{Record, Value};
 
 use answers::{Around, Item};
@@ -58,12 +54,6 @@ impl Lines {
         let Some(start) = self.starts.get(line) else { return self.units.len() };
         let end = self.starts.get(line + 1).copied().unwrap_or(self.units.len());
         (start + character).min(end)
-    }
-
-    fn word_start(&self, offset: usize) -> usize {
-        let in_word =
-            |unit: &&u16| char::from_u32(u32::from(**unit)).is_none_or(|c| c.is_alphanumeric() || c == '_' || c == '@');
-        offset - self.units[..offset].iter().rev().take_while(in_word).count()
     }
 
     fn position(&self, offset: usize) -> Value {
@@ -229,25 +219,13 @@ impl Server {
         let source = self.files.read(&path)?;
         let at = |name: &str| field(parameters, &["position", name])?.as_int().map(|v| v.max(0) as usize);
         let lines = Lines::new(&source);
-        let offset = lines.offset(at("line")?, at("character")?);
+        let at = lines.offset(at("line")?, at("character")?) as u64;
         let project = self.files.project(&path);
-        let at = offset as u64;
-        if is_converted(&source) {
-            let around = next::Around::new(&self.files, &path, &source, &project);
-            return match method {
-                "textDocument/completion" => {
-                    let (start, items) = around.complete(at);
-                    Some(completed(&lines, start, at, items))
-                }
-                "textDocument/hover" => around.hover(at).map(|found| hovered(&lines, found)),
-                _ => self.defined(around.definition(at)?),
-            };
-        }
         let around = Around::new(&self.files, &path, &source, &project);
         match method {
             "textDocument/completion" => {
-                let start = lines.word_start(offset) as u64;
-                Some(completed(&lines, start, at, around.complete(at)))
+                let (start, items) = around.complete(at);
+                Some(completed(&lines, start, at, items))
             }
             "textDocument/hover" => around.hover(at).map(|found| hovered(&lines, found)),
             _ => self.defined(around.definition(at)?),

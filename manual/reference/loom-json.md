@@ -1,7 +1,7 @@
 <!-- verified=68e82b7 sources=editor/server/src/project.rs -->
 # loom.json
 
-`loom.json` tells the editor's language server what a folder of pages uses: the app's prelude, its strings and its libraries. Without one, the server checks a page with Loom's own libraries only, and every component of the app's prelude is unknown.
+`loom.json` tells the editor's language server what a folder of pages uses: the app's prelude and its strings. Without one, every component of the app's prelude is unknown.
 
 ## Where it is read
 
@@ -18,19 +18,15 @@ The first one found is the page's project. With none, the root is the page's own
 {
   "prelude": "ui.prelude.loom",
   "strings": "strings.xml",
-  "libraries": ["chats.json", "media.json"],
-  "root": ".",
-  "pixels": false
+  "root": "."
 }
 ```
 
 | Field | What it is | Default |
 | --- | --- | --- |
 | `prelude` | The app's prelude: components that every page can use. | None |
-| `strings` | The app's strings, for completing and checking keys in `l10n("…")`. | None |
-| `libraries` | The [manifests](library-manifest.md) of the app's libraries. | None |
-| `root` | The folder that modules may come from. | The folder of `loom.json` |
-| `pixels` | Whether pixel lengths such as `12px` compile. | `false` |
+| `strings` | The app's strings, for completing keys in `l10n("…")`. | None |
+| `root` | The folder that imported files may come from. | The folder of `loom.json` |
 
 Paths are relative to the folder of `loom.json`. Every field may be left out. A `loom.json` that isn't a JSON object is skipped, as if it weren't there.
 
@@ -59,4 +55,4 @@ In an MSBuild project, the same settings are properties:
 </PropertyGroup>
 ```
 
-`$(MSBuildProjectDirectory)` and `$(MSBuildThisFileDirectory)` are read as the project's folder. A value with any other `$(…)` is ignored. Libraries and pixel lengths can't be set this way: use a `loom.json`.
+`$(MSBuildProjectDirectory)` and `$(MSBuildThisFileDirectory)` are read as the project's folder. A value with any other `$(…)` is ignored.
