@@ -36,7 +36,6 @@ const MAX_SOURCES: usize = 64;
 const MAX_CHANGES: usize = 256;
 const MAX_PLACES: usize = 1 << 16;
 const MAX_COMPONENTS: usize = 4096;
-const MAX_FILE_NAME: usize = 4096;
 const MAX_META: usize = 64;
 const MAX_PROPS: usize = 64;
 
@@ -956,7 +955,7 @@ impl<'a> Reader<'a> {
         let mut functions = Vec::with_capacity(function_count);
         for _ in 0..function_count {
             let name = self.string()?;
-            if !valid_name(&name, 128, true) {
+            if name.len() > limits::NAME_BYTES || !name.contains('.') {
                 return self.fail("bad function name");
             }
             functions.push(name);
@@ -1041,7 +1040,8 @@ impl<'a> Reader<'a> {
         let mut handlers = Vec::with_capacity(handler_count);
         for _ in 0..handler_count {
             let name = self.string()?;
-            if !valid_name(&name, 64, false) && !ENGINE_NAMES.contains(&&*name) {
+            let is_the_page_s = !name.is_empty() && name.len() <= limits::NAME_BYTES && !name.contains('.');
+            if !is_the_page_s && !ENGINE_NAMES.contains(&&*name) {
                 return self.fail("bad handler name");
             }
             handlers.push(Handler { name, parameters: self.uint(16)?, action: self.index(c.actions)? });
@@ -1140,7 +1140,7 @@ impl<'a> Reader<'a> {
                 _ => return self.fail("bad place"),
             };
             let (component, file) = (self.string()?, self.string()?);
-            if file.len() > MAX_FILE_NAME {
+            if file.len() > limits::NAME_BYTES {
                 return self.fail("a place in a file with too long a name");
             }
             let line = self.uint(u32::MAX as usize)? as u32;
@@ -1208,12 +1208,6 @@ impl<'a> Reader<'a> {
             _ => self.fail(otherwise),
         }
     }
-}
-
-fn valid_name(name: &str, limit: usize, dot: bool) -> bool {
-    let allowed = |c: char| c.is_alphanumeric() || c == '_' || (dot && c == '.');
-    let count = name.chars().count();
-    count > 0 && count <= limit && (!dot || name.contains('.')) && name.chars().all(allowed)
 }
 
 fn validate_trees(nodes: &[Node], components: &[Component], root: i32) -> Result<()> {

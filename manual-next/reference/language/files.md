@@ -178,6 +178,7 @@ Text("""C:\new""")
 | Brackets inside brackets, views inside views | 128 |
 | Components inside each other | 32 |
 | Parameters of a function | 16 |
+| The name of a `public func`; the name of an `extern func`, `source` or `action`, with the path of its file | 4,096 bytes |
 | A list that a page makes; a text | 100,000 items; 1 MiB |
 | All values in one list, record or dictionary, with every field and item inside | 1,048,576 |
 | Timers of a page that run at once | 256 |

@@ -1,5 +1,6 @@
 use loom_compiler::next::checked::{Value as Value_, *};
-use loom_page::Value;
+use loom_compiler::next::{Options, compile};
+use loom_page::{Value, file};
 
 use crate::build::*;
 use crate::new;
@@ -351,4 +352,43 @@ fn a_slot_that_reads_no_let_beside_it_costs_nothing_more() {
     let first = "let two = n * 2 Text(\"\\(two) \\(two)\")";
     let second = "trailing: { Text(\"\\(n)\") }";
     assert_eq!(page(&format!("{first} {second}")), page(&format!("{second} {first}")));
+}
+
+fn compiled_at(id: &str, source: &str) -> Result<Vec<String>, String> {
+    let options = Options { component: Some("Main"), id: Some(id), root: Some("C:/shop"), ..Options::default() };
+    let document = compile(&format!("// converted\n{source}"), &options).map_err(|error| error.to_string())?.document;
+    let read = file::read(&file::write(&document)).unwrap_or_else(|error| panic!("{error:?}"));
+    Ok(read.functions.iter().map(|name| name.to_string()).collect())
+}
+
+#[test]
+fn a_function_whose_path_is_too_long_for_the_engine_is_refused_by_name() {
+    for (kind, result, used) in [
+        ("func", " -> int", "Text(\"\\(price())\")"),
+        ("source", " -> int", "state n = 0 from price()\nText(\"\\(n)\")"),
+        ("async func", " -> int", "Text(\"a\").onTap { let n = await price() }"),
+        ("action", "", "Text(\"a\").onTap { price() }"),
+    ] {
+        let page = |body: &str| format!("extern {kind} price(){result}\ncomponent Main {{ {body} }}");
+        let at = |bytes: usize| "a".repeat(bytes - ".loom.price".len()) + ".loom";
+        let (longest, longer) = (at(4096), at(4097));
+        assert_eq!(compiled_at(&format!("C:/shop/{longest}"), &page(used)).unwrap(), [format!("{longest}.price")]);
+        let longer = format!("C:/shop/{longer}");
+        let message = "`price` can't be compiled: with the path of its file, its name has more than 4096 bytes";
+        let refused = compiled_at(&longer, &page(used)).unwrap_err();
+        assert!(refused.contains(message) && refused.contains('2'), "{kind}: {refused}");
+        assert_eq!(compiled_at(&longer, &page("Text(\"a\")")).unwrap(), [""; 0], "{kind}");
+    }
+}
+
+#[test]
+fn a_public_function_has_any_name_up_to_the_engine_s_limit() {
+    let page =
+        |name: &str| format!("component Main {{ state n = 0\npublic func {name}() {{ n += 1 }}\nText(\"\\(n)\") }}");
+    for name in ["add", "हिन्दी", "cafe\u{301}", &"a".repeat(65), &"a".repeat(4096)] {
+        compiled_at("C:/shop/Main.loom", &page(name)).unwrap();
+    }
+    let longer = "a".repeat(4097);
+    let refused = compiled_at("C:/shop/Main.loom", &page(&longer)).unwrap_err();
+    assert!(refused.contains(&format!("`{longer}` can't be compiled: its name has more than 4096 bytes")), "{refused}");
 }

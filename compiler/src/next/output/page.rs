@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use loom_page::{
     ActionOp, BinaryOp, Change, Document, Expr as Code, Extra, FirstValue, Handler, Instr, Node, NodeKind, Prop,
-    PropKey, PropValue, Record, Source, StateSlot, Value,
+    PropKey, PropValue, Record, Source, StateSlot, Value, limits,
 };
 
 use super::actions::{Before, reads};
@@ -19,6 +19,7 @@ use super::{
     MOST_STATES, Result, Writer, later, too_long,
 };
 use crate::next::files::Files;
+use crate::next::mistake::Mistake;
 use crate::next::place::Place;
 
 const DEEPEST: usize = 32;
@@ -130,6 +131,7 @@ impl<'a> Writer<'a> {
         if state.len() > MOST_STATES || self.functions.len() > MOST_APP_FUNCTIONS {
             return Err(too_long(opened.place));
         }
+        self.names_fit()?;
         let animation = self.structural.map(|seconds| ("structuralAnimation".into(), Value::Double(seconds)));
         let tab = self.takes_tab.then(|| ("takesTab".into(), Value::Bool(true)));
         let fields_first = self.fields_keep_return.then(|| ("fieldsKeepReturn".into(), Value::Bool(true)));
@@ -152,6 +154,19 @@ impl<'a> Writer<'a> {
             meta: Record::from_pairs(animation.into_iter().chain(tab).chain(fields_first).chain(self.declared.told())),
             extra: Some(Box::new(self.extra)),
         })
+    }
+
+    fn names_fit(&self) -> Result<()> {
+        for external in &self.page.externs {
+            let name = external.app_name();
+            if name.len() > limits::NAME_BYTES && self.functions.iter().any(|function| **function == *name) {
+                return Err(too_long_a_name(external.place, &external.name, "with the path of its file, its name"));
+            }
+        }
+        let handlers = self.page.functions.iter().filter(|f| f.is_public && f.of == Some(self.page.opened));
+        handlers
+            .filter(|function| function.name.len() > limits::NAME_BYTES)
+            .try_for_each(|function| Err(too_long_a_name(function.place, &function.name, "its name")))
     }
 
     fn match_the_engine_s_kinds(&mut self, state: &mut [StateSlot]) {
@@ -536,6 +551,11 @@ impl<'a> Writer<'a> {
 
 pub(super) fn app_name(external: &checked::Extern) -> String {
     external.app_name()
+}
+
+fn too_long_a_name(place: Place, name: &str, what: &str) -> Box<Mistake> {
+    let most = limits::NAME_BYTES;
+    Box::new(Mistake::error(place, format!("`{name}` can't be compiled: {what} has more than {most} bytes")))
 }
 
 fn time_s(call: &Expr) -> Option<&'static str> {

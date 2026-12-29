@@ -3039,3 +3039,61 @@ fn a_page_without_the_states_it_needs_names_them() {
 fn text_value(s: &str) -> LoomValue {
     LoomValue { kind: LOOM_VALUE_STRING, as_: LoomValueAs { string: text(s) } }
 }
+
+const ITS_OWN: &str = r#"// converted
+extern func price(id: int) -> int
+extern action copy(id: int)
+extern async func fetch(id: int) -> int
+extern source status(id: int) -> int
+
+component Page {
+    state now = 0 from status(4)
+    public func हिन्दी() { copy(5); let got = await fetch(6) }
+
+    Text("\(price(4)) \(now)")
+}
+"#;
+
+#[test]
+fn a_page_in_any_folder_reaches_the_functions_that_it_declares_itself() {
+    let long = format!("{}/Page.loom", ["a folder with a long name"; 100].join("/"));
+    for path in
+        ["Page.loom", "Pages/extern-func.loom", "Meine Seiten/Über uns (2).loom", "页面/हिन्दी.loom", "Page", &long]
+    {
+        let id = format!("C:/apps/shop/{path}");
+        let options = loom_compiler::next::Options {
+            component: Some("Page"),
+            id: Some(&id),
+            root: Some("C:/apps/shop"),
+            ..Default::default()
+        };
+        let document = loom_compiler::next::compile(ITS_OWN, &options).unwrap_or_else(|e| panic!("{e}")).document;
+        let bytes = loom_page::file::write(&document);
+        let names = ["price", "copy", "fetch", "status"].map(|name| format!("{path}.{name}"));
+        let functions = names.each_ref().map(|name| text(name));
+        let words = Words::default();
+        let app = LoomApp {
+            context: ptr::from_ref(&words).cast_mut().cast(),
+            call: Some(lookup),
+            ..app(&words.woken, &functions)
+        };
+        let (mut page, mut view) = (ptr::null_mut(), ptr::null_mut());
+        unsafe {
+            let loaded = loom_page_load(bytes.as_ptr().cast(), bytes.len(), text(""), &mut page);
+            assert_eq!(loaded, LOOM_OK, "{path}: {}", error());
+            assert_eq!(loom_view_create(LOOM_INTERFACE, page, &app, &mut view), LOOM_OK, "{path}: {}", error());
+            loom_page_free(page);
+            assert_eq!(loom_view_theme(view, &theme(false)), LOOM_OK);
+            assert_eq!(loom_view_resize(view, 200.0, 400.0, 1.0), LOOM_OK);
+            update(view, 1.0);
+            assert_eq!(words.calls.get(), 1, "{path}");
+            assert_eq!(loom_view_send(view, 1.0, text("हिन्दी"), ptr::null(), 0), LOOM_OK);
+            for (function, id) in [(1, 5), (2, 6)] {
+                let call = &*loom_view_next_event(view);
+                assert_eq!((call.kind, call.function), (LOOM_EVENT_CALL, function), "{path}");
+                assert_eq!((*call.arguments).as_.integer, id, "{path}");
+            }
+            loom_view_free(view);
+        }
+    }
+}

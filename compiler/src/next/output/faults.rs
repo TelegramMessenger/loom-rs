@@ -5,7 +5,7 @@ use loom_page::drawing::{Look, Text};
 use loom_page::faults::Failure;
 use loom_page::host::{Format, Host};
 use loom_page::layout::TextSize;
-use loom_page::{Action, ActionOp, Expr as Code, FaultCode, FaultPlace, Instr, PropValue, UnaryOp, Value, vm};
+use loom_page::{Action, ActionOp, Expr as Code, FaultCode, FaultPlace, Instr, PropValue, UnaryOp, Value, limits, vm};
 
 use super::checked::{Expr, ExprKind, LocalId, Page, Type};
 use super::follows::{Follows, Origin, has_own_key};
@@ -16,7 +16,6 @@ use crate::next::place::Place;
 
 const MARK: i32 = -1;
 const MOST_PLACES: usize = 1 << 16;
-const LONGEST_NAME: usize = 4096;
 const MOST_LOOKED_AT: usize = 256;
 
 pub(super) struct Faults {
@@ -116,7 +115,7 @@ impl Faults {
 
     fn spot(&mut self, page: &Page, place: Place) -> Option<i32> {
         let file = self.files.get(place.file as usize)?;
-        if self.are_off || place.is_nowhere() || file.name.len() > LONGEST_NAME {
+        if self.are_off || place.is_nowhere() || file.name.len() > limits::NAME_BYTES {
             return None;
         }
         let around = page.components.iter().map(|component| (component.place, &component.name));
