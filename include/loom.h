@@ -1158,7 +1158,8 @@ LoomStatus loom_port_free(LoomContext* context, LoomPort port);
 
 // In points. INFINITY for a direction in which the port takes the size of its content: LoomPortFrame says what it became.
 // The app gives INFINITY again for as long as that holds, and not the size that came out. The port has no items until its
-// first call. A change of the size stops the animations of the next update.
+// first call. A change of the size stops the animations of the next update. A size within a thousandth of a pixel of a
+// whole pixel counts as that pixel.
 LoomStatus loom_port_resize(LoomContext* context, LoomPort port, double width, double height);
 // How large the port is with its last loom_port_resize, for an app whose layout needs to know before the next update. It
 // lays out this port and no other, with all that the app has set, and runs no timer. What changed is shown, and animates, in

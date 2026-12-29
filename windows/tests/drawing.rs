@@ -1453,6 +1453,25 @@ VStack(alignment: .leading, spacing: 0) {
 }
 
 #[test]
+fn a_page_ends_where_its_window_does_when_xaml_gives_its_size_in_32_bits() {
+    let page = "component Page {
+    ScrollView {
+        VStack(spacing: 0, alignment: .trailing) {
+            Progress(0.5)
+            Rectangle().frame(width: 40, height: 40).fill(#000000)
+        }
+    }.background(#ffffff)
+}";
+    let width = 901.0 / 1.5;
+    for given in [width, f64::from(width as f32)] {
+        let mut session = open(page, given, 60.0, 1.5).unwrap();
+        session.update(NOW).unwrap();
+        let picture = session.capture().unwrap();
+        assert_eq!((picture.width(), dark_across(&picture, 30..60)), (901, (841, 900)), "{given}");
+    }
+}
+
+#[test]
 fn a_part_with_its_own_direction_stands_still_while_its_width_glides() {
     let source = r#"let words = ["OHO", "HOHOHOHOHOHOHOHOHOH", "HOOOOOOH"]
 component Page(step: int = 0) {

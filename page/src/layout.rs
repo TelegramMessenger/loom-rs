@@ -571,6 +571,10 @@ impl Layout {
     }
 
     pub fn resize(&mut self, width: f64, height: f64, scale: f64) -> bool {
+        let [width, height] = [width, height].map(|v| {
+            let pixels = (v * scale).round();
+            if scale > 0.0 && (v * scale - pixels).abs() < 1e-3 { pixels / scale } else { v }
+        });
         let changed = !self.active || self.width != width || self.height != height || self.scale != scale;
         self.rescaled |= self.scale != scale;
         self.width = width;

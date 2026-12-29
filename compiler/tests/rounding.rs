@@ -400,6 +400,79 @@ fn a_page_that_showed_nothing_while_its_scale_changed_is_laid_out_at_the_new_one
     }
 }
 
+fn in_32_bits(v: f64) -> f64 {
+    f64::from(v as f32)
+}
+
+#[test]
+fn a_page_is_the_same_when_its_size_comes_in_32_bits() {
+    let mut rounded = 0;
+    for (path, document) in &documents() {
+        for scale in [1.25, 1.5, 1.75] {
+            for (wide, high) in [(901.0, 1201.0), (1003.0, f64::INFINITY)] {
+                let (width, height) = (wide / scale, high / scale);
+                let open = |width: f64, height: f64| {
+                    let mut view = view(document, 400.0, scale);
+                    view.resize(width, height, scale);
+                    let size = view.measure(1_750_000_000.0);
+                    view.update(1_750_000_000.0);
+                    (size, all_frames(&view))
+                };
+                assert!(
+                    open(in_32_bits(width), in_32_bits(height)) == open(width, height),
+                    "{} at {scale}, {wide} by {high} pixels",
+                    path.display()
+                );
+                rounded += usize::from(in_32_bits(width) != width);
+            }
+        }
+    }
+    assert!(rounded > 300, "only {rounded} widths differ in 32 bits");
+}
+
+fn filled() -> Document {
+    page("component Page { Rectangle().fillWidth().fillHeight() }")
+}
+
+fn size_of(view: &View) -> (f64, f64) {
+    let root = view.layout().unwrap().exact_frame(view.items().root());
+    (root.width, root.height)
+}
+
+#[test]
+fn a_size_near_a_pixel_is_that_pixel_and_any_other_stays() {
+    let document = filled();
+    let given = |width: f64, height: f64, scale: f64| {
+        let mut view = View::with_host(Arc::new(Logic::prepare(&document)), document.clone(), Box::new(Measurer));
+        view.set_theme(theme());
+        view.resize(width, height, scale);
+        view.update(1_750_000_000.0);
+        size_of(&view)
+    };
+    for scale in [1.25, 1.5, 1.75, 2.25, 2.5, 3.0, 3.5, 4.5, 5.0] {
+        for back in 1..10 {
+            let largest = ((8192.0 * scale) as i64 - back) as f64 / scale;
+            let high = 901.0 / scale;
+            assert_eq!(given(in_32_bits(largest), in_32_bits(high), scale), (largest, high), "at {scale}");
+        }
+    }
+    for (width, height, scale) in
+        [(600.5, 300.25, 1.0), (601.0, 300.5, 1.5), (600.002, 300.0, 1.0), (0.0, 0.0, 1.5), (400.0, 300.0, 0.0)]
+    {
+        assert_eq!(given(width, height, scale), (width, height), "at {scale}");
+    }
+}
+
+#[test]
+fn the_same_pixels_in_32_bits_are_no_other_size() {
+    let mut view = view(&filled(), 901.0 / 1.5, 1.5);
+    assert!(!view.needs_update());
+    view.resize(in_32_bits(901.0 / 1.5), 800.0, 1.5);
+    assert!(!view.needs_update());
+    view.resize(902.0 / 1.5, 800.0, 1.5);
+    assert!(view.needs_update());
+}
+
 #[test]
 fn cells_placed_by_margins_are_equal() {
     let document = page(

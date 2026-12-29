@@ -181,7 +181,7 @@ When the app's own code fails while it answers a call, a source or rows, it says
 
 ### The size of a port
 
-The app gives each port a size with `loom_port_resize`. In a direction where the page's content decides, it gives `INFINITY`, and `LoomPortFrame` says what the port became. When that is another size than before, the app lets its own layout run, and gives `INFINITY` again.
+The app gives each port a size with `loom_port_resize`. A size within a thousandth of a pixel of a whole pixel counts as that pixel. In a direction where the page's content decides, it gives `INFINITY`, and `LoomPortFrame` says what the port became. When that is another size than before, the app lets its own layout run, and gives `INFINITY` again.
 
 An app whose layout needs the size at once asks `loom_port_measure`. It lays out that port and no other, and runs no timers. What changed is shown, and animates, in the next update.
 
