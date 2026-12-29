@@ -300,6 +300,20 @@ fn has_a_device_within(session: &Session, seconds: f64) -> bool {
 }
 
 #[test]
+fn a_loss_that_only_a_drawing_notices_is_repaired_too() {
+    let _turn = removable_device();
+    let mut session = on_the_shared_device(0);
+    session.hear_no_loss();
+    assert!(session.lose_device());
+    assert!(!has_a_device_within(&session, 1.0), "Windows told of the loss");
+    session.set("n", &integer(1)).unwrap();
+    session.update(NOW + 1.0).unwrap();
+    assert!(has_a_device_within(&session, 10.0), "the drawing told nobody");
+    session.recover().unwrap();
+    has_every_picture("after a loss that a drawing noticed", &mut session, 1);
+}
+
+#[test]
 fn the_shared_device_is_tried_again_until_there_is_one() {
     let _turn = removable_device();
     let mut session = on_the_shared_device(0);

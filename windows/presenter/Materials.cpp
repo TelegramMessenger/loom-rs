@@ -240,12 +240,12 @@ namespace loom
         {
             m_surface = MakeSurface(m_graphics->composition, NoiseSide, NoiseSide);
         }
-        if (!m_surface)
+        auto pixels = NoisePixels();
+        if (!m_surface || !Fill(*m_graphics, m_surface, NoiseSide, NoiseSide, pixels.data(), NoiseSide * 4))
         {
+            m_graphics->Lose();
             return;
         }
-        auto pixels = NoisePixels();
-        Fill(*m_graphics, m_surface, NoiseSide, NoiseSide, pixels.data(), NoiseSide * 4);
         m_noise.Surface(m_surface);
     }
 

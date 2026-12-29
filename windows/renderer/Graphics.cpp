@@ -141,7 +141,7 @@ namespace loom
 
     void Graphics::Lose()
     {
-        if (!Lost())
+        if (!fails)
         {
             fails = true;
             SetEvent(removed.get());

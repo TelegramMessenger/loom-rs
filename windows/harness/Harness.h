@@ -222,6 +222,7 @@ void loom_windows_removable_device(bool removable);
 void loom_windows_shared_device(bool shared);
 bool loom_windows_rescale(LoomWindowsSession* session, double scale);
 bool loom_windows_lose_device(LoomWindowsSession* session);
+void loom_windows_hear_no_loss(LoomWindowsSession* session);
 bool loom_windows_device_is_lost(LoomWindowsSession* session);
 bool loom_windows_shake(LoomWindowsSession* session);
 bool loom_windows_sparkles(LoomWindowsSession* session);

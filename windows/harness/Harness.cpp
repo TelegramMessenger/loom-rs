@@ -9,6 +9,7 @@
 #include "Renderer.h"
 #include "Text.h"
 
+#include <d3d11_4.h>
 #include <d3d12.h>
 #include <dxgi.h>
 #include <winternl.h>
@@ -1050,6 +1051,12 @@ bool loom_windows_lose_device(LoomWindowsSession* session)
             return session->graphics->Lost();
         },
         false);
+}
+
+void loom_windows_hear_no_loss(LoomWindowsSession* session)
+{
+    session->graphics->d3d.as<ID3D11Device4>()->UnregisterDeviceRemoved(session->graphics->cookie);
+    session->graphics->cookie = 0;
 }
 
 bool loom_windows_device_is_lost(LoomWindowsSession* session)

@@ -364,6 +364,7 @@ unsafe extern "C" {
     fn loom_windows_shared_device(shared: bool);
     fn loom_windows_rescale(session: *mut LoomWindowsSession, scale: f64) -> bool;
     fn loom_windows_lose_device(session: *mut LoomWindowsSession) -> bool;
+    fn loom_windows_hear_no_loss(session: *mut LoomWindowsSession);
     fn loom_windows_device_is_lost(session: *mut LoomWindowsSession) -> bool;
     fn loom_windows_shake(session: *mut LoomWindowsSession) -> bool;
     fn loom_windows_sparkles(session: *mut LoomWindowsSession) -> bool;
@@ -640,6 +641,10 @@ impl Session {
 
     pub fn reopen(&mut self) -> Result<(), String> {
         check(unsafe { loom_windows_reopen(self.raw.as_ptr()) })
+    }
+
+    pub fn hear_no_loss(&mut self) {
+        unsafe { loom_windows_hear_no_loss(self.raw.as_ptr()) }
     }
 
     pub fn device_is_lost(&self) -> bool {
