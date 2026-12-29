@@ -1113,8 +1113,7 @@ namespace loom
         }
         for (auto& made : kept)
         {
-            if (!made.cut && made.width >= text.max_width && made.size.width <= text.max_width &&
-                (text.max_lines == 0 || made.size.lines <= text.max_lines))
+            if (!made.cut && made.size.width <= text.max_width && (made.width >= text.max_width || made.size.lines <= 1))
             {
                 return made;
             }

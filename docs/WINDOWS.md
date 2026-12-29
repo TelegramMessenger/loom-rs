@@ -180,7 +180,7 @@ The drawing tests give the harness test materials of their own, a plain blur and
 
 ## 4. Text
 
-**Measuring.** The engine asks for the size of each text while it lays out (`Texts::Measure`). Each text gets one `IDWriteTextLayout`, kept for up to four widths. A text that isn't cut and fits on one line also answers for narrower widths that it still fits. The engine says when a text is gone (`Texts::Forget`). Faces are chosen as XAML chooses them.
+**Measuring.** The engine asks for the size of each text while it lays out (`Texts::Measure`). Each text gets one `IDWriteTextLayout`, kept for up to four widths. A text that isn't cut also answers for narrower widths that it still fits, and one on a single line for every wider width. The engine says when a text is gone (`Texts::Forget`). Faces are chosen as XAML chooses them.
 
 A new line takes 9.3 µs to measure and a paragraph of 300 characters 44 µs. Asking again takes 0.01 µs (15 December 2026, Windows 11 x64).
 
