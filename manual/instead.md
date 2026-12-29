@@ -145,6 +145,7 @@ A field gets only `Up`, `Down`, `Tab`, `Escape`, `PageUp`, `PageDown` and letter
 | `List(.horizontal) { for n in rows { Text("\(n)") } }.onLoadMore { rows.append(3) }` | A button at the end |
 | `List { for n in rows { for m in rows { Text("\(n + m)") } } }.onLoadMore { rows.append(3) }` | One list of rows, made with a `let` |
 | `List { for m in rows { List { for n in rows { Text("\(n)") } }.onLoadMore { rows.append(3) } } }` | A button at the end |
+| `List { VStack { for n in rows { Text("\(n)") } } }` | The `for` directly in the `List` |
 | `List(.horizontal) { for n in rows { Text("\(n)") } }.contentInsets(top: 8)` | A `.margin` on the first and the last row |
 | `List(isOn ? .horizontal : .vertical) { Text("Tea") }` | An `if` with a list on each side. A `ScrollView` is the same. |
 | `component Page { state place = [0.0]; ScrollView(offset: $place[0]) { Text("Tea") } }` | A state of its own for the offset |

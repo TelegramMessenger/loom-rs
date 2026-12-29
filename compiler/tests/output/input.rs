@@ -530,7 +530,7 @@ fn rows_that_come_from_elsewhere_are_refused_where_a_list_asks_for_more() {
         "component Card {{ VStack {{ content }} }}
         component Main {{
             state rows = range(40)
-            List {{ Card {{ for row in rows {{ {row} }} }} for row in rows key row {{ HStack {{ for row in rows {{ Text(\"a\") }} }} }} }}
+            List {{ Card {{ for row in rows.slice(0, 40) {{ {row} }} }} for row in rows key row {{ HStack {{ for row in rows {{ Text(\"a\") }} }} }} }}
                 .onLoadMore(within: 300) {{ save(rows.count()) }}
         }}"
     );

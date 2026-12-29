@@ -11,8 +11,12 @@ const HOST: &str = "component Page {
 
     ";
 
-const REFUSED: [&str; 3] =
-    ["can't be compiled", "in `.alignSelf` doesn't work", "can't call `add`, which is an action"];
+const REFUSED: [&str; 4] = [
+    "can't be compiled",
+    "in `.alignSelf` doesn't work",
+    "can't call `add`, which is an action",
+    "builds every row at once",
+];
 
 fn written(text: &str) -> impl Iterator<Item = (usize, String)> {
     let rows = text.lines().enumerate().filter_map(|(n, line)| Some((n + 1, line.strip_prefix("| `")?)));

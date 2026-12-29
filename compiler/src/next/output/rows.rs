@@ -1,0 +1,266 @@
+use std::collections::{HashMap, HashSet};
+use std::ptr;
+
+use super::checked::{
+    BuiltIn, Called, Expr, ExprKind, For, Let, LocalId, LocalKind, Page, Shape, Type, UnaryOp, Use, Value, View,
+};
+use crate::next::mistake::Mistake;
+use crate::next::place::Place;
+
+const MOST_ROWS_IN_ONE: u64 = 50;
+const PAGE: usize = 0;
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum Listed {
+    Nowhere,
+    InList(Place),
+    InRow,
+    InOneRow { list: Place, name: &'static str, stack: Place, rows: u64 },
+}
+
+struct Frame<'a> {
+    used: &'a Use,
+    of: usize,
+}
+
+struct Rows<'a, 'm> {
+    page: &'a Page,
+    frames: Vec<Option<Frame<'a>>>,
+    known_frames: HashMap<(*const Use, usize), usize>,
+    seen: HashSet<(*const View, usize, Listed)>,
+    given: Option<HashMap<LocalId, Vec<&'a Expr>>>,
+    lengths: HashMap<*const Expr, Option<u64>>,
+    mistakes: &'m mut Vec<Mistake>,
+}
+
+pub(super) fn are_built_as_they_show(page: &Page, mistakes: &mut Vec<Mistake>) -> bool {
+    let before = mistakes.len();
+    let mut rows = Rows {
+        page,
+        frames: vec![None],
+        known_frames: HashMap::new(),
+        seen: HashSet::new(),
+        given: None,
+        lengths: HashMap::new(),
+        mistakes,
+    };
+    rows.views(&page.component(page.opened).views, PAGE, Listed::Nowhere);
+    mistakes.len() == before
+}
+
+impl<'a> Rows<'a, '_> {
+    fn views(&mut self, views: &'a [View], frame: usize, listed: Listed) {
+        if !views.is_empty() && self.seen.insert((views.as_ptr(), frame, listed)) {
+            views.iter().for_each(|view| self.view(view, frame, listed));
+        }
+    }
+
+    fn view(&mut self, view: &'a View, frame: usize, listed: Listed) {
+        match view {
+            View::BuiltIn(view) => self.built_in(view, frame, listed),
+            View::Component(used) => {
+                let inside = self.frame(used, frame);
+                self.views(&self.page.component(used.component).views, inside, listed);
+            }
+            View::If(branch) => {
+                self.views(&branch.then, frame, listed);
+                self.views(&branch.otherwise, frame, listed);
+            }
+            View::Switch(switch) => {
+                let bodies = switch.cases.iter().map(|case| &case.body).chain(&switch.otherwise);
+                bodies.for_each(|views| self.views(views, frame, listed));
+            }
+            View::For { each, .. } => self.each(each, frame, listed),
+            View::Let(_) => {}
+            View::Slot { slot, otherwise, .. } => {
+                let (views, of) = self.in_slot(*slot, frame).unwrap_or((otherwise, frame));
+                self.views(views, of, listed);
+            }
+            View::Content(_) => {
+                if let Some((views, of)) = self.content(frame) {
+                    self.views(views, of, listed);
+                }
+            }
+        }
+    }
+
+    fn in_slot(&self, slot: usize, frame: usize) -> Option<(&'a [View], usize)> {
+        let Frame { used, of } = self.frames[frame].as_ref()?;
+        Some((&used.slots.get(slot)?.as_ref()?.views, *of))
+    }
+
+    fn content(&self, frame: usize) -> Option<(&'a [View], usize)> {
+        let Frame { used, of } = self.frames[frame].as_ref()?;
+        Some((&used.content, *of))
+    }
+
+    fn frame(&mut self, used: &'a Use, of: usize) -> usize {
+        if used.content.is_empty() && used.slots.iter().all(Option::is_none) {
+            return PAGE;
+        }
+        *self.known_frames.entry((ptr::from_ref(used), of)).or_insert_with(|| {
+            self.frames.push(Some(Frame { used, of }));
+            self.frames.len() - 1
+        })
+    }
+
+    fn built_in(&mut self, view: &'a BuiltIn, frame: usize, listed: Listed) {
+        let views = view.block.as_ref().map_or(&[][..], |block| &block.views);
+        let inside = match (view.name, listed) {
+            ("List", _) => Listed::InList(view.place),
+            ("ScrollView" | "Pager" | "ComboBox" | "Segments" | "Text", _) => Listed::Nowhere,
+            ("Group", _) => listed,
+            (name, Listed::InList(list)) => Listed::InOneRow { list, name, stack: view.place, rows: 1 },
+            (_, Listed::InRow) => Listed::Nowhere,
+            _ => listed,
+        };
+        self.views(views, frame, inside);
+    }
+
+    fn each(&mut self, each: &'a For<View>, frame: usize, listed: Listed) {
+        let listed = match listed {
+            Listed::Nowhere => Listed::Nowhere,
+            Listed::InList(_) | Listed::InRow => Listed::InRow,
+            Listed::InOneRow { list, name, stack, rows } => {
+                let rows = self.most(&each.list).map_or(u64::MAX, |most| most.saturating_mul(rows));
+                if rows > MOST_ROWS_IN_ONE {
+                    let message = format!("This {name} between a List and its `for` builds every row at once");
+                    let help = format!(
+                        "Put the `for` directly in the List. A loop of at most {MOST_ROWS_IN_ONE} can stay, \
+                         as over `items.slice(0, 20)`"
+                    );
+                    let mistake = Mistake::error(stack, message).help(help).note(each.place, "This is the `for`");
+                    self.tell(mistake.note(list, "This is the List"));
+                    Listed::Nowhere
+                } else {
+                    Listed::InOneRow { list, name, stack, rows }
+                }
+            }
+        };
+        self.views(&each.body, frame, listed);
+    }
+
+    fn most(&mut self, list: &'a Expr) -> Option<u64> {
+        if let Some(known) = self.lengths.get(&ptr::from_ref(list)) {
+            return *known;
+        }
+        let most = self.find_most(list);
+        self.lengths.insert(list, most);
+        most
+    }
+
+    fn find_most(&mut self, list: &'a Expr) -> Option<u64> {
+        match &list.kind {
+            ExprKind::List(items) => Some(items.len() as u64),
+            ExprKind::Cases => match &list.ty {
+                Type::List(of) => match &**of {
+                    Type::Declared(id) => match &self.page.declared(*id).shape {
+                        Shape::Enum(cases) => Some(cases.len() as u64),
+                        Shape::Record(_) => None,
+                    },
+                    _ => None,
+                },
+                _ => None,
+            },
+            ExprKind::Widen(of) => self.most(of),
+            ExprKind::Constant(id) => self.most(&self.page.constant(*id).value),
+            ExprKind::Choose { then, otherwise, .. } => Some(self.most(then)?.max(self.most(otherwise)?)),
+            ExprKind::Local(id) => {
+                let given = self.given(*id)?;
+                given.into_iter().try_fold(0, |most, one| Some(self.most(one)?.max(most)))
+            }
+            ExprKind::Call { what: Called::BuiltIn { name, .. }, given } => {
+                let mut given = given.iter().map(Option::as_ref);
+                let first = given.next()??;
+                let second = given.next().flatten();
+                match *name {
+                    "range" => {
+                        let first = self.number(first)?;
+                        let count =
+                            second.map_or(Some(first), |high| Some(self.number(high)?.saturating_sub(first)))?;
+                        Some(count.max(0) as u64)
+                    }
+                    "slice" => {
+                        let from = self.number(second?)?;
+                        let to = given.next().flatten().map(|to| self.number(to));
+                        let within = match to {
+                            Some(to) => to.filter(|to| (*to < 0) == (from < 0)).map(|to| to.saturating_sub(from)),
+                            None => (from < 0).then(|| from.saturating_neg()),
+                        };
+                        let within = within.map(|count| count.max(0) as u64);
+                        let all = self.most(first);
+                        within.into_iter().chain(all).min()
+                    }
+                    "filter" | "map" | "sort" | "sortBy" | "unique" | "reverse" => self.most(first),
+                    _ => None,
+                }
+            }
+            _ => None,
+        }
+    }
+
+    fn number(&mut self, value: &'a Expr) -> Option<i64> {
+        match &value.kind {
+            ExprKind::Int(value) => Some(*value),
+            ExprKind::Unary(UnaryOp::Neg, of) => self.number(of)?.checked_neg(),
+            ExprKind::Constant(id) => self.number(&self.page.constant(*id).value),
+            ExprKind::Local(id) => match self.given(*id)?[..] {
+                [one] => self.number(one),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    fn given(&mut self, local: LocalId) -> Option<Vec<&'a Expr>> {
+        if !matches!(self.page.local(local).kind, LocalKind::Parameter | LocalKind::Let) {
+            return None;
+        }
+        let page = self.page;
+        self.given.get_or_insert_with(|| all_given(page)).get(&local).cloned()
+    }
+
+    fn tell(&mut self, mistake: Mistake) {
+        if !self.mistakes.contains(&mistake) {
+            self.mistakes.push(mistake);
+        }
+    }
+}
+
+fn all_given(page: &Page) -> HashMap<LocalId, Vec<&Expr>> {
+    let mut found: HashMap<LocalId, Vec<&Expr>> = HashMap::new();
+    let mut unknown = HashSet::new();
+    for component in &page.components {
+        component.lets.iter().for_each(|one| found.entry(one.local).or_default().push(&one.value));
+        let mut open: Vec<&View> = component.views.iter().collect();
+        while let Some(view) = open.pop() {
+            match view {
+                View::BuiltIn(view) => open.extend(view.block.iter().flat_map(|block| &block.views)),
+                View::Component(used) => {
+                    for (parameter, given) in page.component(used.component).parameters.iter().zip(&used.given) {
+                        match (given, &parameter.default) {
+                            (Some(Value::Expr(value)), _) | (None, Some(value)) => {
+                                found.entry(parameter.local).or_default().push(value);
+                            }
+                            _ => drop(unknown.insert(parameter.local)),
+                        }
+                    }
+                    open.extend(&used.content);
+                    open.extend(used.slots.iter().flatten().flat_map(|block| &block.views));
+                }
+                View::If(branch) => open.extend(branch.then.iter().chain(&branch.otherwise)),
+                View::Switch(switch) => {
+                    open.extend(switch.cases.iter().flat_map(|case| &case.body));
+                    open.extend(switch.otherwise.iter().flatten());
+                }
+                View::For { each, .. } => open.extend(&each.body),
+                View::Let(Let { local, value }) => found.entry(*local).or_default().push(value),
+                View::Slot { otherwise, .. } => open.extend(otherwise),
+                View::Content(_) => {}
+            }
+        }
+    }
+    let opened = &page.component(page.opened).parameters;
+    opened.iter().map(|parameter| parameter.local).chain(unknown).for_each(|local| drop(found.remove(&local)));
+    found
+}

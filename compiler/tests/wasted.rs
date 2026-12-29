@@ -628,14 +628,6 @@ ScrollView { LazyGrid(columns: 3) { for r in rows key r.id { Text(r.title).secti
     assert!(prepared <= 3 * SHOWN, "A5: {prepared} rows prepared, {texts} texts measured");
 }
 
-#[test]
-#[should_panic(expected = "A6: 50000 rows prepared, 50000 read")]
-fn a_stack_between_a_list_and_its_rows_builds_only_what_is_near_the_screen() {
-    let (_, opened) = showing("", "List { VStack { for r in rows key r.id { Text(r.title) } } }", long(ROWS));
-    let Done { prepared, read, .. } = opened;
-    assert!(prepared <= SHOWN && read <= SHOWN, "A6: {prepared} rows prepared, {read} read");
-}
-
 fn length_lost_by(edits: u64) -> f64 {
     let rows = in_state(ROWS);
     let tree = "List { for r in rows key r.id { Text(r.title).frame(height: r.id < 50 ? 100 : 20) } }";
@@ -1045,16 +1037,13 @@ const ROW_BODIES: [&str; 7] = [
     "Text(r.title) Text(\"two\")",
 ];
 
-const INSIDE: [&str; 11] = [
+const INSIDE: [&str; 8] = [
     "@",
     "@",
     "@",
     "if n == 0 { @ }",
     "Group { @ }",
     "let m = n + 1 Text(\"\\(m)\\(m)\") @",
-    "VStack { @ }",
-    "HStack { @ }",
-    "ZStack { @ }",
     "for a in [1] { @ }",
     "Text(\"above\") @ Text(\"below\")",
 ];
@@ -1113,7 +1102,7 @@ fn a_random_page_with_a_list_builds_about_what_it_shows() {
         let is_pager = list.starts_with("Pager");
         let has_pages_of_many = rows.contains("two") || inside.contains("for a in");
         let has_no_width = tree.contains(".horizontal") || [near, far].contains(&"HStack { Text(\"a\") @ }");
-        if is_pager && (has_pages_of_many || has_no_width) || inside.contains("Stack {") {
+        if is_pager && (has_pages_of_many || has_no_width) {
             continue;
         }
         let source = format!(

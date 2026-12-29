@@ -6,6 +6,7 @@ use loom_page::Document;
 
 const ENVIRONMENT: [&str; 4] = ["env.dark", "env.rightToLeft", "env.reducedMotion", "env.gap > 3"];
 const FEW: usize = 3;
+const REFUSED: [&str; 2] = [" in a row can't be compiled", "builds every row at once"];
 const MAIN: &str = "component Main(n: int = 1, words: string = \"a\", rows: [int] = [1, 2], on: bool = false) {\n";
 const MARK: &str = "    // a state of its own\n";
 
@@ -67,7 +68,7 @@ pub fn wrapped(below: &mut dyn FnMut(usize) -> usize, number: usize) -> (PathBuf
 fn compiled(text: &str) -> Option<Document> {
     match compile(text, &Options { component: Some("Main"), ..Options::default() }) {
         Ok(compiled) => Some(compiled.document),
-        Err(error) if error.message.contains(" in a row can't be compiled") => None,
+        Err(error) if REFUSED.iter().any(|told| error.message.contains(told)) => None,
         Err(error) => panic!("{error}\n{text}"),
     }
 }

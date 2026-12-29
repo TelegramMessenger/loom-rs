@@ -32,6 +32,7 @@ mod names;
 mod ordered;
 mod pixels;
 mod roots;
+mod rows;
 mod rules;
 mod samples;
 mod shown;

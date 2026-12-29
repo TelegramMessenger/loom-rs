@@ -16,6 +16,7 @@ mod measure;
 mod modifiers;
 mod own_rows;
 mod page;
+mod rows;
 mod scope;
 mod spans;
 mod surroundings;
@@ -48,12 +49,12 @@ const MOST_LOCALS: i32 = limits::ACTION_LOCALS as i32;
 
 type Result<T> = std::result::Result<T, Box<Mistake>>;
 
-pub fn document(page: &Page, files: &Files, mistakes: &mut Vec<Mistake>) -> Option<Document> {
-    let handed = surroundings::with_values_handed_down(page);
-    let page = handed.as_ref().unwrap_or(page);
+pub fn document(checked: &Page, files: &Files, mistakes: &mut Vec<Mistake>) -> Option<Document> {
+    let handed = surroundings::with_values_handed_down(checked);
+    let page = handed.as_ref().unwrap_or(checked);
     let ahead = ahead::with_calls_ahead(page);
     match Writer::new(ahead.as_ref().unwrap_or(page), files).document() {
-        Ok(document) => Some(document),
+        Ok(document) => rows::are_built_as_they_show(checked, mistakes).then_some(document),
         Err(mistake) => {
             mistakes.push(*mistake);
             None

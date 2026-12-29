@@ -97,6 +97,10 @@ VStack {
 
 A list that stands in a `ScrollView` scrolls with it, and still builds only what is near.
 
+**What would build every row doesn't compile**, and the message says what to write:
+
+- **A stack between a `List` and its `for`**, unless the loop has at most 50 rounds, as over `chats.slice(0, 20)`. A component or a `Group` around the `for` is no stack.
+
 ## A page that scrolls
 
 ### `ScrollView`
