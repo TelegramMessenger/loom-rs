@@ -146,7 +146,7 @@ VStack {
 }
 
 #[test]
-fn a_check_box_draws_its_mark_also_inside_with_animation() {
+fn a_check_box_draws_its_mark_and_takes_it_away_also_inside_with_animation() {
     for change in ["on = !on", "withAnimation(0.2) { on = !on }"] {
         let page = r##"state on = false
 VStack {
@@ -155,17 +155,21 @@ VStack {
 "##;
         let look = Controls { animates: true, ..Controls::default() };
         let mut hand = Hand::over(&page.replace("CHANGE", change), LOOM_POINTER_MOUSE, look);
-        let marked = |hand: &mut Hand| {
-            (92..108).map(|y| hand.row(y)[12..28].iter().filter(|blue| !**blue).count()).sum::<usize>()
+        let drawn = |hand: &mut Hand| {
+            let picture = hand.session.capture().unwrap();
+            let wide = picture.width() as usize;
+            (92..108).flat_map(|y| picture.pixels()[y * wide + 12..][..16].to_vec()).collect::<Vec<_>>()
         };
-        hand.session.pace(0.01).unwrap();
-        hand.click(20.0, 100.0);
-        assert!(hand.blue(20.0, 93.0), "{change}: the box is on");
-        let begun = marked(&mut hand);
-        hand.session.pace(1.0).unwrap();
-        std::thread::sleep(std::time::Duration::from_millis(600));
-        let whole = marked(&mut hand);
-        assert!(whole > 10 && begun < whole / 2, "{change}: {begun} pixels of the mark at first, and {whole} at last");
+        let left_to_draw = [true, false].map(|on| {
+            hand.session.pace(0.01).unwrap();
+            hand.click(20.0, 100.0);
+            assert_eq!(hand.blue(20.0, 93.0), on, "{change}");
+            let begun = drawn(&mut hand);
+            hand.session.pace(1.0).unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(600));
+            begun.iter().zip(drawn(&mut hand)).filter(|(first, last)| **first != *last).count()
+        });
+        assert!(left_to_draw.iter().all(|pixels| *pixels > 10), "{change}: {left_to_draw:?} pixels of the mark");
     }
 }
 
@@ -1162,6 +1166,29 @@ VStack(spacing: 0, alignment: .leading) {
     assert!(lengths.windows(2).all(|two| two[0].0 < two[1].0), "{lengths:?}");
     assert!(lengths.iter().all(|(bar, plain)| bar.abs_diff(*plain) <= 1), "{lengths:?}");
     assert_eq!(lengths[3].0, 200);
+}
+
+#[test]
+fn a_bar_set_when_its_animation_is_over_does_not_go_back_to_where_that_began() {
+    let source = r##"state level = 0.1
+VStack(spacing: 0, alignment: .leading) {
+    Progress(value: level).frame(width: 200, height: 20)
+    Text("go").frame(width: 200, height: 40).onTap { withAnimation(1) { level = 0.9 } }
+    Text("set").frame(width: 200, height: 40).onTap { level = 0.5 }
+    Spacer()
+}.frame(width: 300, height: 200, alignment: .topLeading)
+"##;
+    let look = Controls { animates: true, ..Controls::default() };
+    let mut hand = Hand::over(source, LOOM_POINTER_MOUSE, look);
+    hand.session.pace(0.01).unwrap();
+    hand.click(50.0, 40.0);
+    let start = hand.time;
+    hand.session.seek(start + 0.5).unwrap();
+    let halfway = hand.length(10);
+    assert!((101..180).contains(&halfway), "{halfway}");
+    hand.time = start + 1.5;
+    hand.click(50.0, 80.0);
+    assert_eq!(hand.length(10), 100);
 }
 
 #[test]
