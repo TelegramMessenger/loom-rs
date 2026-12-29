@@ -578,6 +578,7 @@ namespace Loom
         public byte HoverIncludesParents;
         public byte ScreenReader;
         public byte Active;
+        public LoomPoint Largest;
     }
 
     [StructLayout(LayoutKind.Sequential)]

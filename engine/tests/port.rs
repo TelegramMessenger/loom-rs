@@ -305,6 +305,7 @@ const SETTINGS: LoomRootSettings = LoomRootSettings {
     hover_includes_parents: false,
     screen_reader: false,
     active: true,
+    largest: LoomPoint { x: 0.0, y: 0.0 },
 };
 
 struct Window<'a> {
@@ -503,6 +504,58 @@ fn a_frame_has_every_port_with_its_size_and_its_items() {
         assert_eq!((*card.style).background, 0xffee_eeee);
         seen.free();
     }
+    window.close();
+}
+
+const LISTS: &str = r#"
+component Page {
+    List { for i in range(500) key i { Rectangle().frame(width: 30, height: 10) } }
+}
+"#;
+
+#[test]
+fn a_list_in_a_port_as_high_as_its_content_ends_at_what_the_app_says() {
+    let app = App::default();
+    let window = Window::open(&app);
+    let [free, own, sized] = [1, 2, 3].map(|tag| window.port(LISTS, tag));
+    let largest = |port, height| unsafe { loom_port_largest(window.context, port, 0.0, height) };
+    let settings = |height| {
+        let settings = LoomRootSettings { largest: LoomPoint { x: 0.0, y: height }, ..SETTINGS };
+        unsafe { loom_root_settings(window.context, window.root, &settings) }
+    };
+    let mut now = 0.0;
+    let mut heights = || {
+        now += 1.0;
+        let seen = window.update(now);
+        let heights = [free, own, sized].map(|port| seen.port(port).height);
+        let changed = seen.changed();
+        seen.free();
+        (heights, changed)
+    };
+    assert_eq!(largest(own, 300.0), LOOM_OK, "before it has a height");
+    window.resize(free, 200.0, f64::INFINITY);
+    window.resize(own, 200.0, f64::INFINITY);
+    assert_eq!(heights(), ([2000.0, 300.0, 100.0], vec![free, own, sized]));
+    window.woken();
+
+    assert_eq!(settings(700.0), LOOM_OK);
+    assert_eq!(window.woken(), [window.root]);
+    assert_eq!(heights(), ([700.0, 300.0, 100.0], vec![free]));
+    assert_eq!(window.measure(free, 3.0), (200.0, 700.0));
+    window.woken();
+    assert_eq!(settings(700.0), LOOM_OK);
+    assert_eq!(largest(sized, 50.0), LOOM_OK);
+    assert_eq!(window.woken(), [0; 0], "nothing that they limit changed");
+
+    assert_eq!(largest(own, 0.0), LOOM_OK);
+    assert_eq!(heights(), ([700.0, 700.0, 100.0], vec![own]));
+    window.resize(sized, 200.0, f64::INFINITY);
+    assert_eq!(heights(), ([700.0, 700.0, 50.0], vec![sized]));
+    for wrong in [-1.0, f64::NAN, f64::INFINITY] {
+        assert_eq!((largest(own, wrong), settings(wrong)), (LOOM_BAD_CALL, LOOM_BAD_CALL));
+    }
+    unsafe { loom_port_free(window.context, sized) };
+    assert_eq!(largest(sized, 10.0), LOOM_GONE);
     window.close();
 }
 

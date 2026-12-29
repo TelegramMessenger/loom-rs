@@ -11,6 +11,7 @@ use crate::port::{Port, Remains};
 pub struct Root {
     pub number: LoomRoot,
     pub settings: LoomRootSettings,
+    pub largest: Vec<(LoomPort, LoomPoint)>,
     pub level: Option<Level>,
     pub is_stale: bool,
     pub failure: Option<Rc<str>>,
@@ -28,6 +29,7 @@ impl Root {
         Root {
             number,
             settings,
+            largest: Vec::new(),
             level: None,
             is_stale: true,
             failure: None,
@@ -39,6 +41,18 @@ impl Root {
             update: Box::new(LoomUpdate { frame: ptr::null(), ports: ptr::null(), port_count: 0, next: f64::INFINITY }),
             remains: Vec::new(),
         }
+    }
+
+    pub fn largest(&self, port: LoomPort) -> LoomPoint {
+        let own = self.largest.iter().find(|(number, _)| *number == port).map(|(_, largest)| *largest);
+        let or_all = |own: f64, all: f64| if own > 0.0 { own } else { all };
+        let all = self.settings.largest;
+        own.map_or(all, |own| LoomPoint { x: or_all(own.x, all.x), y: or_all(own.y, all.y) })
+    }
+
+    pub fn set_largest(&mut self, port: LoomPort, largest: Option<LoomPoint>) {
+        self.largest.retain(|(number, _)| *number != port);
+        self.largest.extend(largest.map(|largest| (port, largest)));
     }
 
     pub fn wake(&mut self, app: &LoomApp) {

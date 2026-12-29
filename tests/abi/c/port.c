@@ -1,3 +1,4 @@
+#include <math.h>
 #include <stddef.h>
 #include <string.h>
 #include "loom.h"
@@ -92,7 +93,7 @@ int loom_abi_port(void) {
     LoomApp app = {.context = &woken, .wake = wake, .measure_text = measure_text};
     LoomNamedColor color = {.name = text("text"), .color = 0xff000000};
     LoomEnvironment environment = {.colors = &color, .color_count = 1};
-    LoomRootSettings settings = {.scale = 1.0, .active = true};
+    LoomRootSettings settings = {.scale = 1.0, .active = true, .largest = {400.0, 300.0}};
     LoomCompile compile = {.source = text(COUNTING)};
     LoomPage* page = NULL;
     LoomContext* context = NULL;
@@ -189,7 +190,7 @@ int loom_abi_failed(void) {
                    .function_count = 1};
     LoomNamedColor color = {.name = text("text"), .color = 0xff000000};
     LoomEnvironment environment = {.colors = &color, .color_count = 1};
-    LoomRootSettings settings = {.scale = 1.0, .active = true};
+    LoomRootSettings settings = {.scale = 1.0, .active = true, .largest = {400.0, 300.0}};
     LoomCompile compile = {.source = text(LOOKING),
                            .libraries = &library,
                            .library_count = 1};
@@ -269,7 +270,7 @@ static const char* const LISTING =
 int loom_abi_row_failed(void) {
     LoomNamedColor color = {.name = text("text"), .color = 0xff000000};
     LoomEnvironment environment = {.colors = &color, .color_count = 1};
-    LoomRootSettings settings = {.scale = 1.0, .active = true};
+    LoomRootSettings settings = {.scale = 1.0, .active = true, .largest = {400.0, 300.0}};
     LoomCompile compile = {.source = text(LISTING)};
     LoomValue all = {.kind = LOOM_VALUE_LONG_LIST, .as.long_list = {.id = 7, .size = 4}};
     LoomRowChange changed = {1, 1, 1};
@@ -294,6 +295,15 @@ int loom_abi_row_failed(void) {
         CHECK(loom_port_rows_changed(context, port, 2.0, 7, &changed, 1) == LOOM_OK);
         CHECK(loom_root_update(context, root, 2.0, 2.0, &update) == LOOM_OK);
         CHECK(shown_rows(update) == 4 && rows.faults == 1);
+        LoomPoint size = {0.0, 0.0};
+        CHECK(loom_port_resize(context, port, 100.0, INFINITY) == LOOM_OK);
+        CHECK(loom_port_largest(context, port, 0.0, 30.0) == LOOM_OK);
+        CHECK(loom_port_measure(context, port, 3.0, 3.0, &size) == LOOM_OK);
+        CHECK(size.x == 100.0 && size.y == 30.0);
+        CHECK(loom_port_largest(context, port, 0.0, 0.0) == LOOM_OK);
+        CHECK(loom_port_measure(context, port, 3.0, 3.0, &size) == LOOM_OK);
+        CHECK(size.y > 30.0 && size.y <= 300.0);
+        CHECK(loom_port_largest(context, port, 0.0, -1.0) == LOOM_BAD_CALL);
         CHECK(loom_context_free(context) == LOOM_OK);
     }
     loom_answer_row_failed(NULL, 0, text("nothing"));

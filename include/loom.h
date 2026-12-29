@@ -13,7 +13,7 @@ extern "C" {
 #endif
 
 // Grows with every change to this file. loom_context_create fails when the app and the engine disagree.
-#define LOOM_INTERFACE 39
+#define LOOM_INTERFACE 40
 
 // Never reused while its context lives. 0 is none. Models in a 3D scene share them with items.
 typedef uint64_t LoomId;
@@ -1113,6 +1113,10 @@ typedef struct LoomRootSettings {
     bool hover_includes_parents; // a hovered item's hoverable parents are hovered too, as in Qt
     bool screen_reader;
     bool active; // the window is in front
+    // How large a list or a ScrollView becomes at most, in points, in a direction in which its port takes the size of its
+    // content. A longer one scrolls, and builds the rows near what it shows. The app gives the size of its window, again
+    // whenever that changes. 0 for the engine's 2000, and never INFINITY.
+    LoomPoint largest;
 } LoomRootSettings;
 
 LoomStatus loom_root_create(LoomContext* context, const LoomRootSettings* settings, LoomRoot* root);
@@ -1162,7 +1166,12 @@ LoomStatus loom_port_free(LoomContext* context, LoomPort port);
 // The app gives INFINITY again for as long as that holds, and not the size that came out. The port has no items until its
 // first call. A change of the size stops the animations of the next update. A size within a thousandth of a pixel of a
 // whole pixel counts as that pixel.
+// With INFINITY the port grows with its content, but a list or a ScrollView in it only up to `largest` of the root's
+// settings, or to the port's own from loom_port_largest.
 LoomStatus loom_port_resize(LoomContext* context, LoomPort port, double width, double height);
+// A `largest` of the port's own, instead of the one in its root's settings. 0 for the root's in that direction. It may come
+// before the port has a size, and has no effect in a direction with one.
+LoomStatus loom_port_largest(LoomContext* context, LoomPort port, double width, double height);
 // How large the port is with its last loom_port_resize, for an app whose layout needs to know before the next update. It
 // lays out this port and no other, with all that the app has set, and runs no timer. What changed is shown, and animates, in
 // the next update. A change without an animation that was measured doesn't join the animation of one that comes after it.

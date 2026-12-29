@@ -423,6 +423,10 @@ impl Port {
         self.size = Some(size);
     }
 
+    pub fn takes_its_content_s_size(&self) -> bool {
+        self.size.is_some_and(|size| size.x.is_infinite() || size.y.is_infinite())
+    }
+
     pub fn needs_update(&self) -> bool {
         let can_update = self.failure.is_none() && self.is_shown && self.size.is_some();
         can_update && (self.owes_update || self.is_refused && self.is_resized())

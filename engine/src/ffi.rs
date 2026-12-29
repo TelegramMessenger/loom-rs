@@ -6,7 +6,7 @@ use loom_page::curve::Shape;
 
 pub mod views;
 
-pub const LOOM_INTERFACE: u32 = 39;
+pub const LOOM_INTERFACE: u32 = 40;
 
 pub type LoomId = u64;
 
@@ -1037,6 +1037,7 @@ pub struct LoomRootSettings {
     pub hover_includes_parents: bool,
     pub screen_reader: bool,
     pub active: bool,
+    pub largest: LoomPoint,
 }
 
 #[repr(C)]

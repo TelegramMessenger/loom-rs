@@ -186,6 +186,11 @@ impl Context {
         }
     }
 
+    fn largest(&self, port: &Port) -> LoomPoint {
+        let root = self.roots.iter().find(|r| r.number == port.root);
+        root.map_or(LoomPoint { x: 0.0, y: 0.0 }, |root| root.largest(port.number))
+    }
+
     fn theme(&self, root: LoomRoot, port: Option<&Level>) -> Option<Theme> {
         let root = self.roots.iter().find(|r| r.number == root)?;
         let levels = [self.level.as_ref(), root.level.as_ref(), port];
@@ -230,6 +235,7 @@ impl Context {
         self.leaving.extend(closed.map(|port| *port));
         self.queue.drop_port(port);
         let at = self.root_at(root)?;
+        self.roots[at].set_largest(port, None);
         self.roots[at].close(&mut self.frames);
         self.wake(root, true);
         Ok(())
@@ -562,7 +568,20 @@ impl Shell {
             );
             self.with(|c| c.wake(root, true));
         }
+        if (old.largest.x, old.largest.y) != (settings.largest.x, settings.largest.y) {
+            self.limit(|p| p.root == root);
+        }
         Ok(())
+    }
+
+    fn limit(&self, which: impl Fn(&Port) -> bool) {
+        self.each(
+            |p| which(p) && p.takes_its_content_s_size(),
+            |context, port| {
+                let largest = context.largest(port);
+                Box::new(move |handle| _ = handle.set_largest(largest))
+            },
+        );
     }
 
     fn reload(&self, root: LoomRoot, pages: &[(&Page, &Page)]) -> Done {
@@ -645,6 +664,10 @@ unsafe fn environment(from: *const LoomEnvironment) -> Done<Option<Level>> {
     done(unsafe { Level::read(&from.read_unaligned()) }).map(Some)
 }
 
+fn is_a_limit(width: f64, height: f64) -> bool {
+    [width, height].iter().all(|v| v.is_finite() && *v >= 0.0)
+}
+
 unsafe fn settings(from: *const LoomRootSettings) -> Done<LoomRootSettings> {
     if from.is_null() {
         return Err(fail("no settings"));
@@ -652,6 +675,9 @@ unsafe fn settings(from: *const LoomRootSettings) -> Done<LoomRootSettings> {
     let settings = unsafe { from.read_unaligned() };
     if !(settings.scale.is_finite() && settings.scale > 0.0) {
         return Err(fail("the scale isn't a scale"));
+    }
+    if !is_a_limit(settings.largest.x, settings.largest.y) {
+        return Err(fail("the largest size isn't a size"));
     }
     Ok(settings)
 }
@@ -978,6 +1004,33 @@ pub unsafe extern "C" fn loom_port_free(context: *mut LoomContext, port: LoomPor
 }
 
 #[unsafe(no_mangle)]
+pub unsafe extern "C" fn loom_port_largest(
+    context: *mut LoomContext,
+    port: LoomPort,
+    width: f64,
+    height: f64,
+) -> LoomStatus {
+    answered(|| {
+        if !is_a_limit(width, height) {
+            return Err(fail("the size is not a size"));
+        }
+        let limit = |s: &Shell| {
+            s.try_with(|c| {
+                let root = c.change(port, |port| port.root)?;
+                let at = c.root_at(root)?;
+                let largest = LoomPoint { x: width, y: height };
+                let is_given = width > 0.0 || height > 0.0;
+                c.roots[at].set_largest(port, is_given.then_some(largest));
+                Ok(())
+            })?;
+            s.limit(|p| p.number == port);
+            Ok(())
+        };
+        unsafe { enter(context, About::Port, limit) }
+    })
+}
+
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn loom_port_resize(
     context: *mut LoomContext,
     port: LoomPort,
@@ -989,16 +1042,18 @@ pub unsafe extern "C" fn loom_port_resize(
             return Err(fail("the size is not a size"));
         }
         let resize = |s: &Shell| {
-            let scale = s.try_with(|c| {
+            let (scale, largest) = s.try_with(|c| {
                 let set = |port: &mut Port| {
                     port.set_size(LoomPoint { x: width, y: height });
-                    port.root
+                    (port.root, port.takes_its_content_s_size())
                 };
-                let root = c.change(port, set)?;
-                Ok(c.roots[c.root_at(root)?].settings.scale)
+                let (root, is_limited) = c.change(port, set)?;
+                let root = &c.roots[c.root_at(root)?];
+                Ok((root.settings.scale, is_limited.then(|| root.largest(port))))
             })?;
             s.run(port, None, |handle| {
                 handle.resize(width, height, scale);
+                largest.map(|largest| handle.set_largest(largest));
                 Ok(())
             })
         };

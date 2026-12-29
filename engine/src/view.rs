@@ -947,6 +947,10 @@ impl<S: Sheet> Handle<S> {
         self.view.resize(width, height, scale);
     }
 
+    pub fn set_largest(&mut self, largest: LoomPoint) -> bool {
+        self.view.set_largest(largest.x, largest.y)
+    }
+
     pub fn scrolled(&mut self, scroll: u64, at: f64, rest: f64) -> bool {
         self.view.scrolled(scroll, at, rest)
     }

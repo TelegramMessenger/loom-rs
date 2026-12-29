@@ -221,7 +221,7 @@ mod tests {
 
     #[test]
     fn the_header_compiles_as_c_and_cpp() {
-        assert_eq!(unsafe { [loom_abi_header_c(), loom_abi_header_cpp()] }, [39; 2]);
-        assert_eq!(unsafe { [loom_views_header_c(), loom_views_header_cpp()] }, [39; 2]);
+        assert_eq!(unsafe { [loom_abi_header_c(), loom_abi_header_cpp()] }, [40; 2]);
+        assert_eq!(unsafe { [loom_views_header_c(), loom_views_header_cpp()] }, [40; 2]);
     }
 }
