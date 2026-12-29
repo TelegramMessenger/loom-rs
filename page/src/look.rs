@@ -131,6 +131,11 @@ fn brightness(color: u32, factor: f64) -> u32 {
     (color & 0xff00_0000) | (byte(r) << 16) | (byte(g) << 8) | byte(b)
 }
 
+fn is_plain_name(color: &str) -> bool {
+    let is_name = !color.contains(['|', '@', '#']) && color.len() <= ColorRef::MAX_LENGTH;
+    is_name && !matches!(color, "" | "clear" | "none")
+}
+
 fn with_alpha(color: u32, opacity: f64) -> u32 {
     let alpha = (f64::from(color >> 24) * opacity.clamp(0.0, 1.0)).round() as u32;
     (color & 0x00ff_ffff) | (alpha << 24)
@@ -226,6 +231,9 @@ impl Theme {
         if text == "clear" {
             return Some(0);
         }
+        if is_plain_name(text) {
+            return self.token(text);
+        }
         self.resolve(&ColorRef::parse(text)?)
     }
 
@@ -240,8 +248,7 @@ impl Theme {
         if self.materials.is_empty() {
             return None;
         }
-        let plain = !color.contains(['|', '@', '#']) && color.len() <= ColorRef::MAX_LENGTH;
-        if plain && color != "clear" && color != "none" {
+        if is_plain_name(color) {
             return self.materials.get(color).cloned();
         }
         self.material_of(&ColorRef::parse(color)?)
@@ -280,7 +287,7 @@ impl Theme {
             .and_then(|s| self.fonts.get(s))
             .or_else(|| self.fonts.get("body"))
             .cloned()
-            .unwrap_or(NamedFont { font: Font::body(), line_height: 0.0 });
+            .unwrap_or_else(|| NamedFont { font: Font::body(), line_height: 0.0 });
         let mut font = named.font;
         if let Some(size) = spec.size {
             font.size = size;

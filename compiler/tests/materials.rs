@@ -256,3 +256,19 @@ fn only_the_material_of_a_backdrop_compiles() {
         assert_eq!(old_compiled(&format!("Text(\"a\").backdrop({argument})")).unwrap_err(), message, "{argument}");
     }
 }
+
+#[test]
+fn a_name_that_says_nothing_or_is_too_long_finds_neither_a_color_nor_a_material() {
+    let long = "a".repeat(65);
+    let mut theme = Theme::default();
+    for name in ["", "clear", "none", &long, &long[1..]] {
+        theme.colors.insert(name.into(), 0xff20_80f0);
+        theme.materials.insert(name.into(), "glass".into());
+    }
+    let found = |name: &str| (theme.color(&Value::string(name)), theme.material(name).is_some());
+    assert_eq!(found("clear"), (Some(0), false));
+    for name in ["", "none", &long] {
+        assert_eq!(found(name), (None, false), "{name}");
+    }
+    assert_eq!(found(&long[1..]), (Some(0xff20_80f0), true));
+}

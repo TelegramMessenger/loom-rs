@@ -7,7 +7,7 @@ use loom_compiler::next;
 use loom_page::drawing::{Kind, Look, Text};
 use loom_page::host::{Format, Host, NoHost};
 use loom_page::layout::TextSize;
-use loom_page::look::Theme;
+use loom_page::look::{Font, FontSpec, NamedFont, Theme};
 use loom_page::machine::{Machine, Program};
 use loom_page::pointer::{DOWN, LEFT, MOUSE, MOVE, Pointer, UP};
 use loom_page::view::{Event, Logic, View};
@@ -221,6 +221,21 @@ fn allocations_a_text_of(names: usize) -> usize {
 fn a_text_of_the_app_allocates_as_often_among_1000_as_among_10() {
     let (few, many) = (allocations_a_text_of(10), allocations_a_text_of(1000));
     assert!(many <= few + 1, "{few} among 10, {many} among 1000");
+}
+
+#[test]
+fn a_plain_name_of_a_color_or_a_font_is_found_without_allocating() {
+    let mut theme = Theme::default();
+    theme.colors.insert("accent".into(), 0xff20_80f0);
+    theme.fonts.insert("title".into(), NamedFont { font: Font::body(), line_height: 20.0 });
+    let [accent, darker, none] = ["accent", "accent.darker", "none"].map(Value::string);
+    let title = FontSpec { style: Some("title".into()), ..FontSpec::default() };
+    let before = ALLOCATIONS.with(Cell::get);
+    let colors = [&accent, &darker, &none].map(|name| theme.color(name));
+    let (_, line_height) = theme.font(&title);
+    assert_eq!(ALLOCATIONS.with(Cell::get) - before, 0);
+    assert_eq!((colors[0], colors[1].is_some(), colors[2]), (Some(0xff20_80f0), true, None));
+    assert_eq!(line_height, 20.0);
 }
 
 #[test]
