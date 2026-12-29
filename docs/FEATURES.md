@@ -138,9 +138,9 @@ An **instance** is a component where it stands on the page: two rows are two ins
 
 | View | What it does | But not |
 | --- | --- | --- |
-| `ScrollView` | Scrolls what is in it, and builds all of it | an axis that is worked out, or `offset:` into a part of a state |
+| `ScrollView` | Scrolls what is in it, and builds all of it | an axis that is worked out, `offset:` into a part of a state, or another around it that scrolls the same way |
 | `List` | Scrolls, and builds only the rows near the screen | an axis that is worked out, a stack around a `for` without an end, or a row that is only an `if` without `else` or has `.hidden` |
-| `Pager` | One page at a time, by its key | pages with an `.id`, an `if` among the pages, or a `for` beside another page |
+| `Pager` | One page at a time, by its key | pages with an `.id`, an `if` among the pages, a `for` beside another page, or no height inside what scrolls down |
 
 | Modifier | What it does | But not |
 | --- | --- | --- |

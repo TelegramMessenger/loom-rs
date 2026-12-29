@@ -52,7 +52,7 @@ const VIEWS: [Form; 11] = [
     ("switch w { case .up: Text(\"\") else: ", "Text(\"\")", " }", 1),
     ("Box { ", "Text(\"\")", " }", 1),
     ("Box { side: { ", "Text(\"\")", " } }", 2),
-    ("ScrollView { ", "Text(\"\")", " }", 1),
+    ("ScrollView { ", "Text(\"\")", " }.frame(height: 9)", 1),
     ("Button { ", "Text(\"\")", " }.onTap { n += 1 }", 1),
 ];
 const ACTIONS: [Form; 9] = [

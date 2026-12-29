@@ -9,12 +9,16 @@ component Maybe(row: Row) { if row.isOld { Text(row.title) } }
 component Always(row: Row) { if row.isOld { Text(\"old\") } else { Text(row.title) } }
 component Panel { content }
 component Framed { VStack { content } }
+component Tall { VStack { content }.frame(height: 300) }
 component Few(parts: [int]) { VStack { for part in parts { Text(\"\\(part)\") } } }
+component Rows(all: [Row]) { List { for row in all key row.id { Text(row.title) } } }
+component Along(all: [Row], axis: Axis) { ScrollView(axis) { Rows(all: all) } }
 component Sided { slot side { Text(\"none\") } }
 ";
 
 fn why(tree: &str) -> Option<String> {
-    let source = format!("{START}component Main {{ state all = rows() state few = [1] state n = 0\n{tree} }}");
+    let source =
+        format!("{START}component Main {{ state all = rows() state few = [1] state n = 0 state page = 0\n{tree} }}");
     let options = Options { component: Some("Main"), ..Options::default() };
     compile(&source, &options).err().map(|error| error.message.to_string())
 }
@@ -30,6 +34,70 @@ fn all_compile(trees: &[&str]) {
     for tree in trees {
         assert_eq!(why(tree), None, "{tree}");
     }
+}
+
+#[test]
+fn a_scroller_in_another_along_the_same_axis_needs_a_height() {
+    all_refused(
+        "This ScrollView scrolls down inside what scrolls down too. Give it a height, as `.frame(height: 200)`",
+        &[
+            "ScrollView { ScrollView { Text(\"a\") } }",
+            "ScrollView { VStack { Text(\"a\") ScrollView { Text(\"b\") }.grow() } }",
+            "ScrollView { ScrollView { Text(\"a\") }.frame(width: 90) }",
+            "ScrollView { ScrollView { Text(\"a\") }.frame(height: 50%) }",
+            "ScrollView { ScrollView { Text(\"a\") }.frame(minHeight: 50) }",
+            "ScrollView { ScrollView { Text(\"a\") }.aspect(2) }",
+            "ScrollView { ScrollView { Text(\"a\") }.fillWidth() }",
+            "List { ScrollView { Text(\"a\") } }",
+            "ScrollView { Framed { ScrollView { Text(\"a\") } } }",
+            "ScrollView { Sided { side: { ScrollView { Text(\"a\") } } } }",
+            "ScrollView { ScrollView(.horizontal) { ScrollView { Text(\"a\") } } }",
+            "ScrollView { if n == 1 { Text(\"a\") } else { ScrollView { Text(\"b\") } } }",
+        ],
+    );
+    all_refused(
+        "This List scrolls down inside what scrolls down too",
+        &[
+            "ScrollView { ScrollView(.horizontal) { HStack { Rows(all: all) } } }",
+            "ScrollView { Along(all: all, axis: .horizontal) }",
+        ],
+    );
+    all_refused(
+        "This ScrollView scrolls sideways inside what scrolls sideways too. Give it a width, as `.frame(width: 200)`",
+        &["ScrollView(.horizontal) { ScrollView(.horizontal) { Text(\"a\") } }"],
+    );
+    all_refused(
+        "This List scrolls sideways inside what scrolls sideways too",
+        &["ScrollView(.horizontal) { List { List(.horizontal) { Text(\"a\") } } }"],
+    );
+    all_refused(
+        "This Pager scrolls sideways inside what scrolls sideways too",
+        &["ScrollView(.horizontal) { Pager($page) { Text(\"a\") }.frame(height: 90) }"],
+    );
+    all_refused(
+        "A Pager inside what scrolls down needs a height of its own. Give it one, as `.frame(height: 200)`",
+        &[
+            "ScrollView { Pager($page) { Text(\"a\") } }",
+            "List { VStack { Pager($page) { Text(\"a\") } } }",
+            "ScrollView { Pager($page) { Text(\"a\") }.fillWidth().aspect(1.5) }",
+            "ScrollView { VStack { Pager($page) { Text(\"a\") } }.fillWidth().aspect(1.5) }",
+        ],
+    );
+    all_compile(&[
+        "ScrollView { Text(\"a\") List { for row in all key row.id { Text(row.title) } } }",
+        "ScrollView { Rows(all: all) Rows(all: all) }",
+        "ScrollView { ScrollView { Text(\"a\") }.frame(height: 200) }",
+        "ScrollView { ScrollView { Text(\"a\") }.frame(maxHeight: 200) }",
+        "ScrollView { Tall { ScrollView { Text(\"a\") } } }",
+        "ScrollView { ScrollView { Text(\"a\") }.fillWidth().aspect(2) }",
+        "ScrollView { ScrollView { Text(\"a\") }.frame(width: 200).aspect(2) }",
+        "ScrollView { VStack { ScrollView { Text(\"a\") } }.aspect(2).fillWidth() }",
+        "ScrollView { VStack { ScrollView { Text(\"a\") } Text(\"b\") }.frame(height: n) }",
+        "ScrollView { ScrollView(.horizontal) { Text(\"a\") } }",
+        "ScrollView { Pager($page) { ScrollView { Text(\"a\") } }.frame(height: 200) }",
+        "Pager($page) { ScrollView { Text(\"a\") } Rows(all: all) }",
+        "VStack { ScrollView { Text(\"a\") } Rows(all: all) }",
+    ]);
 }
 
 #[test]
@@ -159,12 +227,29 @@ fn a_page_with_many_components_in_each_other_is_checked_soon() {
 }
 
 #[test]
-fn a_length_handed_on_through_many_lets_is_worked_out_soon() {
+fn values_handed_on_through_many_places_are_worked_out_soon() {
+    let axes: String =
+        (1..30).map(|k| format!("component Turned{k}(axis: Axis) {{ Turned{}(axis: axis) }}\n", k - 1)).collect();
     let lets: String = (1..30).map(|k| format!("let l{k} = n == {k} ? l{0} : l{0} ", k - 1)).collect();
+    let page = |tree: &str| {
+        format!(
+            "{START}component Turned0(axis: Axis) {{ ScrollView(axis) {{ Text(\"a\") }} }}\n{axes}
+            component Main {{ state all = rows() state n = 0 {tree} }}"
+        )
+    };
+    let options = Options { component: Some("Main"), ..Options::default() };
     let start = std::time::Instant::now();
+    let turned = |axis: &str| {
+        let r = compile(&page(&format!("ScrollView {{ Turned29(axis: {axis}) }}")), &options);
+        if let Err(e) = &r {
+            println!("WHY {}", e.message);
+        }
+        r.is_ok()
+    };
+    assert_eq!((turned(".vertical"), turned(".horizontal")), (false, true));
     let looped = |first: &str| {
         let tree = format!("List {{ VStack {{ let l0 = {first} {lets} for i in l29 {{ Text(\"\\(i)\") }} }} }}");
-        why(&tree).is_none()
+        compile(&page(&tree), &options).is_ok()
     };
     assert_eq!((looped("[1, 2]"), looped("range(n)")), (true, false));
     assert!(start.elapsed().as_secs() < 5);

@@ -148,6 +148,8 @@ A field gets only `Up`, `Down`, `Tab`, `Escape`, `PageUp`, `PageDown` and letter
 | `List { VStack { for n in rows { Text("\(n)") } } }` | The `for` directly in the `List` |
 | `List { for n in rows { if n > 1 { Text("\(n)") } } }` | `for n in rows.filter(n => n > 1)` |
 | `List { for n in rows { Text("\(n)").hidden(n > 1) } }` | The same |
+| `ScrollView { Text("Tea"); ScrollView { Text("Milk") } }` | One `ScrollView`, or a `.frame(height: 200)` on the inner one |
+| `ScrollView { Pager($text) { for n in rows { Text("\(n)") } } }` | A `.frame(height: 200)` on the `Pager` |
 | `List(.horizontal) { for n in rows { Text("\(n)") } }.contentInsets(top: 8)` | A `.margin` on the first and the last row |
 | `List(isOn ? .horizontal : .vertical) { Text("Tea") }` | An `if` with a list on each side. A `ScrollView` is the same. |
 | `component Page { state place = [0.0]; ScrollView(offset: $place[0]) { Text("Tea") } }` | A state of its own for the offset |

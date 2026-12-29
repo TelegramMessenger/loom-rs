@@ -2,8 +2,8 @@ use std::collections::{HashMap, HashSet};
 use std::ptr;
 
 use super::checked::{
-    BuiltIn, Called, ComponentId, Expr, ExprKind, For, If, Let, LocalId, LocalKind, Modifier, Page, Shape, Switch,
-    Type, UnaryOp, Use, Value, View,
+    BuiltIn, Called, ComponentId, Expr, ExprKind, For, Given, If, Let, LocalId, LocalKind, Modifier, Page, Shape,
+    Switch, Type, UnaryOp, Use, Value, View,
 };
 use crate::next::mistake::Mistake;
 use crate::next::place::Place;
@@ -12,11 +12,32 @@ const MOST_ROWS_IN_ONE: u64 = 50;
 const PAGE: usize = 0;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum Axis {
+    Down,
+    Across,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+struct Scroller {
+    name: &'static str,
+    place: Place,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum Listed {
     Nowhere,
     InList(Place),
     InRow,
     InOneRow { list: Place, name: &'static str, stack: Place, rows: u64 },
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+struct Around {
+    down: Option<Scroller>,
+    without_a_frame: Option<Scroller>,
+    across: Option<Scroller>,
+    nearest: Option<Axis>,
+    listed: Listed,
 }
 
 type Nothing = (&'static str, Place);
@@ -30,15 +51,17 @@ struct Rows<'a, 'm> {
     page: &'a Page,
     frames: Vec<Option<Frame<'a>>>,
     known_frames: HashMap<(*const Use, usize), usize>,
-    seen: HashSet<(*const View, usize, Listed)>,
+    seen: HashSet<(*const View, usize, Around)>,
     given: Option<HashMap<LocalId, Vec<&'a Expr>>>,
     nothings: HashMap<(ComponentId, usize), Option<Nothing>>,
+    axes: HashMap<*const Expr, Option<Axis>>,
     lengths: HashMap<*const Expr, Option<u64>>,
     mistakes: &'m mut Vec<Mistake>,
 }
 
 pub(super) fn are_built_as_they_show(page: &Page, mistakes: &mut Vec<Mistake>) -> bool {
     let before = mistakes.len();
+    let around = Around { down: None, without_a_frame: None, across: None, nearest: None, listed: Listed::Nowhere };
     let mut rows = Rows {
         page,
         frames: vec![None],
@@ -46,44 +69,45 @@ pub(super) fn are_built_as_they_show(page: &Page, mistakes: &mut Vec<Mistake>) -
         seen: HashSet::new(),
         given: None,
         nothings: HashMap::new(),
+        axes: HashMap::new(),
         lengths: HashMap::new(),
         mistakes,
     };
-    rows.views(&page.component(page.opened).views, PAGE, Listed::Nowhere);
+    rows.views(&page.component(page.opened).views, PAGE, around);
     mistakes.len() == before
 }
 
 impl<'a> Rows<'a, '_> {
-    fn views(&mut self, views: &'a [View], frame: usize, listed: Listed) {
-        if !views.is_empty() && self.seen.insert((views.as_ptr(), frame, listed)) {
-            views.iter().for_each(|view| self.view(view, frame, listed));
+    fn views(&mut self, views: &'a [View], frame: usize, around: Around) {
+        if !views.is_empty() && self.seen.insert((views.as_ptr(), frame, around)) {
+            views.iter().for_each(|view| self.view(view, frame, around));
         }
     }
 
-    fn view(&mut self, view: &'a View, frame: usize, listed: Listed) {
+    fn view(&mut self, view: &'a View, frame: usize, around: Around) {
         match view {
-            View::BuiltIn(view) => self.built_in(view, frame, listed),
+            View::BuiltIn(view) => self.built_in(view, frame, around),
             View::Component(used) => {
                 let inside = self.frame(used, frame);
-                self.views(&self.page.component(used.component).views, inside, listed);
+                self.views(&self.page.component(used.component).views, inside, sized(&used.modifiers, around));
             }
             View::If(branch) => {
-                self.views(&branch.then, frame, listed);
-                self.views(&branch.otherwise, frame, listed);
+                self.views(&branch.then, frame, around);
+                self.views(&branch.otherwise, frame, around);
             }
             View::Switch(switch) => {
                 let bodies = switch.cases.iter().map(|case| &case.body).chain(&switch.otherwise);
-                bodies.for_each(|views| self.views(views, frame, listed));
+                bodies.for_each(|views| self.views(views, frame, around));
             }
-            View::For { each, .. } => self.each(each, frame, listed),
+            View::For { each, .. } => self.each(each, frame, around),
             View::Let(_) => {}
             View::Slot { slot, otherwise, .. } => {
                 let (views, of) = self.in_slot(*slot, frame).unwrap_or((otherwise, frame));
-                self.views(views, of, listed);
+                self.views(views, of, around);
             }
             View::Content(_) => {
                 if let Some((views, of)) = self.content(frame) {
-                    self.views(views, of, listed);
+                    self.views(views, of, around);
                 }
             }
         }
@@ -109,21 +133,93 @@ impl<'a> Rows<'a, '_> {
         })
     }
 
-    fn built_in(&mut self, view: &'a BuiltIn, frame: usize, listed: Listed) {
+    fn built_in(&mut self, view: &'a BuiltIn, frame: usize, around: Around) {
         let views = view.block.as_ref().map_or(&[][..], |block| &block.views);
-        let inside = match (view.name, listed) {
-            ("List", _) => Listed::InList(view.place),
-            ("ScrollView" | "Pager" | "ComboBox" | "Segments" | "Text", _) => Listed::Nowhere,
-            ("Group", _) => listed,
-            (name, Listed::InList(list)) => Listed::InOneRow { list, name, stack: view.place, rows: 1 },
-            (_, Listed::InRow) => Listed::Nowhere,
-            _ => listed,
+        let around = sized(&view.modifiers, around);
+        let axis = if view.name == "Pager" { Some(Axis::Across) } else { self.axis(view) };
+        let inside = match (view.name, axis) {
+            ("Pager", _) => {
+                self.scrolls_alone(view, Axis::Across, around);
+                self.has_a_height(view, around);
+                Around { down: None, without_a_frame: None, across: None, nearest: None, listed: Listed::Nowhere }
+            }
+            ("ScrollView" | "List", Some(axis)) => {
+                let is_list = view.name == "List";
+                let own = Some(Scroller { name: view.name, place: view.place });
+                let mut inside = Around { nearest: Some(axis), ..around };
+                if !is_list || around.nearest != Some(axis) {
+                    self.scrolls_alone(view, axis, around);
+                    match axis {
+                        Axis::Down => (inside.down, inside.without_a_frame) = (own, own),
+                        Axis::Across => inside.across = own,
+                    }
+                }
+                inside.listed = if is_list { Listed::InList(view.place) } else { Listed::Nowhere };
+                inside
+            }
+            ("Group", _) => around,
+            ("ComboBox" | "Segments" | "Text", _) => Around { listed: Listed::Nowhere, ..around },
+            _ => match around.listed {
+                Listed::InList(list) => {
+                    let listed = Listed::InOneRow { list, name: view.name, stack: view.place, rows: 1 };
+                    Around { listed, ..around }
+                }
+                Listed::InRow => Around { listed: Listed::Nowhere, ..around },
+                _ => around,
+            },
         };
         self.views(views, frame, inside);
     }
 
-    fn each(&mut self, each: &'a For<View>, frame: usize, listed: Listed) {
-        let listed = match listed {
+    fn axis(&mut self, view: &'a BuiltIn) -> Option<Axis> {
+        given(&view.given, "axis").map_or(Some(Axis::Down), |axis| self.axis_of(axis))
+    }
+
+    fn axis_of(&mut self, value: &'a Expr) -> Option<Axis> {
+        if let Some(known) = self.axes.get(&ptr::from_ref(value)) {
+            return *known;
+        }
+        let axis = self.find_axis(value);
+        self.axes.insert(value, axis);
+        axis
+    }
+
+    fn find_axis(&mut self, value: &'a Expr) -> Option<Axis> {
+        match &value.kind {
+            ExprKind::Make { choice: Some("vertical"), .. } => Some(Axis::Down),
+            ExprKind::Make { choice: Some("horizontal"), .. } => Some(Axis::Across),
+            ExprKind::Widen(of) => self.axis_of(of),
+            ExprKind::Constant(id) => self.axis_of(&self.page.constant(*id).value),
+            ExprKind::Local(id) => {
+                let given = self.given(*id)?;
+                let first = self.axis_of(given.first()?)?;
+                given.into_iter().all(|one| self.axis_of(one) == Some(first)).then_some(first)
+            }
+            _ => None,
+        }
+    }
+
+    fn scrolls_alone(&mut self, view: &BuiltIn, axis: Axis, around: Around) {
+        let (outer, size, way) = match axis {
+            Axis::Down => (around.down, "height", "down"),
+            Axis::Across => (around.across, "width", "sideways"),
+        };
+        let Some(outer) = outer else { return };
+        let message = format!("This {} scrolls {way} inside what scrolls {way} too", view.name);
+        let help = format!("Give it a {size}, as `.frame({size}: 200)`, or let only one of the two scroll");
+        let mistake = Mistake::error(view.place, message).help(help);
+        self.tell(mistake.note(outer.place, format!("This is the {} around it", outer.name)));
+    }
+
+    fn has_a_height(&mut self, view: &BuiltIn, around: Around) {
+        let Some(outer) = around.without_a_frame else { return };
+        let mistake = Mistake::error(view.place, "A Pager inside what scrolls down needs a height of its own");
+        let mistake = mistake.help("Give it one, as `.frame(height: 200)`");
+        self.tell(mistake.note(outer.place, format!("This is the {} around it", outer.name)));
+    }
+
+    fn each(&mut self, each: &'a For<View>, frame: usize, around: Around) {
+        let listed = match around.listed {
             Listed::Nowhere => Listed::Nowhere,
             Listed::InList(_) | Listed::InRow => {
                 self.shows_something(each, frame);
@@ -145,7 +241,7 @@ impl<'a> Rows<'a, '_> {
                 }
             }
         };
-        self.views(&each.body, frame, listed);
+        self.views(&each.body, frame, Around { listed, ..around });
     }
 
     fn shows_something(&mut self, each: &'a For<View>, frame: usize) {
@@ -293,6 +389,40 @@ impl<'a> Rows<'a, '_> {
             self.mistakes.push(mistake);
         }
     }
+}
+
+fn given<'g>(given: &'g [Given], name: &str) -> Option<&'g Expr> {
+    given.iter().find(|one| one.name == name).and_then(|one| match &one.value {
+        Value::Expr(value) => Some(value),
+        Value::Binding(_) => None,
+    })
+}
+
+fn sized(modifiers: &[Modifier], mut around: Around) -> Around {
+    let mut is_wide = false;
+    let mut is_shaped = false;
+    for modifier in modifiers {
+        let Modifier::BuiltIn { name, given: sizes, .. } = modifier else { continue };
+        is_shaped |= *name == "aspect";
+        is_wide |= *name == "fillWidth";
+        if *name != "frame" {
+            continue;
+        }
+        let has = |name: &str| {
+            given(sizes, name).is_some_and(|size| !matches!(size.kind, ExprKind::Percent(_) | ExprKind::Nil))
+        };
+        if has("height") || has("maxHeight") {
+            (around.down, around.without_a_frame) = (None, None);
+        }
+        if has("width") || has("maxWidth") {
+            around.across = None;
+        }
+        is_wide |= has("width");
+    }
+    if is_wide && is_shaped {
+        around.down = None;
+    }
+    around
 }
 
 fn all_given(page: &Page) -> HashMap<LocalId, Vec<&Expr>> {

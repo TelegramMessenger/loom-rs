@@ -101,6 +101,7 @@ A list that stands in a `ScrollView` scrolls with it, and still builds only what
 
 - **A stack between a `List` and its `for`**, unless the loop has at most 50 rounds, as over `chats.slice(0, 20)`. A component or a `Group` around the `for` is no stack.
 - **A row that is only an `if` without `else`, or a `switch` with an empty case, or that has `.hidden()`.** Leave such rows out before: `for chat in chats.filter(chat => chat.isOpen) key chat.id`. An `if` beside other views in the row is fine.
+- **A `ScrollView` in something else that scrolls the same way**, unless it or a view between them has a height. A `Pager` in what scrolls down needs a height too.
 
 ## A page that scrolls
 

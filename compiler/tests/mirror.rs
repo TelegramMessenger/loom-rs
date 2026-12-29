@@ -216,7 +216,7 @@ impl Page {
         }
         match self.random.below(4) {
             0 => format!("ScrollView {{\nList(spacing: 4, columns: 3) {{\nfor row in rows key row {{\n{row}\n}}\n}}\n}}.frame(height: 40)"),
-            1 => "ScrollView(.horizontal) {\nList(.horizontal, spacing: 4) {\nfor row in range(b ? 40 : 30) key row {\nText(\"r\\(row)\")\n}\n}\n}.frame(height: 20)".into(),
+            1 => "ScrollView(.horizontal) {\nList(.horizontal, spacing: 4) {\nfor row in range(b ? 40 : 30) key row {\nText(\"r\\(row)\")\n}\n}\n}.frame(WIDEheight: 20)".into(),
             2 => format!("ScrollView {{\nList(spacing: 2) {{\nfor row in range(a ? 40 : 30) key row {{\n{row}\n}}\n}}\n}}.frame(height: 60)"),
             _ => format!("ScrollView {{\nList {{\nfor row in rows key row {{\n{row}\n}}\n}}\n}}.frame(height: 40)"),
         }
@@ -245,6 +245,7 @@ impl Page {
         let side_here = if in_row { ".center" } else { ".trailing" };
         let body = inside.join("\n").replace("SIDE", side_here);
         let packed = body.replace("Spacer()", "");
+        let packed = if kind == 7 { packed.replace("WIDE", "width: 100, ") } else { packed };
         let mut frame = if kind > 5 { vec!["height: 40".to_string()] } else { Vec::new() };
         let mut out = match kind {
             0 if other => format!("Grid(columns: 2, spacing: {gap}, rowSpacing: {gap}) {{\n{packed}\n}}"),
@@ -269,6 +270,8 @@ impl Page {
         }
         if self.random.one_in(2) {
             frame.insert(0, format!("width: {}", self.number(40, 200)));
+        } else if kind == 7 {
+            frame[0].insert_str(0, "WIDE");
         }
         if !frame.is_empty() {
             write!(out, ".frame({})", frame.join(", ")).unwrap();
@@ -303,7 +306,7 @@ impl Page {
              component Page($a: bool, b: bool = false, c: bool = false, $rows: [int]) {{\n\
              VStack(alignment: .{side}) {{\n{}\nSpacer()\n}}\
              .id(\"root\").onTap {{ withAnimation(.easeOut(1)) {{ a = !a }} }}{content}\n}}\n",
-            inside.join("\n").replace("SIDE", ".trailing")
+            inside.join("\n").replace("SIDE", ".trailing").replace("WIDE", "")
         )
     }
 }

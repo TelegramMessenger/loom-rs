@@ -79,7 +79,7 @@ const SPECIAL: [(&str, &str, &[&str]); 9] = [
 
 const PLACES: [&str; 3] = [
     "VStack { Text(\"Milk\")\n@ }",
-    "List { for n in many key n { VStack { @ } } }",
+    "List { for n in many key n { VStack { @ }.frame(height: 90) } }",
     "VStack { if let one = maybe { Text(\"\\(one)\")\n@ } }",
 ];
 
@@ -129,7 +129,7 @@ const HOLDING: [(&str, &str); 5] = [
     ("RadioButton", "RadioButton($pick, 2) { Text(\"Tea\") }"),
 ];
 
-const PAIRS: [(&str, &str); 48] = [
+const PAIRS: [(&str, &str); 50] = [
     ("Pager", "Pager($pick) { Text(\"Tea\") if isOn { Text(\"Milk\") } }"),
     ("Pager", "Pager($pick) { Text(\"Tea\") for n in rows { Text(\"\\(n)\") } }"),
     ("Option", "Segments($pick) { Option(1) { Text(\"Tea\") } if let one = maybe { Option(one) { Text(\"Milk\") } } }"),
@@ -139,6 +139,8 @@ const PAIRS: [(&str, &str); 48] = [
     ("List", "List { VStack { for n in rows { Text(\"\\(n)\") } } }"),
     ("List", "List { for n in rows { if isOn { Text(\"\\(n)\") } } }"),
     ("List", "List { for n in rows { Text(\"\\(n)\").hidden(isOn) } }"),
+    ("ScrollView", "ScrollView { ScrollView { Text(\"Tea\") } }"),
+    ("Pager", "ScrollView { Pager($pick) { Text(\"Tea\") } }"),
     ("ScrollView", "ScrollView(isOn ? .horizontal : .vertical) { Text(\"Tea\") }"),
     ("ScrollView", "state places = [0.0]\nScrollView(offset: $places[0]) { Text(\"Tea\") }"),
     (".geometry", "state places = [Frame()]\nText(\"Tea\").geometry($places[0])"),
@@ -281,10 +283,11 @@ const PARTLY: [Partly; 35] = [
     ),
     partly(
         "ScrollView",
-        "an axis that is worked out, or `offset:` into a part of a state",
+        "an axis that is worked out, `offset:` into a part of a state, or another around it that scrolls the same way",
         &[
             ("An axis that is worked out", &["ScrollView(isOn ? "]),
             ("A part of a state as this offset", &["offset: $places[0]"]),
+            ("This ScrollView scrolls down inside", &["ScrollView { ScrollView {"]),
         ],
     ),
     partly(".geometry", "into a part of a state", &[("A frame in a part of a state", &["$places[0]"])]),
@@ -299,9 +302,10 @@ const PARTLY: [Partly; 35] = [
     ),
     partly(
         "Pager",
-        "pages with an `.id`, an `if` among the pages, or a `for` beside another page",
+        "pages with an `.id`, an `if` among the pages, a `for` beside another page, or no height inside what scrolls down",
         &[
             ("A Pager whose pages have names", &[".id("]),
+            ("A Pager inside what scrolls down", &["ScrollView { Pager"]),
             ("A Pager with these pages", &["{ Text(\"Tea\") for ", "{ Text(\"Tea\") if "]),
         ],
     ),
