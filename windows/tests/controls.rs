@@ -181,7 +181,7 @@ fn a_check_box_draws_its_mark_and_takes_it_away_also_inside_with_animation() {
             (92..108).flat_map(|y| picture.pixels()[y * wide + 12..][..16].to_vec()).collect::<Vec<_>>()
         };
         let left_to_draw = [true, false].map(|on| {
-            hand.session.pace(0.01).unwrap();
+            hand.session.pace(0.0).unwrap();
             hand.click(20.0, 100.0);
             assert_eq!(hand.blue(20.0, 93.0), on, "{change}");
             let begun = drawn(&mut hand);
