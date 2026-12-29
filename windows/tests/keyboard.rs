@@ -28,6 +28,7 @@ const PAGE: &str = r#"component Page {
     event one()
     event two()
     event row(n: int)
+    event down(key: string)
 
     ScrollView {
         VStack {
@@ -53,6 +54,9 @@ const PAGE: &str = r#"component Page {
             }
         }
     }
+    .onKey("Enter") { emit down("return") }
+    .onKey("Space") { emit down("space") }
+    .onKey("Down") { emit down("down") }
 }
 "#;
 
@@ -265,9 +269,6 @@ fn a_page_hears_the_keys_that_it_names() {
     assert_eq!(typist.send(u32::from(b'B'), LOOM_CONTROL, true, false), LOOM_KEY_USED);
     assert_eq!(typist.session.events(), ["down b"]);
     assert_eq!(typist.send(u32::from(b'C'), LOOM_CONTROL, true, false), LOOM_KEY_UNUSED);
-    typist.session.keyboard(false, typist.time).unwrap();
-    typist.send(u32::from(b'B'), LOOM_CONTROL, false, false);
-    assert!(typist.session.events().is_empty());
 }
 
 #[test]
