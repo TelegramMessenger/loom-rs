@@ -4,9 +4,13 @@ const START: &str = "enum Way { up, down }
 let BY = 10
 type Row { id: int, title: string, isOld: bool, parts: [int], way: Way }
 extern func rows() -> [Row]
+extern func next(row: Row) -> Row?
+component Maybe(row: Row) { if row.isOld { Text(row.title) } }
+component Always(row: Row) { if row.isOld { Text(\"old\") } else { Text(row.title) } }
 component Panel { content }
 component Framed { VStack { content } }
 component Few(parts: [int]) { VStack { for part in parts { Text(\"\\(part)\") } } }
+component Sided { slot side { Text(\"none\") } }
 ";
 
 fn why(tree: &str) -> Option<String> {
@@ -77,6 +81,62 @@ fn a_loop_over_options_or_spans_makes_no_rows() {
         "List { HStack { Text(\"a\") ComboBox($n) { for row in all key row.id { Option(row.id) { Text(row.title) } } } } }",
         "List { Segments($n) { for row in all key row.id { Option(row.id) { Text(row.title) } } } }",
         "List { Text { for row in all key row.id { Span(row.title) } } }",
+    ]);
+}
+
+#[test]
+fn a_row_that_can_show_nothing_belongs_out_of_the_list() {
+    let row = "Text(row.title)";
+    all_refused(
+        "A row of a List that is only an `if` without `else` can show nothing. Leave such rows out of the list, as \
+         `for row in items.filter(row => …)`",
+        &[
+            &format!("List {{ for row in all key row.id {{ if row.isOld {{ {row} }} }} }}"),
+            &format!("List {{ for row in all key row.id {{ let old = row.isOld if old {{ {row} }} }} }}"),
+            "List { for row in all key row.id { if let next = next(row) { Text(next.title) } } }",
+            &format!(
+                "List {{ for row in all key row.id {{ if row.isOld {{ {row} }} else if row.id == 1 {{ {row} }} }} }}"
+            ),
+            &format!("List {{ for row in all key row.id {{ Group {{ if row.isOld {{ {row} }} }} }} }}"),
+            "List { for row in all key row.id { Maybe(row: row) } }",
+            "List { for row in all key row.id { Panel { Maybe(row: row) } } }",
+            "List { for row in all key row.id { Panel { Panel { if row.isOld { Text(row.title) } } } } }",
+            "List { for row in all key row.id { Sided { side: { if row.isOld { Text(row.title) } } } } }",
+            &format!("List {{ if n == 1 {{ for row in all key row.id {{ if row.isOld {{ {row} }} }} }} }}"),
+            &format!("ScrollView {{ List {{ for row in all key row.id {{ if row.isOld {{ {row} }} }} }} }}"),
+        ],
+    );
+    all_refused(
+        "A row of a List that is only an `if` without `else` can show nothing",
+        &["List { for row in all key row.id { for part in row.parts { if part > 1 { Text(\"\\(part)\") } } } }"],
+    );
+    all_refused(
+        "A row of a List that is only a `switch` with an empty case can show nothing",
+        &[&format!("List {{ for row in all key row.id {{ switch row.way {{ case .up: {row} else: }} }} }}")],
+    );
+    all_refused(
+        "A row of a List that can be hidden takes work and shows nothing",
+        &[
+            &format!("List {{ for row in all key row.id {{ {row}.hidden(row.isOld) }} }}"),
+            &format!("List {{ for row in all key row.id {{ VStack {{ {row} }}.hidden(row.isOld) }} }}"),
+            "List { for row in all key row.id { Always(row: row).hidden(row.isOld) } }",
+            &format!(
+                "List {{ for row in all key row.id {{ if row.isOld {{ {row} }} else {{ {row}.hidden(n == 1) }} }} }}"
+            ),
+        ],
+    );
+    all_compile(&[
+        &format!("List {{ for row in all.filter(r => r.isOld) key row.id {{ {row} }} }}"),
+        &format!("List {{ for row in all key row.id {{ if row.isOld {{ {row} }} else {{ Text(\"new\") }} }} }}"),
+        &format!("List {{ for row in all key row.id {{ if row.isOld {{ Text(\"old\") }} {row} }} }}"),
+        &format!("List {{ for row in all key row.id {{ {row} Text(\"more\").hidden(row.isOld) }} }}"),
+        &format!(
+            "List {{ for row in all key row.id {{ switch row.way {{ case .up: {row} else: Text(\"down\") }} }} }}"
+        ),
+        "List { for row in all key row.id { Always(row: row) } }",
+        "List { if n == 1 { Text(\"head\") } Text(\"foot\").hidden(n == 2) }",
+        &format!("VStack {{ for row in all key row.id {{ if row.isOld {{ {row} }} }} }}"),
+        &format!("List {{ for row in all key row.id {{ {row} }} }}.hidden(n == 1)"),
     ]);
 }
 

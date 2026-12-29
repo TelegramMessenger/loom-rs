@@ -75,7 +75,7 @@ component Chats(chats: [Chat]) {
 ## What goes wrong most
 
 - A `List` or a `ScrollView` beside other views needs `.grow()`. Without it, it is as high as all of its rows and doesn't scroll.
-- The `for` stands directly in its `List`, with no stack between them.
+- The `for` stands directly in its `List`, and its rows always show something. Rows to leave out go before it: `for chat in chats.filter(chat => chat.isOpen)`.
 - A round picture needs `.clip()` besides `.cornerRadius`.
 - `.frame` includes the padding. For room outside, there is `.margin`.
 - A button with only a picture and a control without a label have no name for a screen reader. Give them `.accessibility("…")`. `CheckBox`, `RadioButton` and `Toggle` take a label: `CheckBox($isOn) { Text("Stay") }`.

@@ -332,7 +332,7 @@ fn each_key_moves_the_nearest_row_that_goes_its_way() {
 
 #[test]
 fn a_row_that_draws_nothing_is_passed_with_the_one_beyond() {
-    let mut page = list("if r != 3 { Text(\"\\(r)\").onTap { }.id(\"r\\(r)\") }");
+    let mut page = list("if r != 3 { Text(\"\\(r)\").onTap { }.id(\"r\\(r)\") } if r < 0 { Text(\"never\") }");
     focus_on(&mut page, "r2");
     page.key(DOWN_KEY);
     assert_eq!(order(&page), [1, 3, 4, 2, 5]);
@@ -368,7 +368,8 @@ fn an_arrow_after_a_move_starts_from_the_new_place() {
 
 #[test]
 fn a_move_waits_for_what_a_key_before_it_changed() {
-    let mut page = list("if r != locked { Text(\"\\(r)\").onTap { locked = 3 }.id(\"r\\(r)\") }");
+    let mut page =
+        list("if r != locked { Text(\"\\(r)\").onTap { locked = 3 }.id(\"r\\(r)\") } if r < 0 { Text(\"never\") }");
     focus_on(&mut page, "r1");
     for key in [DOWN_KEY, "space", DOWN_KEY] {
         page.send(key, 0, true, false);
@@ -1366,7 +1367,7 @@ fn rows_of(kind: usize, one: String, other: String) -> String {
     match kind {
         0 | 1 => one,
         2 => format!("if r % 3 == b {{ {one} }} else {{ {other} }}"),
-        3 => format!("if r % 4 != b {{ {one} }}"),
+        3 => format!("if r % 4 != b {{ {one} }}\nif r < 0 {{ Text(\"never\") }}"),
         4 => format!("let far = r + b\n{}", one.replace("r ==", "far ==").replace("r %", "far %")),
         5 => format!("{one}\n{other}"),
         _ => format!("{one}\nHStack {{ {other} }}\nfor k in range(2) {{ {other} }}"),
@@ -1433,7 +1434,7 @@ fn random_rows_move(write: impl Fn(&mut Random) -> String) {
 #[test]
 fn random_moves_go_where_a_plain_list_goes() {
     let mut random = Random(setting("LOOM_FUZZED_SEED", 0x9E37_79B9_7F4A_7C15));
-    let row = "if r != nothing { HStack(spacing: 8) { Text(\"\\(r)\") }.frame(height: 40).onTap { }.id(\"r\\(r)\").movable(r != locked) }";
+    let row = "if r != nothing { HStack(spacing: 8) { Text(\"\\(r)\") }.frame(height: 40).onTap { }.id(\"r\\(r)\").movable(r != locked) } if r < 0 { Text(\"never\") }";
     for _ in 0..setting("LOOM_FUZZED_ROUNDS", 60) {
         let (open, close, down, up) = [
             ("ScrollView { List(spacing: 8) {", "} }", DOWN_KEY, UP),

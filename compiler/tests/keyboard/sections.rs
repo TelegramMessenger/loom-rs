@@ -95,7 +95,10 @@ fn a_list_without_headings_counts_all_its_rows() {
     }"#,
         &["0 1/5", "1 2/5", "2 3/5", "b0 4/5", "b1 5/5"],
     );
-    counts(r#"List { for i in range(4) { if i != 1 { Text("\(i)") } } }"#, &["0 1/4", "2 3/4", "3 4/4"]);
+    counts(
+        r#"List { for i in range(4) { if i != 1 { Text("\(i)") } if i < 0 { Text("never") } } }"#,
+        &["0 1/4", "2 3/4", "3 4/4"],
+    );
 }
 
 #[test]

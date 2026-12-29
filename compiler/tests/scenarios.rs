@@ -3692,20 +3692,20 @@ const HEADED: [(&str, &str); 8] = [
     (
         "a let",
         r#"let head = c.n % 1500 == 0
-                if head { ROW.sticky() } else if !head { ROW }"#,
+                if head { ROW.sticky() } else { ROW }"#,
     ),
     (
         "a let in a let",
         r#"let left = c.n % 1500
                 Group { let head = left == 0 && left < 9
-                    if head { ROW.sticky() } else if !head { ROW } }"#,
+                    if head { ROW.sticky() } else { ROW } }"#,
     ),
     (
         "a let in an if",
         r#"if c.n % 1500 == 0 { let head = c.n % 1500 == 0
-                    if head { ROW.sticky() } else if !head { ROW } }
+                    if head { ROW.sticky() } else { ROW } }
                 else { let head = c.n < 0
-                    if head { ROW.sticky() } else if !head { ROW } }"#,
+                    if head { ROW.sticky() } else { ROW } }"#,
     ),
     ("a component", r#"if c.n % 1500 == 0 { Row(c).sticky() } else { Row(c) }"#),
     ("a component that sticks", r#"Header(c)"#),
@@ -3713,12 +3713,12 @@ const HEADED: [(&str, &str); 8] = [
         "a let beside a let",
         r#"let n = c.n
                 let head = n % 1500 == 0
-                if head { ROW.sticky() } else if !head { Text("row \(n)").frame(height: 50) }"#,
+                if head { ROW.sticky() } else { Text("row \(n)").frame(height: 50) }"#,
     ),
     (
         "a let after another view's",
         r#"Group { let head = c.n % 1500 == 0
-                    if head { ROW.sticky() } else if !head { ROW } }
+                    if head { ROW.sticky() } else { ROW } }
                 Group { let none = c.n < 0
                     if none { Text("none").sticky() } else if !none && c.n < 0 { Text("never") } }"#,
     ),
@@ -3736,7 +3736,7 @@ component Row(c: Chat) {{
 }}
 component Header(c: Chat) {{
     let head = c.n % 1500 == 0
-    if head {{ Text("row \(c.n)").frame(height: 50).sticky() }} else if !head {{ Text("row \(c.n)").frame(height: 50) }}
+    if head {{ Text("row \(c.n)").frame(height: 50).sticky() }} else {{ Text("row \(c.n)").frame(height: 50) }}
 }}
 component Page {{
     state chats: [Chat] = []

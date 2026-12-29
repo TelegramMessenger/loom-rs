@@ -413,7 +413,11 @@ fn a_row_that_is_left_out_is_placed_as_one_that_shows_nothing() {
             [first, page.place_of("11").1 - page.place_of("10").1]
         };
         let left_out = apart("Text(\"\\(names[r])\").frame(height: 20)");
-        assert_eq!(left_out, apart("if r < 2 { Text(\"\\(names[r])\").frame(height: 20) }"), "{outside}");
+        assert_eq!(
+            left_out,
+            apart("if r < 2 { Text(\"\\(names[r])\").frame(height: 20) } if r < 0 { Text(\"never\") }"),
+            "{outside}"
+        );
         if outside == "VStack" {
             assert_eq!(left_out, [30.0, 30.0]);
         }
@@ -460,6 +464,7 @@ const NESTED: &str = "component Main {
             for i in inner key ids[i] {
                 let name = names[i]
                 if name > 1 { Text(\"i\\(o).\\(i) \\(name) \\(names[o])\").frame(height: 10) }
+                if name < 0 { Text(\"never\") }
             }
         }
         for i, n in inner { Text(\"n\\(n) \\(names[n]) \\(ids[i])\").frame(height: 10) }

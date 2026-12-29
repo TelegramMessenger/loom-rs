@@ -2,7 +2,8 @@ use std::collections::{HashMap, HashSet};
 use std::ptr;
 
 use super::checked::{
-    BuiltIn, Called, Expr, ExprKind, For, Let, LocalId, LocalKind, Page, Shape, Type, UnaryOp, Use, Value, View,
+    BuiltIn, Called, ComponentId, Expr, ExprKind, For, If, Let, LocalId, LocalKind, Modifier, Page, Shape, Switch,
+    Type, UnaryOp, Use, Value, View,
 };
 use crate::next::mistake::Mistake;
 use crate::next::place::Place;
@@ -18,6 +19,8 @@ enum Listed {
     InOneRow { list: Place, name: &'static str, stack: Place, rows: u64 },
 }
 
+type Nothing = (&'static str, Place);
+
 struct Frame<'a> {
     used: &'a Use,
     of: usize,
@@ -29,6 +32,7 @@ struct Rows<'a, 'm> {
     known_frames: HashMap<(*const Use, usize), usize>,
     seen: HashSet<(*const View, usize, Listed)>,
     given: Option<HashMap<LocalId, Vec<&'a Expr>>>,
+    nothings: HashMap<(ComponentId, usize), Option<Nothing>>,
     lengths: HashMap<*const Expr, Option<u64>>,
     mistakes: &'m mut Vec<Mistake>,
 }
@@ -41,6 +45,7 @@ pub(super) fn are_built_as_they_show(page: &Page, mistakes: &mut Vec<Mistake>) -
         known_frames: HashMap::new(),
         seen: HashSet::new(),
         given: None,
+        nothings: HashMap::new(),
         lengths: HashMap::new(),
         mistakes,
     };
@@ -120,7 +125,10 @@ impl<'a> Rows<'a, '_> {
     fn each(&mut self, each: &'a For<View>, frame: usize, listed: Listed) {
         let listed = match listed {
             Listed::Nowhere => Listed::Nowhere,
-            Listed::InList(_) | Listed::InRow => Listed::InRow,
+            Listed::InList(_) | Listed::InRow => {
+                self.shows_something(each, frame);
+                Listed::InRow
+            }
             Listed::InOneRow { list, name, stack, rows } => {
                 let rows = self.most(&each.list).map_or(u64::MAX, |most| most.saturating_mul(rows));
                 if rows > MOST_ROWS_IN_ONE {
@@ -138,6 +146,66 @@ impl<'a> Rows<'a, '_> {
             }
         };
         self.views(&each.body, frame, listed);
+    }
+
+    fn shows_something(&mut self, each: &'a For<View>, frame: usize) {
+        let Some((what, place)) = self.may_be_nothing(&each.body, frame) else { return };
+        let item = &self.page.local(each.item).name;
+        let help = format!("Leave such rows out of the list, as `for {item} in items.filter({item} => …)`");
+        self.tell(Mistake::error(place, what).help(help).note(each.place, "These are the rows"));
+    }
+
+    fn may_be_nothing(&mut self, views: &'a [View], frame: usize) -> Option<Nothing> {
+        let mut views = views.iter().filter(|view| !matches!(view, View::Let(_)));
+        let (Some(only), None) = (views.next(), views.next()) else { return None };
+        let hidden = |modifiers: &[Modifier]| {
+            modifiers.iter().find_map(|modifier| match modifier {
+                Modifier::BuiltIn { name: "hidden", place, .. } => {
+                    Some(("A row of a List that can be hidden takes work and shows nothing", *place))
+                }
+                _ => None,
+            })
+        };
+        match only {
+            View::If(If { then, otherwise, place, .. }) => {
+                if then.is_empty() || otherwise.is_empty() {
+                    return Some(("A row of a List that is only an `if` without `else` can show nothing", *place));
+                }
+                self.may_be_nothing(then, frame).or_else(|| self.may_be_nothing(otherwise, frame))
+            }
+            View::Switch(Switch { cases, otherwise, place, .. }) => {
+                let mut bodies = cases.iter().map(|case| &case.body).chain(otherwise);
+                if bodies.clone().any(Vec::is_empty) {
+                    return Some((
+                        "A row of a List that is only a `switch` with an empty case can show nothing",
+                        *place,
+                    ));
+                }
+                bodies.find_map(|body| self.may_be_nothing(body, frame))
+            }
+            View::BuiltIn(view) => hidden(&view.modifiers).or_else(|| {
+                let block = view.block.as_ref().filter(|_| view.name == "Group")?;
+                self.may_be_nothing(&block.views, frame)
+            }),
+            View::Component(used) => hidden(&used.modifiers).or_else(|| {
+                let inside = self.frame(used, frame);
+                if let Some(known) = self.nothings.get(&(used.component, inside)) {
+                    return *known;
+                }
+                let found = self.may_be_nothing(&self.page.component(used.component).views, inside);
+                self.nothings.insert((used.component, inside), found);
+                found
+            }),
+            View::Slot { slot, otherwise, .. } => {
+                let (views, of) = self.in_slot(*slot, frame).unwrap_or((otherwise, frame));
+                self.may_be_nothing(views, of)
+            }
+            View::Content(_) => {
+                let (views, of) = self.content(frame)?;
+                self.may_be_nothing(views, of)
+            }
+            _ => None,
+        }
     }
 
     fn most(&mut self, list: &'a Expr) -> Option<u64> {

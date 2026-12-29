@@ -129,7 +129,7 @@ const HOLDING: [(&str, &str); 5] = [
     ("RadioButton", "RadioButton($pick, 2) { Text(\"Tea\") }"),
 ];
 
-const PAIRS: [(&str, &str); 46] = [
+const PAIRS: [(&str, &str); 48] = [
     ("Pager", "Pager($pick) { Text(\"Tea\") if isOn { Text(\"Milk\") } }"),
     ("Pager", "Pager($pick) { Text(\"Tea\") for n in rows { Text(\"\\(n)\") } }"),
     ("Option", "Segments($pick) { Option(1) { Text(\"Tea\") } if let one = maybe { Option(one) { Text(\"Milk\") } } }"),
@@ -137,6 +137,8 @@ const PAIRS: [(&str, &str); 46] = [
     ("Option", "Segments($pick) { Option(1) { Text(\"Tea\") } if isOn { Option(2) { Text(\"Milk\") } } }"),
     ("List", "List(isOn ? .horizontal : .vertical) { Text(\"Tea\") }"),
     ("List", "List { VStack { for n in rows { Text(\"\\(n)\") } } }"),
+    ("List", "List { for n in rows { if isOn { Text(\"\\(n)\") } } }"),
+    ("List", "List { for n in rows { Text(\"\\(n)\").hidden(isOn) } }"),
     ("ScrollView", "ScrollView(isOn ? .horizontal : .vertical) { Text(\"Tea\") }"),
     ("ScrollView", "state places = [0.0]\nScrollView(offset: $places[0]) { Text(\"Tea\") }"),
     (".geometry", "state places = [Frame()]\nText(\"Tea\").geometry($places[0])"),
@@ -269,10 +271,12 @@ const PARTLY: [Partly; 35] = [
     ),
     partly(
         "List",
-        "an axis that is worked out, or a stack around a `for` without an end",
+        "an axis that is worked out, a stack around a `for` without an end, or a row that is only an `if` without `else` or has `.hidden`",
         &[
             ("An axis that is worked out", &["List(isOn ? "]),
             ("This VStack between a List and its `for`", &["List { VStack { for "]),
+            ("A row of a List that is only an `if`", &["{ if isOn { "]),
+            ("A row of a List that can be hidden", &[".hidden(isOn)"]),
         ],
     ),
     partly(

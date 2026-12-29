@@ -1004,14 +1004,6 @@ List {{ for r, at in rows key {key} {{ Text(\"\\(r.title) \\(at) \\(m) \\(other)
     }
 }
 
-#[test]
-#[should_panic(expected = "N2: 37137 rows prepared, 37137 read")]
-fn rows_that_show_nothing_are_not_all_built() {
-    let tree = "List { for r in rows key r.id { if r.id % 1000 == 0 { Text(r.title) } } }";
-    let (_, Done { prepared, read, .. }) = showing("", tree, long(ROWS));
-    assert!(prepared <= SHOWN && read <= SHOWN, "N2: {prepared} rows prepared, {read} read");
-}
-
 struct Random(u64);
 
 impl Random {

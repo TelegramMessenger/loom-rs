@@ -6,7 +6,7 @@ use loom_page::Document;
 
 const ENVIRONMENT: [&str; 4] = ["env.dark", "env.rightToLeft", "env.reducedMotion", "env.gap > 3"];
 const FEW: usize = 3;
-const REFUSED: [&str; 2] = [" in a row can't be compiled", "builds every row at once"];
+const REFUSED: [&str; 3] = [" in a row can't be compiled", "builds every row at once", "can show nothing"];
 const MAIN: &str = "component Main(n: int = 1, words: string = \"a\", rows: [int] = [1, 2], on: bool = false) {\n";
 const MARK: &str = "    // a state of its own\n";
 

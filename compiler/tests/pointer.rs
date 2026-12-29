@@ -2293,6 +2293,7 @@ fn rows_that_draw_nothing_are_passed_with_the_row_beyond_them() {
     {open}
         for r in rows key r.id {{
             if !({empty}) {{ Text("row \(r.id)").frame(width: 200, height: 40).id("row-\(r.id)") }}
+            if r.id < 0 {{ Text("never") }}
         }}.onMove {{ e =>
             let from = rows.findIndex(row => row.id == e.key)
             let before = e.before == nil ? rows.count() : rows.findIndex(row => row.id == e.before)

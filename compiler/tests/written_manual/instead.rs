@@ -11,11 +11,13 @@ const HOST: &str = "component Page {
 
     ";
 
-const REFUSED: [&str; 4] = [
+const REFUSED: [&str; 6] = [
     "can't be compiled",
     "in `.alignSelf` doesn't work",
     "can't call `add`, which is an action",
     "builds every row at once",
+    "can show nothing",
+    "takes work and shows nothing",
 ];
 
 fn written(text: &str) -> impl Iterator<Item = (usize, String)> {

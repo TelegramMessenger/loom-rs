@@ -39,7 +39,7 @@ const PLACES: [&str; 20] = [
     "Card(title: t * 2 - t, live: $l)",
     "for one in [0] key one { Card(title: t + one, live: $l) }",
     "for r in all key r.id { if r.id == 4 { Card(title: r.a, live: $l) } }",
-    "List { for r in all key r.id { if r.id == 4 { Card(title: r.a, live: $l) } } }",
+    "List { for r in all key r.id { for _ in range(r.id == 4 ? 1 : 0) { Card(title: r.a, live: $l) } } }",
     "for r, i in all key r.id { if r.id == 4 { Card(title: all[i].a, live: $l) } }",
     "for r, i in all key r.id { if r.id == 4 { Card(title: r.a + i - i, live: $l) } }",
     "for r in all.filter(r => r.id == 4) key r.id { Card(title: r.a, live: $l) }",
@@ -177,7 +177,10 @@ fn a_component_keeps_what_it_was_given_when_that_has_gone() {
     for (place, change) in [
         ("for r in all key r.id { if r.id == 4 { Card(title: r.a) } }", "all = [Row(id: 5, a: 50)]"),
         ("for r in all key r.id { if r.id == 4 { Card(title: r.a) } }", "all = []"),
-        ("List { for r in all key r.id { if r.id == 4 { Card(title: r.a) } } }", "all.remove(at: 0)"),
+        (
+            "List { for r in all key r.id { for _ in range(r.id == 4 ? 1 : 0) { Card(title: r.a) } } }",
+            "all.remove(at: 0)",
+        ),
         ("for r, i in all key r.id { if r.id == 4 { Card(title: i + 1) } }", "all = []"),
         ("if let one = maybe { Card(title: one) }", "maybe = nil"),
         ("if let one = maybe { let more = one * 1 Text(\"\\(more) \\(more)\") Card(title: more) }", "maybe = nil"),

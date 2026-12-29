@@ -3375,6 +3375,7 @@ const POINTED: [Pointed; 14] = [
                     Text("row").frame(height: 24 + gap)
                         .movable(!(heads && c.head || c.id % every == 0 || c.id == locked))
                 }
+                if c.id < 0 { Text("never") }
             }.onMove { e => emit moved(e.key, e.before, e.key) }
         }
     }
@@ -3401,6 +3402,7 @@ const POINTED: [Pointed; 14] = [
                         .movable(!(heads && c.head || c.id % every == 0 || still))
                         .opacity(still ? 0.5 : 1)
                 }
+                if c.id < 0 { Text("never") }
             }.onMove { e =>
                 emit moved(e.key, e.before, shown.findIndex(row => row.id == e.key))
                 let done = await api.confirm("", "")
@@ -3926,15 +3928,15 @@ impl Reordering<'_> {
 
     fn the_loop(&self) -> Option<u32> {
         let items = self.view.items();
+        let rows = |at| items.lazy(at).map_or(items.children(at).len() as u64, |lazy| lazy.len);
         let mut stack = vec![items.root()];
         let mut found: Option<u32> = None;
         while let Some(at) = stack.pop() {
-            if self.view.document().nodes[items.node(at) as usize].prop(PropKey::OnMove).is_some()
-                && found.is_none_or(|found| items.children(at).len() > items.children(found).len())
-            {
+            if self.view.document().nodes[items.node(at) as usize].prop(PropKey::OnMove).is_none() {
+                stack.extend(items.children(at));
+            } else if found.is_none_or(|found| rows(at) > rows(found)) {
                 found = Some(at);
             }
-            stack.extend(items.children(at));
         }
         found
     }
@@ -5148,6 +5150,7 @@ component Page(chats: [Chat] = [], gap: int = 0) {
         List {
             for c in chats key c.id {
                 if c.id % 3 != 0 { Text("row").frame(width: 200, height: 24 + gap) }
+                if c.id < -9 { Text("never") }
             }.onMove { e => emit moved(e.key, e.before) }
         }
     }

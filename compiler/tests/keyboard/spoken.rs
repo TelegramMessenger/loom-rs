@@ -773,6 +773,8 @@ pub const COLUMN: Stack = ["VStack(spacing: 8, alignment: .center) {", "}.justif
 pub const ROW: Stack = ["HStack(spacing: 8) {", "}.justify(.center)"];
 pub const TITLES: &str = "{ for title, i in titles key i { Option(i) { Text(title) } } }";
 
+const NEVER: &str = "if s0 == 9 { Text(\"never\") }";
+
 pub fn items(random: &mut Random, depth: usize, row: Stack, out: &mut String) {
     for _ in 0..1 + random.below(3) {
         let n = out.len();
@@ -804,9 +806,14 @@ pub fn items(random: &mut Random, depth: usize, row: Stack, out: &mut String) {
             items(random, depth - 1, row, out);
         }
         match close {
+            "}" if open.starts_with("for") => *out += &format!("{NEVER} }}"),
             "}" => out.push('}'),
             "list" => {
-                *out += &format!("}} }}{} }}.frame(height: 150){}", says_about(random, n), says_about(random, n + 1))
+                *out += &format!(
+                    "{NEVER} }} }}{} }}.frame(height: 150){}",
+                    says_about(random, n),
+                    says_about(random, n + 1)
+                )
             }
             "control" => *out += &says_about_a_control(&open, random, n),
             "button" => {
