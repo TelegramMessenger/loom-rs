@@ -1,3 +1,0 @@
-component Badge() { Rect().frame(width: 20, height: 10).fill("#ff0000").alignSelf("topLeading") }
-component Two() { Text("ab") Text("wider text") }
-component Press() { Button { Badge() Text("abc") }.onTap {} }

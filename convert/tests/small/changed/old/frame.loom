@@ -1,3 +1,0 @@
-state here = [width: 0, height: 0, y: 0]
-state there = [x: 0, rootX: 0, rootY: 0]
-VStack { Text(here.y > 10 ? "Down" : "Top") ScrollView { Text("a").frame(height: 2000) }.geometry($here) Text("\(there.rootX)").geometry($there).onTap { here.rootY = 5 there = { ...there, rootY: 7 } } }

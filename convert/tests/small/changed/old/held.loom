@@ -1,6 +1,0 @@
-state rows = [[name: "a", tint: "#ff0000"], [name: "b", tint: "#0000ff"]]
-state by = [a: "#ff0000", b: "#00ff00"]
-VStack {
-    for row in rows key row.name { Text(row.name).color(row.tint).onTap { emit("row", row) } }
-    Rect().fill(by["a"]).frame(height: 10)
-}

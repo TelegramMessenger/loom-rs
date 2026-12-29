@@ -1,4 +1,0 @@
-let last = "#0000ff"
-state now = last
-on pick(tint) { now = tint }
-VStack { Swatch(tint: "#ff0000") Rect().frame(height: 10).fill(now) }

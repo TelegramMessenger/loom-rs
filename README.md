@@ -73,13 +73,14 @@ The [manual](manual/README.md) has everything:
 | --- | --- |
 | `page` | The engine's core: the page format, the runtime, layout and motion |
 | `compiler`, `command` | The compiler, and `loom-compile` |
-| `convert` | `loom-convert`, which writes pages of the old language in the new one |
 | `engine` | The library apps link to, behind `loom.h` |
 | `include` | `loom.h` |
 | `windows` | The Windows renderer, the XAML element and the C# generator |
 | `editor` | The language server and the editor extensions |
 | `manual` | The manual |
 | `tests`, `bench`, `tools` | Tests, benchmarks and the tools that check them |
+
+The converter from the old language, `loom-convert`, is at the tag `last-with-converter`, together with the compiler for both languages.
 
 ## Contributing
 

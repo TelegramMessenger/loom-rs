@@ -1,6 +1,0 @@
-import scroll
-
-Screen(title: "All") {
-    List { for name in names key name { Text(name) } }
-    Text("Up").onTap { scroll.to("main") }
-}

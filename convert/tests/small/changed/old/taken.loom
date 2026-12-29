@@ -1,5 +1,0 @@
-component Inner() { Text("Inner").frame(height: 30).onTap { emit("menu", 1) } }
-component Outer() { VStack { Inner() Text("Outer").frame(height: 30).onTap { emit("menuPicked", 2) } } }
-state last = 0
-on menuPicked(id) { last = id }
-VStack { Outer() Text("\(last)") }

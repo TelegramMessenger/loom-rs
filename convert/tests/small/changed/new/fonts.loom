@@ -1,9 +1,0 @@
-// converted
-extern font body
-
-component Fonts(face: font? = nil) {
-    VStack(spacing: 8, alignment: .center) {
-        Text("face").font(face ?? .body)
-        if face == nil { Text("no face") }
-    }.justify(.center)
-}

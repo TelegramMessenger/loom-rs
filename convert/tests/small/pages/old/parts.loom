@@ -1,8 +1,0 @@
-// A card.
-component Card(title) {
-    VStack(spacing: 4) {
-        Text(title).bold()
-        content
-        slot action
-    }.padding(8).cornerRadius(6)
-}

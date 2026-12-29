@@ -1,5 +1,0 @@
-type Item { id: int, name: string, tint: string }
-state last = 0
-
-on menu(id) { last = id }
-VStack { Row(item: [id: 7, name: "Seven", tint: "red"]) Text("\(last)") }

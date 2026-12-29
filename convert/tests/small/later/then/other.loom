@@ -1,4 +1,0 @@
-type Item { id: string, name: string, tint: string }
-state items: [Item] = []
-state last = ""
-VStack { for item in items key item.id { Row(item: item).onTap { last = item.id } } }

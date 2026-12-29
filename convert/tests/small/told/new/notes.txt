@@ -1,4 +1,0 @@
-Check page.loom:1 [a state that may come from the app] the app's code has these names and the page changes them, so each is a $parameter, and the app gives its first value: `draft`
-Check page.loom:1 [a state that may come from the app] the app's code has these names, so they are parameters with their old values: people
-Ask page.loom:4 [a state that nobody sets] nothing changes `rows`, and the app's code has no such name, so it is a let: if the app sets it, make it a parameter
-Ask page.loom:8 [a type that nothing says] nothing says what `PeopleItem.id` holds: write its type

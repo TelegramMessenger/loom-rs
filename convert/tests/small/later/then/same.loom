@@ -1,4 +1,0 @@
-type Item { id: int, name: string, tint: string }
-state items: [Item] = []
-
-VStack { for item in items key item.id { Row(item: item) } }

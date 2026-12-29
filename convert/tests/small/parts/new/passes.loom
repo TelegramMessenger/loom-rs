@@ -1,4 +1,0 @@
-// converted
-component Passes {
-    VStack(spacing: 8, alignment: .center) { Swatch(tint: #f00) }.justify(.center)
-}

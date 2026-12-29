@@ -1,5 +1,0 @@
-import scroll
-
-on near { scroll.to("list", "nearest") }
-
-ScrollView { VStack { Jump() VStack { Text("Row") }.id("list") } }

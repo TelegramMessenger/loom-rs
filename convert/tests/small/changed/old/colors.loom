@@ -1,6 +1,0 @@
-state tint = "#ff0000"
-state dots = ["red"]
-state third = "blue"
-state all: [string] = ["red", "blue"]
-on paint(x) { tint = x }
-VStack { Rect().frame(height: 20).fill(tint) for d in dots key d { Rect().frame(height: 20).fill(d) } Rect().frame(height: 20).fill(third).onTap { emit("third", third) emit("all", all) } Rect().frame(height: 20).gradient(colors: all) }

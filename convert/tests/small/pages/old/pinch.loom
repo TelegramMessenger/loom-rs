@@ -1,3 +1,0 @@
-state zoom = 1.0
-
-Image("photo").onMagnify { zoom = zoom * (1 + magnification) }.onRotate { zoom = degrees }

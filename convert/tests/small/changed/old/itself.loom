@@ -1,6 +1,0 @@
-state n = 0
-
-on open(x) { emit("open", x) }
-
-Button("open").onTap { emit("open", 1) }
-Text("{n}")
