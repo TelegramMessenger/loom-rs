@@ -1,0 +1,265 @@
+// converted
+extern color accent, accentText, card, groupedBackground, overlay, red, secondary, surface, text
+extern font caption
+extern image xmark
+
+type Message {
+    id: int,
+    sender: string,
+    out: bool,
+    text: string,
+    day: string,
+    quote: string?,
+    reactions: [string]
+}
+type Menu { id: int, x: number, y: number }
+
+component RecipesChatRecipe {
+    event copy(text: string?)
+    event send(text: string, quote: string?)
+    state messages: [Message] = []
+    state draft = ""
+    state replyTo = 0
+    state menu = Menu(id: 0, x: 0, y: 0)
+    state thread = Frame()
+    state content = Frame()
+    state scrolled = 0.0
+    state screen = Frame(width: 400, height: 640)
+    state unread = 0
+    state nextId = 1000
+    func fromBottom() -> number = content.height - thread.height - scrolled
+    func message(id: int) -> Message? = messages.filter(m => m.id == id).first()
+
+    func sendDraft() {
+        let text = draft.trim()
+        let quote: string? = replyTo == 0 ? "" : message(replyTo)?.text
+        withAnimation(.ease(0.25)) {
+            messages.append(
+                Message(
+                    id: nextId,
+                    sender: "You",
+                    out: true,
+                    text: text,
+                    day: "Today",
+                    quote: quote,
+                    reactions: []
+                )
+            )
+            nextId += 1
+            draft = ""
+            replyTo = 0
+        }
+        scroll.to("thread", .end)
+        emit send(text, quote)
+    }
+
+    func jumpToBottom() {
+        unread = 0
+        scroll.to("thread", .end)
+    }
+
+    func closeMenu() { withAnimation(.ease(0.2)) { menu.id = 0 } }
+
+    public func received(message: Message) {
+        withAnimation(.ease(0.25)) { messages.append(message) }
+        if fromBottom() > 40 { unread += 1 } else { unread = 0 }
+    }
+
+    ZStack {
+        VStack(alignment: .center) {
+            ZStack(alignment: .bottomTrailing) {
+                ScrollView(anchor: .end, offset: $scrolled) {
+                    List {
+                        for m, i in messages key m.id {
+                            let newDay = i == 0 || m.day != messages[i - 1].day
+                            let last = i == messages.count() - 1
+                                || messages[i + 1].sender != m.sender
+                                || messages[i + 1].day != m.day
+                            VStack(spacing: 4, alignment: .center) {
+                                if newDay {
+                                    Text(m.day)
+                                        .font(.caption, weight: .bold)
+                                        .foreground(.secondary)
+                                        .padding(h: 10, v: 6)
+                                        .background(.surface)
+                                        .cornerRadius(10)
+                                }
+                                HStack(spacing: 6, alignment: .bottom) {
+                                    if m.out { Spacer() }
+                                    if !m.out && last {
+                                        ZStack {
+                                            Circle().fill(.accent.opacity(0.2))
+                                            Text(m.sender.substring(0, 1))
+                                                .bold()
+                                                .foreground(.accent)
+                                        }.frame(width: 28, height: 28)
+                                    } else if !m.out { Spacer().frame(width: 28, height: 1) }
+                                    VStack(spacing: 4) {
+                                        if m.quote != "" {
+                                            Text(m.quote ?? "")
+                                                .font(.caption)
+                                                .lineLimit(1)
+                                                .foreground(m.out ? .accentText : .accent)
+                                                .padding(leading: 8)
+                                                .border(m.out ? .accentText : .accent, leading: 2)
+                                                .id("quote-\(m.id)")
+                                        }
+                                        Text(m.text).foreground(m.out ? .accentText : .text)
+                                    }
+                                    .padding(h: 12, v: 8)
+                                    .frame(maxWidth: 280)
+                                    .background(m.out ? .accent : .card)
+                                    .cornerRadius(16)
+                                    .onMenu { e =>
+                                        withAnimation(.ease(0.2)) {
+                                            menu = Menu(id: m.id, x: e.inPage.x, y: e.inPage.y)
+                                        }
+                                    }
+                                    .id("bubble-\(m.id)")
+                                    if !m.out { Spacer() }
+                                }.justify(.center).fillWidth()
+                                if m.reactions.count() > 0 {
+                                    HStack(spacing: 4) {
+                                        if m.out { Spacer() }
+                                        for r in m.reactions.slice(0, 4) {
+                                            Text(r)
+                                                .padding(h: 8, v: 2)
+                                                .background(.card)
+                                                .cornerRadius(10)
+                                        }
+                                        if !m.out { Spacer() }
+                                    }.justify(.center).padding(leading: m.out ? 0 : 34).fillWidth()
+                                }
+                            }
+                            .padding(h: 10, top: 2, bottom: last ? 8 : 0)
+                            .fillWidth()
+                            .transition(.scale(from: 0.9) + .fade, .easeInOut(0.2))
+                            .id("m-\(m.id)")
+                        }
+                    }.geometry($content)
+                }
+                .geometry($thread)
+                .grow()
+                .id("thread")
+                if fromBottom() > 40 {
+                    Button {
+                        ZStack(alignment: .topTrailing) {
+                            ZStack {
+                                Circle().fill(.card)
+                                Image("chevron.down").frame(width: 14, height: 14)
+                            }.frame(width: 36, height: 36).margin(top: 8, trailing: 4)
+                            if unread > 0 {
+                                Text("\(unread)")
+                                    .font(.caption, weight: .bold)
+                                    .foreground(.accentText)
+                                    .padding(h: 6, v: 1)
+                                    .background(.accent)
+                                    .cornerRadius(9)
+                                    .id("unread")
+                            }
+                        }
+                    }
+                    .onTap { jumpToBottom() }
+                    .accessibility("Jump to bottom")
+                    .margin(12)
+                    .transition(.fade, .linear(0.2))
+                    .id("jump")
+                }
+            }.grow()
+            if replyTo != 0 {
+                HStack(spacing: 8) {
+                    VStack(spacing: 2) {
+                        Text("Reply to \(message(replyTo)?.sender ?? "")")
+                            .font(.caption, weight: .bold)
+                            .foreground(.accent)
+                        Text(message(replyTo)?.text ?? "")
+                            .font(.caption)
+                            .lineLimit(1)
+                            .foreground(.secondary)
+                    }.padding(leading: 8).border(.accent, leading: 2).grow()
+                    Button { Image(.xmark) }
+                        .onTap { withAnimation(.ease(0.2)) { replyTo = 0 } }
+                        .accessibility("Cancel reply")
+                        .id("reply-close")
+                }
+                .padding(h: 12, v: 8)
+                .background(.card)
+                .transition(.fade, .linear(0.2))
+                .id("reply-bar")
+            }
+            HStack(spacing: 8, alignment: .bottom) {
+                TextField($draft, placeholder: "Message")
+                    .onSubmit { if draft.trim() != "" { sendDraft() } }
+                    .lineLimit(5)
+                    .padding(h: 4)
+                    .background(.surface)
+                    .cornerRadius(18)
+                    .grow()
+                    .accessibility("Message")
+                    .id("composer")
+                Button { Image("arrow.up").foreground(.accentText) }
+                    .onTap { sendDraft() }
+                    .disabled(draft.trim() == "")
+                    .frame(width: 36, height: 36)
+                    .background(.accent)
+                    .cornerRadius(18)
+                    .accessibility("Send")
+                    .id("send")
+            }.padding(10).background(.card)
+        }.background(.groupedBackground)
+        if menu.id != 0 {
+            ZStack(alignment: .topLeading) {
+                Rectangle().fill(.overlay).fillWidth().fillHeight().onTap { closeMenu() }
+                VStack {
+                    Button("Reply")
+                        .onTap {
+                            withAnimation(.ease(0.2)) {
+                                replyTo = menu.id
+                                menu.id = 0
+                            }
+                        }
+                        .fillWidth()
+                        .background(.clear)
+                        .foreground(.text)
+                        .id("menu-reply")
+                    Button("Copy")
+                        .onTap {
+                            emit copy(message(menu.id)?.text)
+                            closeMenu()
+                        }
+                        .fillWidth()
+                        .background(.clear)
+                        .foreground(.text)
+                        .id("menu-copy")
+                    Button("Delete")
+                        .onTap {
+                            withAnimation(.ease(0.25)) {
+                                messages = messages.filter(x => x.id != menu.id)
+                                menu.id = 0
+                            }
+                        }
+                        .fillWidth()
+                        .background(.clear)
+                        .foreground(.red)
+                        .id("menu-delete")
+                }
+                .padding(6)
+                .frame(width: 220)
+                .background(.card)
+                .cornerRadius(12)
+                .offset(
+                    x: clamp(menu.x, 8, screen.width - 228),
+                    y: clamp(menu.y, 8, screen.height - 140)
+                )
+                .id("menu")
+            }.fillWidth().fillHeight().transition(.fade, .linear(0.2))
+        }
+    }
+    .geometry($screen)
+    .onKey("End") { jumpToBottom() }
+    .onKey("Escape", when: menu.id != 0 || replyTo != 0) {
+        if menu.id != 0 {
+            closeMenu()
+        } else if replyTo != 0 { withAnimation(.ease(0.2)) { replyTo = 0 } }
+    }
+}

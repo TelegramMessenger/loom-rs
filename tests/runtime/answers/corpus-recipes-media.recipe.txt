@@ -5,36 +5,36 @@ state tab = 0
 state selecting = false
 state selected = []
 state viewing = 0
-state size = {"height": 0 "width": 0}
+state size = {"height": 0 "rootX": 0 "rootY": 0 "width": 0}
 70 zstack
-  50 vstack: spacing=0 background="groupedBackground"
-    8 hstack: spacing=12 paddingH=16 paddingV=10
+  50 vstack: spacing=0 align="center" background="groupedBackground" justify="start"
+    8 hstack: spacing=12 paddingH=16 paddingV=10 justify="start"
       0 text: text="Shared media" font="headline" id="title"
       1 spacer
       5 conditional key false: condition=false
-      7 button: onTap=action 1 fontSize=13 fontWeight="medium" paddingH=12 paddingV=6 cornerRadius=8 pressScale=d3fef0a3d70a3d70a cursor="pointingHand" background="clear" foreground="accent" id="select"
+      7 button: fontSize=13 fontWeight="medium" paddingH=12 paddingV=6 cornerRadius=8 pressScale=d3fef0a3d70a3d70a cursor="pointingHand" onTap=action 1 background="clear" foreground="accent" id="select"
         6 text: text="Select" lineLimit=1
     9 segments: steps=["Media" "Files"] binding=$tab paddingBottom=8 id="tabs"
     42 conditional key true: condition=true
       30 scroll: geometryBinding=6 grow=1 id="media"
-        29 list: columns=3 spacing=2 rowSpacing=2 maxWidth="infinity" id="grid"
+        29 list: spacing=2 columns=3 maxWidth="infinity" id="grid"
           28 forEach: items=[] key=null
     49 conditional key false: condition=false
   69 conditional key false: condition=false
 -- set items [{"id": 1, "kind": "photo"}, {"id": 2, "kind": "video"}, {"id": 3, "kind": "photo"}]
 state items = [{"id": 1 "kind": "photo"} {"id": 2 "kind": "video"} {"id": 3 "kind": "photo"}]
 70 zstack
-  50 vstack: spacing=0 background="groupedBackground"
-    8 hstack: spacing=12 paddingH=16 paddingV=10
+  50 vstack: spacing=0 align="center" background="groupedBackground" justify="start"
+    8 hstack: spacing=12 paddingH=16 paddingV=10 justify="start"
       0 text: text="Shared media" font="headline" id="title"
       1 spacer
       5 conditional key false: condition=false
-      7 button: onTap=action 1 fontSize=13 fontWeight="medium" paddingH=12 paddingV=6 cornerRadius=8 pressScale=d3fef0a3d70a3d70a cursor="pointingHand" background="clear" foreground="accent" id="select"
+      7 button: fontSize=13 fontWeight="medium" paddingH=12 paddingV=6 cornerRadius=8 pressScale=d3fef0a3d70a3d70a cursor="pointingHand" onTap=action 1 background="clear" foreground="accent" id="select"
         6 text: text="Select" lineLimit=1
     9 segments: steps=["Media" "Files"] binding=$tab paddingBottom=8 id="tabs"
     42 conditional key true: condition=true
       30 scroll: geometryBinding=6 grow=1 id="media"
-        29 list: columns=3 spacing=2 rowSpacing=2 maxWidth="infinity" id="grid"
+        29 list: spacing=2 columns=3 maxWidth="infinity" id="grid"
           28 forEach: items=[{"id": 1 "kind": "photo"} {"id": 2 "kind": "video"} {"id": 3 "kind": "photo"}] key=null
             row key 1
               27 zstack: align="topTrailing" onTap=action 2 accessibilityLabel="Photo 1" id="tile-1"
@@ -60,17 +60,17 @@ state items = [{"id": 1 "kind": "photo"} {"id": 2 "kind": "video"} {"id": 3 "kin
 state viewing = 2
 animation d3fd3333333333333
 70 zstack
-  50 vstack: spacing=0 background="groupedBackground"
-    8 hstack: spacing=12 paddingH=16 paddingV=10
+  50 vstack: spacing=0 align="center" background="groupedBackground" justify="start"
+    8 hstack: spacing=12 paddingH=16 paddingV=10 justify="start"
       0 text: text="Shared media" font="headline" id="title"
       1 spacer
       5 conditional key false: condition=false
-      7 button: onTap=action 1 fontSize=13 fontWeight="medium" paddingH=12 paddingV=6 cornerRadius=8 pressScale=d3fef0a3d70a3d70a cursor="pointingHand" background="clear" foreground="accent" id="select"
+      7 button: fontSize=13 fontWeight="medium" paddingH=12 paddingV=6 cornerRadius=8 pressScale=d3fef0a3d70a3d70a cursor="pointingHand" onTap=action 1 background="clear" foreground="accent" id="select"
         6 text: text="Select" lineLimit=1
     9 segments: steps=["Media" "Files"] binding=$tab paddingBottom=8 id="tabs"
     42 conditional key true: condition=true
       30 scroll: geometryBinding=6 grow=1 id="media"
-        29 list: columns=3 spacing=2 rowSpacing=2 maxWidth="infinity" id="grid"
+        29 list: spacing=2 columns=3 maxWidth="infinity" id="grid"
           28 forEach: items=[{"id": 1 "kind": "photo"} {"id": 2 "kind": "video"} {"id": 3 "kind": "photo"}] key=null
             row key 1
               27 zstack: align="topTrailing" onTap=action 2 accessibilityLabel="Photo 1" id="tile-1"
@@ -92,37 +92,37 @@ animation d3fd3333333333333
                 26 conditional key false: condition=false
     49 conditional key false: condition=false
   69 conditional key true: condition=true
-    67 zstack: maxWidth="infinity" maxHeight="infinity" transition="fade" id="viewer"
-      51 rect: background="black" maxWidth="infinity" maxHeight="infinity"
+    67 zstack: maxWidth="infinity" maxHeight="infinity" transition="fade/0.2/linear" id="viewer"
+      51 rect: background="#000000" maxWidth="infinity" maxHeight="infinity"
       52 rect: background="#ca7272ff" width="100%" aspect=1 matchedGeometry="media-2" id="viewer-media"
-      66 vstack
-        58 hstack: padding=12
-          54 button: onTap=action 6 background="clear" accessibilityLabel="Close" id="viewer-close"
-            53 image: image="xmark" foreground="white"
+      66 vstack: spacing=8 align="center" justify="start"
+        58 hstack: spacing=8 padding=12 justify="start"
+          54 button: onTap=action 5 background="clear" accessibilityLabel="Close" id="viewer-close"
+            53 image: image="xmark" foreground="#ffffff"
           55 spacer
-          56 text: text="2 of 3" foreground="white" id="viewer-title"
+          56 text: text="2 of 3" foreground="#ffffff" id="viewer-title"
           57 spacer
         59 spacer
-        65 hstack: padding=12
-          61 button: onTap=action 7 background="clear" accessibilityLabel="Previous" id="viewer-previous"
-            60 image: image="chevron.left" foreground="white"
+        65 hstack: spacing=8 padding=12 justify="start"
+          61 button: onTap=action 6 background="clear" accessibilityLabel="Previous" id="viewer-previous"
+            60 image: image="chevron.left" foreground="#ffffff"
           62 spacer
-          64 button: onTap=action 9 background="clear" accessibilityLabel="Next" id="viewer-next"
-            63 image: image="chevron.right" foreground="white"
--- send key ["right"]
+          64 button: onTap=action 7 background="clear" accessibilityLabel="Next" id="viewer-next"
+            63 image: image="chevron.right" foreground="#ffffff"
+-- tap viewer-next
 state viewing = 3
 70 zstack
-  50 vstack: spacing=0 background="groupedBackground"
-    8 hstack: spacing=12 paddingH=16 paddingV=10
+  50 vstack: spacing=0 align="center" background="groupedBackground" justify="start"
+    8 hstack: spacing=12 paddingH=16 paddingV=10 justify="start"
       0 text: text="Shared media" font="headline" id="title"
       1 spacer
       5 conditional key false: condition=false
-      7 button: onTap=action 1 fontSize=13 fontWeight="medium" paddingH=12 paddingV=6 cornerRadius=8 pressScale=d3fef0a3d70a3d70a cursor="pointingHand" background="clear" foreground="accent" id="select"
+      7 button: fontSize=13 fontWeight="medium" paddingH=12 paddingV=6 cornerRadius=8 pressScale=d3fef0a3d70a3d70a cursor="pointingHand" onTap=action 1 background="clear" foreground="accent" id="select"
         6 text: text="Select" lineLimit=1
     9 segments: steps=["Media" "Files"] binding=$tab paddingBottom=8 id="tabs"
     42 conditional key true: condition=true
       30 scroll: geometryBinding=6 grow=1 id="media"
-        29 list: columns=3 spacing=2 rowSpacing=2 maxWidth="infinity" id="grid"
+        29 list: spacing=2 columns=3 maxWidth="infinity" id="grid"
           28 forEach: items=[{"id": 1 "kind": "photo"} {"id": 2 "kind": "video"} {"id": 3 "kind": "photo"}] key=null
             row key 1
               27 zstack: align="topTrailing" onTap=action 2 accessibilityLabel="Photo 1" id="tile-1"
@@ -144,37 +144,37 @@ state viewing = 3
                 26 conditional key false: condition=false
     49 conditional key false: condition=false
   69 conditional key true: condition=true
-    67 zstack: maxWidth="infinity" maxHeight="infinity" transition="fade" id="viewer"
-      51 rect: background="black" maxWidth="infinity" maxHeight="infinity"
+    67 zstack: maxWidth="infinity" maxHeight="infinity" transition="fade/0.2/linear" id="viewer"
+      51 rect: background="#000000" maxWidth="infinity" maxHeight="infinity"
       52 rect: background="#ca7272ff" width="100%" aspect=1 matchedGeometry="media-3" id="viewer-media"
-      66 vstack
-        58 hstack: padding=12
-          54 button: onTap=action 6 background="clear" accessibilityLabel="Close" id="viewer-close"
-            53 image: image="xmark" foreground="white"
+      66 vstack: spacing=8 align="center" justify="start"
+        58 hstack: spacing=8 padding=12 justify="start"
+          54 button: onTap=action 5 background="clear" accessibilityLabel="Close" id="viewer-close"
+            53 image: image="xmark" foreground="#ffffff"
           55 spacer
-          56 text: text="3 of 3" foreground="white" id="viewer-title"
+          56 text: text="3 of 3" foreground="#ffffff" id="viewer-title"
           57 spacer
         59 spacer
-        65 hstack: padding=12
-          61 button: onTap=action 7 background="clear" accessibilityLabel="Previous" id="viewer-previous"
-            60 image: image="chevron.left" foreground="white"
+        65 hstack: spacing=8 padding=12 justify="start"
+          61 button: onTap=action 6 background="clear" accessibilityLabel="Previous" id="viewer-previous"
+            60 image: image="chevron.left" foreground="#ffffff"
           62 spacer
-          64 button: onTap=action 9 background="clear" accessibilityLabel="Next" id="viewer-next"
-            63 image: image="chevron.right" foreground="white"
--- send key ["left"]
+          64 button: onTap=action 7 background="clear" accessibilityLabel="Next" id="viewer-next"
+            63 image: image="chevron.right" foreground="#ffffff"
+-- tap viewer-previous
 state viewing = 2
 70 zstack
-  50 vstack: spacing=0 background="groupedBackground"
-    8 hstack: spacing=12 paddingH=16 paddingV=10
+  50 vstack: spacing=0 align="center" background="groupedBackground" justify="start"
+    8 hstack: spacing=12 paddingH=16 paddingV=10 justify="start"
       0 text: text="Shared media" font="headline" id="title"
       1 spacer
       5 conditional key false: condition=false
-      7 button: onTap=action 1 fontSize=13 fontWeight="medium" paddingH=12 paddingV=6 cornerRadius=8 pressScale=d3fef0a3d70a3d70a cursor="pointingHand" background="clear" foreground="accent" id="select"
+      7 button: fontSize=13 fontWeight="medium" paddingH=12 paddingV=6 cornerRadius=8 pressScale=d3fef0a3d70a3d70a cursor="pointingHand" onTap=action 1 background="clear" foreground="accent" id="select"
         6 text: text="Select" lineLimit=1
     9 segments: steps=["Media" "Files"] binding=$tab paddingBottom=8 id="tabs"
     42 conditional key true: condition=true
       30 scroll: geometryBinding=6 grow=1 id="media"
-        29 list: columns=3 spacing=2 rowSpacing=2 maxWidth="infinity" id="grid"
+        29 list: spacing=2 columns=3 maxWidth="infinity" id="grid"
           28 forEach: items=[{"id": 1 "kind": "photo"} {"id": 2 "kind": "video"} {"id": 3 "kind": "photo"}] key=null
             row key 1
               27 zstack: align="topTrailing" onTap=action 2 accessibilityLabel="Photo 1" id="tile-1"
@@ -196,38 +196,38 @@ state viewing = 2
                 26 conditional key false: condition=false
     49 conditional key false: condition=false
   69 conditional key true: condition=true
-    67 zstack: maxWidth="infinity" maxHeight="infinity" transition="fade" id="viewer"
-      51 rect: background="black" maxWidth="infinity" maxHeight="infinity"
+    67 zstack: maxWidth="infinity" maxHeight="infinity" transition="fade/0.2/linear" id="viewer"
+      51 rect: background="#000000" maxWidth="infinity" maxHeight="infinity"
       52 rect: background="#ca7272ff" width="100%" aspect=1 matchedGeometry="media-2" id="viewer-media"
-      66 vstack
-        58 hstack: padding=12
-          54 button: onTap=action 6 background="clear" accessibilityLabel="Close" id="viewer-close"
-            53 image: image="xmark" foreground="white"
+      66 vstack: spacing=8 align="center" justify="start"
+        58 hstack: spacing=8 padding=12 justify="start"
+          54 button: onTap=action 5 background="clear" accessibilityLabel="Close" id="viewer-close"
+            53 image: image="xmark" foreground="#ffffff"
           55 spacer
-          56 text: text="2 of 3" foreground="white" id="viewer-title"
+          56 text: text="2 of 3" foreground="#ffffff" id="viewer-title"
           57 spacer
         59 spacer
-        65 hstack: padding=12
-          61 button: onTap=action 7 background="clear" accessibilityLabel="Previous" id="viewer-previous"
-            60 image: image="chevron.left" foreground="white"
+        65 hstack: spacing=8 padding=12 justify="start"
+          61 button: onTap=action 6 background="clear" accessibilityLabel="Previous" id="viewer-previous"
+            60 image: image="chevron.left" foreground="#ffffff"
           62 spacer
-          64 button: onTap=action 9 background="clear" accessibilityLabel="Next" id="viewer-next"
-            63 image: image="chevron.right" foreground="white"
--- send key ["escape"]
+          64 button: onTap=action 7 background="clear" accessibilityLabel="Next" id="viewer-next"
+            63 image: image="chevron.right" foreground="#ffffff"
+-- tap viewer-close
 state viewing = 0
 animation d3fd3333333333333
 70 zstack
-  50 vstack: spacing=0 background="groupedBackground"
-    8 hstack: spacing=12 paddingH=16 paddingV=10
+  50 vstack: spacing=0 align="center" background="groupedBackground" justify="start"
+    8 hstack: spacing=12 paddingH=16 paddingV=10 justify="start"
       0 text: text="Shared media" font="headline" id="title"
       1 spacer
       5 conditional key false: condition=false
-      7 button: onTap=action 1 fontSize=13 fontWeight="medium" paddingH=12 paddingV=6 cornerRadius=8 pressScale=d3fef0a3d70a3d70a cursor="pointingHand" background="clear" foreground="accent" id="select"
+      7 button: fontSize=13 fontWeight="medium" paddingH=12 paddingV=6 cornerRadius=8 pressScale=d3fef0a3d70a3d70a cursor="pointingHand" onTap=action 1 background="clear" foreground="accent" id="select"
         6 text: text="Select" lineLimit=1
     9 segments: steps=["Media" "Files"] binding=$tab paddingBottom=8 id="tabs"
     42 conditional key true: condition=true
       30 scroll: geometryBinding=6 grow=1 id="media"
-        29 list: columns=3 spacing=2 rowSpacing=2 maxWidth="infinity" id="grid"
+        29 list: spacing=2 columns=3 maxWidth="infinity" id="grid"
           28 forEach: items=[{"id": 1 "kind": "photo"} {"id": 2 "kind": "video"} {"id": 3 "kind": "photo"}] key=null
             row key 1
               27 zstack: align="topTrailing" onTap=action 2 accessibilityLabel="Photo 1" id="tile-1"
@@ -252,17 +252,17 @@ animation d3fd3333333333333
 -- set tab 1
 state tab = 1
 70 zstack
-  50 vstack: spacing=0 background="groupedBackground"
-    8 hstack: spacing=12 paddingH=16 paddingV=10
+  50 vstack: spacing=0 align="center" background="groupedBackground" justify="start"
+    8 hstack: spacing=12 paddingH=16 paddingV=10 justify="start"
       0 text: text="Shared media" font="headline" id="title"
       1 spacer
       5 conditional key false: condition=false
-      7 button: onTap=action 1 fontSize=13 fontWeight="medium" paddingH=12 paddingV=6 cornerRadius=8 pressScale=d3fef0a3d70a3d70a cursor="pointingHand" background="clear" foreground="accent" id="select"
+      7 button: fontSize=13 fontWeight="medium" paddingH=12 paddingV=6 cornerRadius=8 pressScale=d3fef0a3d70a3d70a cursor="pointingHand" onTap=action 1 background="clear" foreground="accent" id="select"
         6 text: text="Select" lineLimit=1
     9 segments: steps=["Media" "Files"] binding=$tab paddingBottom=8 id="tabs"
     42 conditional key false: condition=false
       40 scroll: grow=1 id="files"
-        39 list: spacing=0
+        39 list
           38 forEach: items=[] key=null
     49 conditional key false: condition=false
   69 conditional key false: condition=false

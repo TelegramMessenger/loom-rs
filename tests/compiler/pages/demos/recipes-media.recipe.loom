@@ -1,0 +1,202 @@
+// converted
+extern color accent, card, groupedBackground, red, secondary, surface
+extern font caption, headline
+extern image checkmark, xmark
+
+type Item { id: int, hue: number, video: bool, duration: string }
+type File { id: int, name: string, size: string }
+
+func columns(width: number) -> int = width >= 800 ? 5 : width >= 500 ? 4 : 3
+
+component Tile(it: Item, selecting: bool, selected: [int], viewing: int) {
+    event open(id: int)
+    event toggle(id: int)
+
+    ZStack(alignment: .topTrailing) {
+        if viewing != it.id {
+            Rectangle()
+                .fill(color(h: it.hue, s: 0.45, l: 0.62))
+                .frame(width: 100%)
+                .aspect(1)
+                .matchedGeometry("media-\(it.id)")
+        } else {
+            Rectangle().fill(.surface).frame(width: 100%).aspect(1)
+        }
+        if it.video {
+            VStack(spacing: 8) {
+                Spacer()
+                Text(it.duration)
+                    .font(.caption, weight: .bold)
+                    .foreground(.white)
+                    .padding(h: 5, v: 1)
+                    .background(.black.opacity(0.5))
+                    .cornerRadius(6)
+                    .margin(4)
+            }.fillWidth().fillHeight()
+        }
+        if selecting {
+            ZStack {
+                Circle()
+                    .fill(selected.contains(it.id) ? .accent : .black.opacity(0.25))
+                    .border(.white, 1.5)
+                if selected.contains(it.id) {
+                    Image(.checkmark).foreground(.white).frame(width: 10, height: 10)
+                }
+            }.frame(width: 22, height: 22).margin(6)
+        }
+    }
+    .onTap {
+        if selecting {
+            emit toggle(it.id)
+        } else {
+            emit open(it.id)
+        }
+    }
+    .accessibility(it.video ? "Video \(it.id)" : "Photo \(it.id)")
+    .id("tile-\(it.id)")
+}
+
+component RecipesMediaRecipe {
+    event delete(selected: [int])
+    event forward(selected: [int])
+    state items: [Item] = []
+    state files: [File] = []
+    state tab = 0
+    state selecting = false
+    state selected: [int] = []
+    state viewing = 0
+    state size = Frame(width: 0, height: 0)
+    func toggle(id: int) {
+        selected = selected.contains(id) ? selected.filter(x => x != id) : selected + [id]
+    }
+    func open(id: int) { withAnimation(.ease(0.3)) { viewing = id } }
+    func step(by: int) { viewing = clamp(viewing + by, 1, items.count()) }
+
+    ZStack {
+        VStack(alignment: .center) {
+            HStack(spacing: 12) {
+                Text(selecting ? "\(selected.count()) selected" : "Shared media")
+                    .font(.headline)
+                    .id("title")
+                Spacer()
+                if selecting {
+                    Button(selected.count() == items.count() ? "Deselect all" : "Select all")
+                        .onTap {
+                            selected = selected.count() == items.count()
+                                ? []
+                                : items.map(it => it.id)
+                        }
+                        .background(.clear)
+                        .foreground(.accent)
+                        .id("select-all")
+                }
+                Button(selecting ? "Done" : "Select")
+                    .onTap {
+                        withAnimation(.ease(0.25)) {
+                            selecting = !selecting
+                            selected = []
+                        }
+                    }
+                    .background(.clear)
+                    .foreground(.accent)
+                    .id("select")
+            }.padding(h: 16, v: 10)
+            Segments($tab) {
+                Option(0) { Text("Media") }
+                Option(1) { Text("Files") }
+            }.padding(bottom: 8).id("tabs")
+            if tab == 0 {
+                ScrollView {
+                    List(spacing: 2, columns: columns(size.width)) {
+                        for it in items key it.id {
+                            Tile(it: it, selecting: selecting, selected: selected, viewing: viewing)
+                                .onOpen { id => open(id) }
+                                .onToggle { id => toggle(id) }
+                        }
+                    }.fillWidth().id("grid")
+                }.geometry($size).grow().id("media")
+            } else {
+                ScrollView {
+                    List {
+                        for f in files key f.id {
+                            HStack(spacing: 12) {
+                                Image("doc.fill").foreground(.accent).frame(width: 28, height: 28)
+                                VStack(spacing: 2) {
+                                    Text(f.name)
+                                    Text(f.size).font(.caption).foreground(.secondary)
+                                }
+                                Spacer()
+                            }.padding(h: 16, v: 8).fillWidth().id("file-\(f.id)")
+                        }
+                    }
+                }.grow().id("files")
+            }
+            if selecting && selected.count() > 0 {
+                HStack(spacing: 12) {
+                    Button("Forward").onTap { emit forward(selected) }.grow().id("forward")
+                    Button("Delete")
+                        .onTap {
+                            emit delete(selected)
+                            withAnimation(.ease(0.25)) {
+                                selecting = false
+                                selected = []
+                            }
+                        }
+                        .background(.red)
+                        .grow()
+                        .id("delete")
+                }
+                .padding(12)
+                .background(.card)
+                .transition(.slide(.bottom, by: 12) + .fade, out: .fade, .easeOut(0.25))
+                .id("actions")
+            }
+        }.background(.groupedBackground)
+        if viewing != 0 {
+            ZStack {
+                Rectangle().fill(.black).fillWidth().fillHeight()
+                Rectangle()
+                    .fill(
+                        color(
+                            h: items.filter(it => it.id == viewing).first()?.hue ?? 0,
+                            s: 0.45,
+                            l: 0.62
+                        )
+                    )
+                    .frame(width: 100%)
+                    .aspect(1)
+                    .matchedGeometry("media-\(viewing)")
+                    .id("viewer-media")
+                VStack(spacing: 8, alignment: .center) {
+                    HStack(spacing: 8) {
+                        Button { Image(.xmark).foreground(.white) }
+                            .onTap { withAnimation(.ease(0.3)) { viewing = 0 } }
+                            .background(.clear)
+                            .accessibility("Close")
+                            .id("viewer-close")
+                        Spacer()
+                        Text("\(viewing) of \(items.count())").foreground(.white).id("viewer-title")
+                        Spacer()
+                    }.padding(12)
+                    Spacer()
+                    HStack(spacing: 8) {
+                        Button { Image("chevron.left").foreground(.white) }
+                            .onTap { step(-1) }
+                            .background(.clear)
+                            .accessibility("Previous")
+                            .id("viewer-previous")
+                        Spacer()
+                        Button { Image("chevron.right").foreground(.white) }
+                            .onTap { step(1) }
+                            .background(.clear)
+                            .accessibility("Next")
+                            .id("viewer-next")
+                    }.padding(12)
+                }
+            }.fillWidth().fillHeight().transition(.fade, .linear(0.2)).id("viewer")
+        }
+    }
+    .onKey("Escape", when: viewing != 0) { withAnimation(.ease(0.3)) { viewing = 0 } }
+    .onKey("Left", when: viewing != 0) { step(-1) }
+    .onKey("Right", when: viewing != 0) { step(1) }
+}

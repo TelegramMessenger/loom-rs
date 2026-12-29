@@ -1089,7 +1089,11 @@ fn drawn_alike(behind: &View, plainly: &View, more: u64) -> Result<usize, String
         }
         let (f, g) = (al.exact_frame(x.item), bl.exact_frame(y.item));
         let shown = al.frame(x.item) == bl.frame(y.item);
-        if f != g || !shown || al.extent(x.item) != bl.extent(y.item) || al.sticky(x.item) != bl.sticky(y.item) {
+        if f != g
+            || !shown
+            || al.extent(x.item) != bl.extent(y.item)
+            || stuck(behind, x.item, more) != stuck(plainly, y.item, 0)
+        {
             return Err(format!("item {k} is at {f:?}, without the if at {g:?}"));
         }
         if plain(at.look(x)) != plain(bt.look(y)) {
@@ -1097,6 +1101,11 @@ fn drawn_alike(behind: &View, plainly: &View, more: u64) -> Result<usize, String
         }
     }
     Ok(bt.entries().len())
+}
+
+fn stuck(view: &View, item: u32, more: u64) -> Option<(u64, f64, f64)> {
+    let first = view.items().id(view.items().root()) + more;
+    view.layout().unwrap().sticky(item).map(|s| (s.scroll - first, s.inset, s.limit))
 }
 
 fn said(view: &mut View, more: u64) -> Vec<String> {

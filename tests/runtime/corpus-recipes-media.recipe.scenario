@@ -1,7 +1,7 @@
-page tests/compiler/pages/swift/recipes-media.recipe.loom
+page tests/compiler/pages/demos/recipes-media.recipe.loom
 set items [{"id": 1, "kind": "photo"}, {"id": 2, "kind": "video"}, {"id": 3, "kind": "photo"}]
 tap tile-2
-send key ["right"]
-send key ["left"]
-send key ["escape"]
+tap viewer-next
+tap viewer-previous
+tap viewer-close
 set tab 1

@@ -417,6 +417,7 @@ fn every_page_has_a_contract() {
         }
     }
     let folders = [
+        "compiler/pages/demos",
         "compiler/pages/edge",
         "compiler/pages/swift",
         "runtime/pages",

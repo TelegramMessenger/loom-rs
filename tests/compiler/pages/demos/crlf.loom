@@ -1,0 +1,8 @@
+// converted
+let a = 1
+let b = """x
+y"""
+
+component Crlf {
+    Text("\(a)")
+}

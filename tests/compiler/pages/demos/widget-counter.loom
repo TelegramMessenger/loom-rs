@@ -1,0 +1,29 @@
+// converted
+extern color secondary, surface
+extern font largeTitle, title
+
+extern library host {
+    action share(text: string)
+}
+
+component WidgetCounter(step: int = 1) {
+    state count = 0
+
+    VStack(spacing: 12) {
+        HStack(spacing: 8) {
+            Text("Counter").font(.title)
+            Spacer()
+            Text("step \(step)").foreground(.secondary).id("step")
+        }
+        Text("\(count)").font(.largeTitle).id("value")
+        HStack(spacing: 8) {
+            Button("−").onTap { count -= step }.id("minus")
+            Button("+").onTap { count += step }.id("plus")
+            Spacer()
+            Button("Share")
+                .onTap { host.share("Counter: \(count)") }
+                .id("share")
+                .disabled(count == 0)
+        }
+    }.justify(.center).padding(16).background(.surface)
+}

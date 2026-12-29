@@ -1,0 +1,95 @@
+// converted
+extern color accent, accentText, card, green, secondary, separator, surface, text
+extern font largeTitle
+extern image checkmark, xmark
+
+type Todo { id: int, text: string, done: bool }
+
+component DemosTodo {
+    state draft = ""
+    state filter = "all"
+    state todos = [
+        Todo(id: 1, text: "Ship Loom prototype", done: true),
+        Todo(id: 2, text: "Benchmark against AppKit views", done: true),
+        Todo(id: 3, text: "Open .loom files from chat", done: false),
+        Todo(id: 4, text: "Move a real screen to Loom", done: false)
+    ]
+    state nextId = 5
+
+    VStack(spacing: 12) {
+        HStack(spacing: 8) {
+            Text("Todo").font(.largeTitle)
+            Spacer()
+            Text("\(todos.filter(item => item.done == false).count()) left").foreground(.secondary)
+        }
+        HStack(spacing: 8) {
+            TextField($draft, placeholder: "What needs to be done?").onSubmit {
+                if draft.trim() != "" {
+                    todos.append(Todo(id: nextId, text: draft, done: false))
+                    nextId += 1
+                    draft = ""
+                }
+            }
+            Button("Add")
+                .onTap {
+                    if draft.trim() != "" {
+                        withAnimation(.ease(0.25)) {
+                            todos.append(Todo(id: nextId, text: draft, done: false))
+                        }
+                        nextId += 1
+                        draft = ""
+                    }
+                }
+                .padding(h: 14, v: 6)
+                .background(draft.trim() == "" ? .surface : .accent)
+                .foreground(draft.trim() == "" ? .secondary : .accentText)
+                .cornerRadius(8)
+        }
+        HStack(spacing: 6) {
+            for f in ["all", "active", "done"] {
+                Text(f)
+                    .padding(h: 10, v: 4)
+                    .background(filter == f ? .accent : .surface)
+                    .foreground(filter == f ? .accentText : .text)
+                    .cornerRadius(12)
+                    .onTap { filter = f }
+            }
+        }
+        ScrollView {
+            VStack(spacing: 6, alignment: .center) {
+                for t, i in todos key t.id {
+                    if filter == "all" || filter == "done" == t.done {
+                        HStack(spacing: 10) {
+                            ZStack {
+                                Circle()
+                                    .frame(width: 22, height: 22)
+                                    .border(t.done ? .green : .separator, 2)
+                                if t.done {
+                                    Image(.checkmark)
+                                        .frame(width: 12, height: 12)
+                                        .foreground(.green)
+                                        .transition(
+                                            .scale(from: 0.6) + .fade,
+                                            out: .fade,
+                                            .easeOut(0.3)
+                                        )
+                                }
+                            }.onTap { withAnimation(.ease(0.2)) { todos[i].done = !t.done } }
+                            Text(spans: [Span(text: t.text, strikethrough: t.done)])
+                                .foreground(t.done ? .secondary : .text)
+                            Spacer()
+                            Image(.xmark)
+                                .frame(width: 12, height: 12)
+                                .foreground(.secondary)
+                                .onTap { withAnimation(.ease(0.25)) { todos.remove(at: i) } }
+                        }
+                        .padding(10)
+                        .background(.card)
+                        .cornerRadius(10)
+                        .transition(.slide(.bottom, by: 12) + .fade, out: .fade, .easeOut(0.25))
+                    }
+                }
+            }
+        }.fillHeight()
+    }.padding(16).background(.surface)
+}

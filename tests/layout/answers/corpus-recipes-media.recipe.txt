@@ -109,7 +109,7 @@ animation d3fd3333333333333
           62 spacer: 40 778 320 0
           64 button: 368 768 20 20
             63 image: 368 768 20 20
--- send key ["right"]
+-- tap viewer-next
 state viewing = 3
 70 zstack: 0 0 400 800
   50 vstack: 0 0 400 799.6
@@ -161,7 +161,7 @@ state viewing = 3
           62 spacer: 40 778 320 0
           64 button: 368 768 20 20
             63 image: 368 768 20 20
--- send key ["left"]
+-- tap viewer-previous
 state viewing = 2
 70 zstack: 0 0 400 800
   50 vstack: 0 0 400 799.6
@@ -213,7 +213,7 @@ state viewing = 2
           62 spacer: 40 778 320 0
           64 button: 368 768 20 20
             63 image: 368 768 20 20
--- send key ["escape"]
+-- tap viewer-close
 state viewing = 0
 animation d3fd3333333333333
 70 zstack: 0 0 400 800

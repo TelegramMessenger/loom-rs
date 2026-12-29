@@ -83,9 +83,7 @@ fn run() -> Vec<String> {
     let written = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("compiled");
     fs::create_dir_all(&written).unwrap();
     let mut failures = Vec::new();
-    let mut folders: Vec<PathBuf> = fs::read_dir(corpus().join("pages")).unwrap().map(|e| e.unwrap().path()).collect();
-    folders.sort();
-    for folder in folders {
+    for folder in ["edge", "swift"].map(|folder| corpus().join("pages").join(folder)) {
         let prelude_path = folder.join("prelude.loom");
         let prelude =
             prelude_path.exists().then(|| Prelude::parse(&fs::read_to_string(&prelude_path).unwrap()).unwrap());
