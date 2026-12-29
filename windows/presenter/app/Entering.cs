@@ -551,13 +551,9 @@ namespace Loom
             Log("a page opened by a click, before any key");
             var given = new List<(FocusInputDeviceKind Device, bool Again)>();
             Ui(() => _window.Root.GettingFocus += (_, e) => given.Add((e.InputDevice, e.OldFocusedElement == null)));
+            TouchNothing();
             Arrive(Asking, false, asks: "second");
-            if (Ui(() => given.Count == 0 || given.Any(x => x.Device == FocusInputDeviceKind.Keyboard)))
-            {
-                Log($"skipped: XAML takes the last input for a key ({Ui(() => string.Join(", ", given))})");
-                return;
-            }
-
+            Right("XAML takes the last input for a pointer", Ui(() => given.Count > 0 && given.All(x => x.Device != FocusInputDeviceKind.Keyboard)), Ui(() => string.Join(", ", given)));
             Right("what the page asks for shows no ring", !Ringed(SecondTop), "it does");
             Expect("a click on another", () => Click(60, FirstTop + 18), "first");
 
@@ -576,6 +572,14 @@ namespace Loom
             Right("and what was clicked still has no ring", !Ringed(FirstTop), "it has");
             Ui(_other.Close);
             Expect("Return presses it", () => _input.Key(13), "first");
+        }
+
+        private void TouchNothing()
+        {
+            using var finger = new Fingers(_input, Fingers.Touch);
+            finger.Down(300, 400);
+            finger.Up();
+            Thread.Sleep(200);
         }
 
         private void Listening()
