@@ -47,7 +47,6 @@ impl Layout {
         if !self.active {
             return;
         }
-        let everything = everything || mem::take(&mut self.rescaled);
         self.stamp += 1;
         if self.tick == u32::MAX {
             self.tick = 0;
@@ -120,6 +119,7 @@ impl Layout {
             self.restructure(env, self.root);
         }
         let root = self.root;
+        let everything = mem::take(&mut self.rescaled) || everything;
         if everything {
             for i in 0..self.nodes.len() {
                 let n = &mut self.nodes[i];

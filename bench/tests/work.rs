@@ -6,6 +6,7 @@ use std::sync::Arc;
 use loom_bench::folder;
 use loom_bench::scenario::{Counts, Ways, libraries, script, time};
 use loom_compiler::next;
+use loom_page::drawing::Kind;
 use loom_page::host::NoHost;
 use loom_page::look::Theme;
 use loom_page::view::{Logic, View};
@@ -139,6 +140,34 @@ fn settled(rows: usize) -> View {
     }
     assert!(view.drawing().unwrap().entries().len() > rows);
     view
+}
+
+#[test]
+fn a_page_that_opens_measures_each_text_once_at_every_scale() {
+    let source = r#"
+component Page {
+    List {
+        VStack {
+            for i in range(20) { Text("Setting \(i)") }
+        }
+        for i in range(50_000) {
+            Text("Row \(i)").frame(height: 40)
+        }
+    }
+}
+"#;
+    let options = next::Options { component: Some("Page"), ..next::Options::default() };
+    let document = next::compile(source, &options).unwrap().document;
+    for scale in [1.0, 1.25, 1.5, 2.0] {
+        let mut view = View::with_host(Arc::new(Logic::prepare(&document)), document.clone(), Box::new(NoHost));
+        view.set_theme(Theme::default());
+        view.resize(400.0, 800.0, scale);
+        view.update(1.0);
+        let drawing = view.drawing().unwrap();
+        let texts = drawing.entries().iter().filter(|e| drawing.look(e).kind == Kind::Text).count() as u64;
+        assert!((30..100).contains(&texts), "{texts} texts at {scale}");
+        assert_eq!(view.work().texts, texts, "at {scale}");
+    }
 }
 
 #[test]

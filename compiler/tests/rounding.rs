@@ -303,12 +303,13 @@ component Page {
     }
 }
 
+fn all_frames(view: &View) -> Vec<Rect> {
+    let entries = view.drawing().unwrap().entries();
+    entries.iter().map(|e| view.layout().unwrap().exact_frame(e.item)).collect()
+}
+
 #[test]
 fn a_page_is_the_same_however_it_came_to_round_halves_up() {
-    let frames = |view: &View| -> Vec<Rect> {
-        let entries = view.drawing().unwrap().entries();
-        entries.iter().map(|e| view.layout().unwrap().exact_frame(e.item)).collect()
-    };
     let (mut moved, mut kept_rows) = (0, 0);
     for (path, document) in &documents() {
         for scale in [1.0, 1.25, 1.5] {
@@ -319,20 +320,84 @@ fn a_page_is_the_same_however_it_came_to_round_halves_up() {
                     kept_rows += 1;
                 }
             };
-            let up = frames(&view_with_halves_up(document, scale));
+            let up = all_frames(&view_with_halves_up(document, scale));
             let mut changed = view(document, 400.0, scale);
-            let down = frames(&changed);
+            let down = all_frames(&changed);
             changed.set_theme(Theme { halves_up: true, ..theme() });
             changed.update(1_750_000_000.0);
-            same(frames(&changed), &up);
+            same(all_frames(&changed), &up);
             moved += usize::from(down != up);
             changed.set_theme(theme());
             changed.update(1_750_000_000.0);
-            same(frames(&changed), &down);
+            same(all_frames(&changed), &down);
         }
     }
     assert!(moved > 10, "only {moved} pages moved");
     assert!(kept_rows < 10, "{kept_rows} pages kept rows that a new view doesn't build");
+}
+
+#[test]
+fn a_page_is_the_same_however_it_came_to_its_scale() {
+    let (mut moved, mut kept_rows) = (0, 0);
+    for (path, document) in &documents() {
+        for halves_up in [false, true] {
+            let fresh = if halves_up { view_with_halves_up(document, 1.5) } else { view(document, 400.0, 1.5) };
+            let mut changed = view(document, 400.0, 1.0);
+            let before = all_frames(&changed);
+            changed.resize(400.0, 800.0, 1.5);
+            changed.set_theme(Theme { halves_up, ..theme() });
+            changed.update(1_750_000_000.0);
+            let (now, fresh) = (all_frames(&changed), all_frames(&fresh));
+            if now.len() == fresh.len() {
+                assert!(now == fresh, "{}, halves up: {halves_up}", path.display());
+                moved += usize::from(before != now);
+            } else {
+                kept_rows += 1;
+            }
+        }
+    }
+    assert!(moved > 50, "only {moved} pages moved");
+    assert!(kept_rows < 10, "{kept_rows} pages kept rows that a new view doesn't build");
+}
+
+#[test]
+fn a_page_that_showed_nothing_while_its_scale_changed_is_laid_out_at_the_new_one() {
+    let document = page(
+        r#"component Page(shown: bool = false) {
+    if shown {
+        VStack(spacing: 3) {
+            Text("A text of some length").id("text")
+            Rectangle().frame(width: 34, height: 47).id("box")
+        }
+    }
+}"#,
+    );
+    let show = |view: &mut View, shown: bool| {
+        let slot = view.slot("shown").unwrap();
+        view.set(slot, Value::Bool(shown));
+    };
+    let at = 1_750_000_000.0;
+    let mut fresh = view(&document, 400.0, 1.5);
+    show(&mut fresh, true);
+    fresh.update(at);
+    for shown_before in [false, true] {
+        for with_theme in [false, true] {
+            let mut view = view(&document, 400.0, 1.0);
+            show(&mut view, shown_before);
+            view.update(at);
+            show(&mut view, false);
+            view.resize(400.0, 800.0, 1.5);
+            if with_theme {
+                view.set_theme(theme());
+            }
+            view.update(at);
+            show(&mut view, true);
+            view.update(at);
+            for id in ["text", "box"] {
+                assert_eq!(named(&view, id), named(&fresh, id), "{id}, before: {shown_before}, theme: {with_theme}");
+            }
+        }
+    }
 }
 
 #[test]
