@@ -21,9 +21,9 @@ fn run(args: &[&std::ffi::OsStr]) -> (bool, String, String) {
 #[test]
 fn writes_a_page_that_loads() {
     let folder = folder("writes");
-    fs::write(folder.join("modules/math.loom"), "export func twice(x: int) -> int = x * 2\n").unwrap();
+    fs::write(folder.join("modules/math.loom"), "// converted\nfunc twice(x: int) -> int = x * 2\n").unwrap();
     let page = folder.join("page.loom");
-    fs::write(&page, "import math from \"./modules/math.loom\"\nstate n = math.twice(2)\nText(\"\\(n)\")\n").unwrap();
+    fs::write(&page, "// converted\nimport \"./modules/math.loom\"\ncomponent Page {\n    state n = twice(2)\n    Text(\"\\(n)\")\n}\n").unwrap();
     let output = folder.join("out.loomp");
     let (ok, stdout, stderr) = run(&["--dump".as_ref(), page.as_os_str(), "-o".as_ref(), output.as_os_str()]);
     assert!(ok, "{stderr}");
@@ -36,20 +36,20 @@ fn writes_a_page_that_loads() {
 fn points_at_the_error() {
     let folder = folder("broken");
     let page = folder.join("broken.loom");
-    fs::write(&page, "title \"x\"\nstate n = 1\nButton(\"+\", n += )\n").unwrap();
+    fs::write(&page, "// converted\ncomponent Page {\n    let n = 1 + )\n    Text(\"\\(n)\")\n}\n").unwrap();
     let (ok, _, stderr) = run(&[page.as_os_str()]);
     assert!(!ok);
-    assert!(stderr.contains("broken.loom:3:15: error: "), "{stderr}");
-    assert!(stderr.contains("3 | Button(\"+\", n += )\n  |               ^"), "{stderr}");
+    assert!(stderr.contains("broken.loom:3:17: error: "), "{stderr}");
+    assert!(stderr.contains("3 |     let n = 1 + )\n  |                 ^"), "{stderr}");
     assert!(!folder.join("broken.loomp").exists());
 }
 
 #[test]
 fn keeps_modules_inside_the_source_folder() {
     let folder = folder("escape");
-    fs::write(folder.join("outside.loom"), "export let a = 1\n").unwrap();
+    fs::write(folder.join("outside.loom"), "// converted\nlet Outside = 1\n").unwrap();
     let page = folder.join("modules/page.loom");
-    fs::write(&page, "import x from \"../outside.loom\"\nText(\"a\")\n").unwrap();
+    fs::write(&page, "// converted\nimport \"../outside.loom\"\ncomponent Page { Text(\"\\(Outside)\") }\n").unwrap();
     let (ok, _, stderr) = run(&[page.as_os_str()]);
     assert!(!ok);
     assert!(stderr.contains("the module path leaves the source folder"), "{stderr}");
@@ -61,18 +61,20 @@ fn keeps_modules_inside_the_source_folder() {
 fn says_which_file_an_error_is_in() {
     let folder = folder("prelude");
     let prelude = folder.join("shared.loom");
-    fs::write(&prelude, "component Box(title) {\n    VStack {\n        Text(titel)\n    }\n}\n").unwrap();
-    fs::write(folder.join("modules/rows.loom"), "\n\nexport component Row(title) { Text(titel) }\n").unwrap();
+    fs::write(&prelude, "// converted\ncomponent Box(title: string) {\n    VStack {\n        Text(titel)\n    }\n}\n")
+        .unwrap();
+    fs::write(folder.join("modules/rows.loom"), "// converted\n\ncomponent Row(title: string) { Text(titel) }\n")
+        .unwrap();
     let page = folder.join("page.loom");
-    fs::write(&page, "Box(title: \"a\")\n").unwrap();
+    fs::write(&page, "// converted\ncomponent Page { Box(title: \"a\") }\n").unwrap();
     let (ok, _, stderr) = run(&["--prelude".as_ref(), prelude.as_os_str(), page.as_os_str()]);
     assert!(!ok);
-    assert!(stderr.contains("shared.loom:3:14: error: "), "{stderr}");
-    assert!(stderr.contains("3 |         Text(titel)"), "{stderr}");
-    fs::write(&page, "import rows from \"./modules/rows.loom\"\nrows.Row(title: \"a\")\n").unwrap();
+    assert!(stderr.contains("shared.loom:4:14: error: "), "{stderr}");
+    assert!(stderr.contains("4 |         Text(titel)"), "{stderr}");
+    fs::write(&page, "// converted\nimport \"./modules/rows.loom\"\ncomponent Page { Row(title: \"a\") }\n").unwrap();
     let (ok, _, stderr) = run(&[page.as_os_str()]);
     assert!(!ok);
-    assert!(stderr.contains("rows.loom:3:36: error: ") && !stderr.contains(r"\\?\"), "{stderr}");
+    assert!(stderr.contains("rows.loom:3:37: error: ") && !stderr.contains(r"\\?\"), "{stderr}");
 }
 
 #[test]
@@ -80,8 +82,11 @@ fn writes_the_contracts_of_several_pages() {
     let folder = folder("contracts");
     fs::create_dir_all(folder.join("pages")).unwrap();
     for name in ["a", "b"] {
-        fs::write(folder.join(format!("pages/{name}.loom")), format!("state {name} = 1\nText(\"\\({name})\")\n"))
-            .unwrap();
+        fs::write(
+            folder.join(format!("pages/{name}.loom")),
+            format!("// converted\ncomponent Page({name}: int = 1) {{ Text(\"\\({name})\") }}\n"),
+        )
+        .unwrap();
     }
     let out = folder.join("out");
     let pages = [folder.join("pages/a.loom"), folder.join("pages/b.loom")];
