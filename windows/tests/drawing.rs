@@ -1739,3 +1739,35 @@ fn a_view_that_comes_and_leaves_with_a_bounce_is_drawn_like_the_reference() {
     set_spring_way(SpringWay::Expression, 0);
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
+
+#[test]
+fn a_shadow_whose_color_goes_fades_out_and_leaves_no_visual() {
+    let mut failures = Vec::new();
+    for (kind, look) in SHADED_LOOKS.into_iter().enumerate() {
+        for (way, color) in [".black.opacity(on ? 0 : 0.25)", "on ? .clear : #1e88e580"].into_iter().enumerate() {
+            for scale in [1.0, 1.25, 1.5] {
+                let name = format!("fading shadow {kind}.{way}@{scale}");
+                let shadow = format!(".shadow({color}, radius: 12, y: 4)");
+                let [session, plain] =
+                    [&*shadow, ""].map(|shadow| open(&page_with_a_shadow(look, shadow), 200.0, 120.0, scale).unwrap());
+                leaves_no_visual(session, plain, &name, scale, &mut failures);
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn a_shadow_that_cannot_be_seen_gets_no_visual_while_its_radius_moves() {
+    for look in SHADED_LOOKS {
+        let shadow = ".shadow(.clear, radius: on ? 12 : 4, y: 4)";
+        let mut session = open(&page_with_a_shadow(look, shadow), 200.0, 120.0, 1.0).unwrap();
+        session.update(NOW).unwrap();
+        let before = (session.visual_count(), session.created_count());
+        session.set("on", &boolean(true)).unwrap();
+        session.update(NOW + 1.0).unwrap();
+        session.seek(NOW + 1.5).unwrap();
+        assert_eq!((session.visual_count(), session.created_count()), before, "{look}");
+        assert_eq!(session.next(), f64::INFINITY, "{look}");
+    }
+}

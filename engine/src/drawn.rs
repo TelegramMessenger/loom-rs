@@ -7,9 +7,9 @@ use std::rc::Rc;
 use loom_page::Value;
 use loom_page::curve::Shape;
 use loom_page::drawing::{
-    Align, CHANGE_ADDED, CHANGE_CHILDREN, CHANGE_CONTENT, CHANGE_FRAME, CHANGE_LIFT, CHANGE_STYLE, Content,
-    ControlKind, Drawing, Entry, Fit, GradientKind, Kind, LineEnd, LineJoin, Look, Run, Style, SwipeAction, Text,
-    Truncation,
+    Align, CHANGE_ADDED, CHANGE_CHILDREN, CHANGE_CONTENT, CHANGE_FRAME, CHANGE_LIFT, CHANGE_SHADE, CHANGE_STYLE,
+    Content, ControlKind, Drawing, Entry, Fit, GradientKind, Kind, LineEnd, LineJoin, Look, Run, Style, SwipeAction,
+    Text, Truncation,
 };
 use loom_page::keyframes::Track;
 use loom_page::layout::{Layout, Lift, Rect};
@@ -809,7 +809,7 @@ impl Moment<'_> {
 }
 
 fn change(at: u32, what: u32) -> LoomChange {
-    let what = if what & CHANGE_LIFT != 0 { (what & !CHANGE_LIFT) | CHANGE_STYLE } else { what };
+    let what = if what & CHANGE_LIFT != 0 { what | CHANGE_STYLE } else { what } & !(CHANGE_LIFT | CHANGE_SHADE);
     LoomChange { index: at, what: if what & CHANGE_ADDED != 0 { CHANGE_ADDED } else { what } }
 }
 

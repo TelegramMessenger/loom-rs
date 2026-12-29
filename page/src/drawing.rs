@@ -20,6 +20,7 @@ pub const CHANGE_CONTENT: u32 = 8;
 pub const CHANGE_ANIMATIONS: u32 = 16;
 pub const CHANGE_CHILDREN: u32 = 32;
 pub const CHANGE_LIFT: u32 = 64;
+pub const CHANGE_SHADE: u32 = 128;
 const INSERTED: usize = 16;
 
 pub const IS_DISABLED: u32 = 2;

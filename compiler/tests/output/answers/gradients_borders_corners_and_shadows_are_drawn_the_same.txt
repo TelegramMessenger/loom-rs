@@ -29,4 +29,4 @@
 0 0, 400 x 600 Group: corners [0.0, 4.0, 0.0, 9.0]
 
 == the drawing of Rectangle().background(.card).shadow(#00000080, radius: 9, x: 1, y: 2)
-0 0, 400 x 600 Group: background #ff070707, shadow #80000000 opacity 1 radius 9 x 1 y 2
+0 0, 400 x 600 Group: background #ff070707, shadow #ff000000 opacity 0.501960784314 radius 9 x 1 y 2

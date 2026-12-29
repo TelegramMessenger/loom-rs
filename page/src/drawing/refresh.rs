@@ -3,14 +3,24 @@ use std::rc::Rc;
 
 use super::describe::{Describer, FONT_KEYS, Props, placed, styling, takes_focus};
 use super::{
-    Animated, CHANGE_ADDED, CHANGE_ANIMATIONS, CHANGE_CONTENT, CHANGE_FRAME, CHANGE_LIFT, CHANGE_STYLE, Content,
-    Context, Drawing, FIXES_ROW, HAS_WORDS, IS_FOCUSED, IS_PASSED, IS_QUIET, IS_STOP, Kind, Parting, Shared, Slot,
-    Style, TAB_PASSES, TAKES_FOCUS, TAKES_OWN, direction_of, empty, is_visual, layout_of, next_layout,
+    Animated, CHANGE_ADDED, CHANGE_ANIMATIONS, CHANGE_CONTENT, CHANGE_FRAME, CHANGE_LIFT, CHANGE_SHADE, CHANGE_STYLE,
+    Content, Context, Drawing, FIXES_ROW, HAS_WORDS, IS_FOCUSED, IS_PASSED, IS_QUIET, IS_STOP, Kind, Parting, Shared,
+    Slot, Style, TAB_PASSES, TAKES_FOCUS, TAKES_OWN, direction_of, empty, is_visual, layout_of, next_layout,
 };
 use crate::items::{ADDED, CHILDREN, FIXED, Items, NO_ITEM, PROPS};
 use crate::layout::Layout;
 use crate::look::{FontSpec, Theme};
 use crate::{Document, NodeKind, PropKey, PropValue, Value};
+
+fn shade(old: Option<&Style>, new: Option<&mut Style>) -> u32 {
+    let old = old.and_then(|style| style.shadow.as_deref());
+    let new = new.and_then(|style| style.shadow.as_deref_mut());
+    let (Some(old), Some(new)) = (old, new) else { return 0 };
+    if new.opacity == 0.0 {
+        new.color = old.color;
+    }
+    if new.color == old.color { 0 } else { CHANGE_SHADE }
+}
 
 impl Drawing {
     pub fn update(&mut self, document: &Document, items: &Items, theme: &Theme, everything: bool) {
@@ -307,8 +317,9 @@ impl Drawing {
                             slot.replaced = true;
                             *structure = true;
                         } else {
+                            let shade = shade(old.style.as_deref(), new.style.as_deref_mut());
                             if old.style != new.style {
-                                slot.pending |= CHANGE_STYLE;
+                                slot.pending |= CHANGE_STYLE | shade;
                             }
                             if !same_content
                                 || old.flags != new.flags
@@ -475,7 +486,7 @@ impl Drawing {
             self.refreshed.push(item);
             return true;
         }
-        let style = if only_placed {
+        let mut style = if only_placed {
             let mut style = Style::default();
             placed(&mut style, document, items, item, turned);
             style
@@ -493,8 +504,9 @@ impl Drawing {
             .style(node.kind, look.kind)
         };
         let old = look.style.as_deref();
+        let shade = shade(old, Some(&mut style));
         if old.map_or(style != Style::default(), |o| *o != style) {
-            slot.pending |= CHANGE_STYLE;
+            slot.pending |= CHANGE_STYLE | shade;
             match &mut look.style {
                 Some(b) if style != Style::default() => **b = style,
                 _ => look.style = (style != Style::default()).then(|| Box::new(style)),

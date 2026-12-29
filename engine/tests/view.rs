@@ -333,6 +333,307 @@ HStack {{ }}.frame(width: 40, height: 20){more}.shadow({shadow}).animation(durat
     }
 }
 
+fn told(update: &LoomUpdate) -> Vec<LoomChangeFlags> {
+    unsafe { core::slice::from_raw_parts(update.changes, update.change_count) }.iter().map(|c| c.what).collect()
+}
+
+fn shadow(update: &LoomUpdate) -> (u32, f64, Vec<(f64, f64)>) {
+    unsafe {
+        let items = core::slice::from_raw_parts(update.items, update.item_count);
+        let item = items.iter().find(|i| i.style.as_ref().is_some_and(|s| !s.shadow.is_null())).unwrap();
+        let runs = animations(item).iter().filter(|a| a.property == LOOM_PROPERTY_SHADOW);
+        let runs = runs.map(|a| core::slice::from_raw_parts(a.keys, a.key_count));
+        let ends = runs.map(|keys| (keys[0].value[0], keys[keys.len() - 1].value[0])).collect();
+        let shadow = &*(*item.style).shadow;
+        (shadow.color, shadow.opacity, ends)
+    }
+}
+
+#[test]
+fn a_shadow_of_another_color_changes_at_once() {
+    const RED: u32 = 0xffe5_3935;
+    const BLUE: u32 = 0xff1e_88e5;
+    const WEAK: f64 = 64.0 / 255.0;
+    type Step = (f64, i64, u32, f64, Option<(f64, f64)>, f64);
+    let never = f64::INFINITY;
+    let cases: [(&str, &[Step]); 7] = [
+        ("strong red to weak blue", &[(2.0, 1, BLUE, WEAK, None, never)]),
+        ("weak blue to strong red", &[(2.0, 1, BLUE, WEAK, None, never), (3.0, 0, RED, 1.0, None, never)]),
+        ("another radius too", &[(2.0, 2, BLUE, WEAK, Some((WEAK, WEAK)), never)]),
+        (
+            "nothing to blue",
+            &[(2.0, 3, RED, 0.0, Some((1.0, 0.0)), 3.0), (4.0, 1, BLUE, WEAK, Some((0.0, WEAK)), never)],
+        ),
+        ("blue while red fades", &[(2.0, 3, RED, 0.0, Some((1.0, 0.0)), 3.0), (2.5, 1, BLUE, WEAK, None, never)]),
+        ("as weak in blue", &[(2.0, 4, RED, WEAK, Some((1.0, WEAK)), never), (2.5, 1, BLUE, WEAK, None, never)]),
+        (
+            "red again half way",
+            &[(2.0, 3, RED, 0.0, Some((1.0, 0.0)), 3.0), (2.5, 0, RED, 1.0, Some((0.5, 1.0)), never)],
+        ),
+    ];
+    for (name, steps) in cases {
+        let page = compiled(
+            "component Page {
+    state n = 0
+    let colors: [color] = [#e53935, #1e88e540, #1e88e540, .clear, #e5393540]
+    public func turn(to: int) { n = to }
+    HStack()
+        .frame(width: 40, height: 20)
+        .shadow(colors.at(n) ?? .clear, radius: n == 2 ? 12 : 6)
+        .animation(.linear(1), for: .all)
+}",
+        );
+        let woken = Cell::new(0);
+        let app = app(&woken, &[]);
+        let mut view = ptr::null_mut();
+        unsafe {
+            assert_eq!(loom_view_create(LOOM_INTERFACE, page, &app, &mut view), LOOM_OK, "{}", error());
+            loom_page_free(page);
+            assert_eq!(shadow(update(view, 1.0)), (RED, 1.0, vec![]), "{name}");
+            let mut moved = false;
+            for &(now, n, color, opacity, run, next) in steps {
+                assert_eq!(loom_view_send(view, now, text("turn"), &int(n), 1), LOOM_OK);
+                let update = update(view, now);
+                assert_eq!(
+                    (shadow(update), update.next),
+                    ((color, opacity, Vec::from_iter(run)), next),
+                    "{name}, {now}"
+                );
+                let moves = run.is_some();
+                let plays = if moves || moved { LOOM_CHANGE_ANIMATIONS } else { 0 };
+                assert_eq!(told(update), [LOOM_CHANGE_STYLE | plays], "{name}, {now}");
+                moved = moves;
+            }
+            loom_view_free(view);
+        }
+    }
+}
+
+#[test]
+fn another_color_leaves_the_glide_of_a_shadow_alone() {
+    let page = compiled(
+        "component Page {
+    state n = 0
+    state on = false
+    public func turn() { on = !on }
+    public func recolor() { n += 1 }
+    HStack()
+        .frame(width: 40, height: 20)
+        .shadow(n % 2 == 0 ? #e5393540 : #1e88e580, radius: on ? 12 : 0)
+        .animation(.linear(0.5).delay(0.3), for: .all)
+}",
+    );
+    let woken = Cell::new(0);
+    let app = app(&woken, &[]);
+    let mut view = ptr::null_mut();
+    let glide = |update: &LoomUpdate| unsafe {
+        let items = core::slice::from_raw_parts(update.items, update.item_count);
+        let mut runs = items.iter().flat_map(|i| animations(i)).filter(|a| a.property == LOOM_PROPERTY_SHADOW);
+        let run = runs.next().unwrap();
+        assert!(runs.next().is_none());
+        let [first, last] = keys(run) else { panic!("{} keys", run.key_count) };
+        (run.id, run.start, run.duration, [first.value[..2].to_vec(), last.value[..2].to_vec()])
+    };
+    unsafe {
+        assert_eq!(loom_view_create(LOOM_INTERFACE, page, &app, &mut view), LOOM_OK, "{}", error());
+        loom_page_free(page);
+        update(view, 1.0);
+        assert_eq!(loom_view_send(view, 2.0, text("turn"), ptr::null(), 0), LOOM_OK);
+        let mut last = glide(update(view, 2.0)).0;
+        for (now, strength) in [(2.2, 128.0), (2.4, 64.0), (2.6, 128.0), (2.7, 64.0)] {
+            assert_eq!(loom_view_send(view, now, text("recolor"), ptr::null(), 0), LOOM_OK);
+            let opacity = strength / 255.0;
+            let update = update(view, now);
+            assert_eq!(told(update), [LOOM_CHANGE_STYLE | LOOM_CHANGE_ANIMATIONS], "{now}");
+            let (id, start, duration, keys) = glide(update);
+            assert_eq!((start, duration, keys), (2.3, 0.5, [vec![opacity, 0.0], vec![opacity, 12.0]]), "{now}");
+            assert_ne!(id, last, "{now}: the app hears of the other strength");
+            last = id;
+        }
+        loom_view_free(view);
+    }
+}
+
+#[test]
+fn a_shadow_that_goes_before_its_delay_is_over_never_plays() {
+    let page = compiled(
+        "component Page {
+    state on = false
+    public func turn() { on = !on }
+    HStack()
+        .frame(width: 40, height: 20)
+        .shadow(on ? #10203080 : .clear, radius: 6)
+        .animation(.linear(1).delay(0.5), for: .all)
+}",
+    );
+    let woken = Cell::new(0);
+    let app = app(&woken, &[]);
+    let mut view = ptr::null_mut();
+    unsafe {
+        assert_eq!(loom_view_create(LOOM_INTERFACE, page, &app, &mut view), LOOM_OK, "{}", error());
+        loom_page_free(page);
+        update(view, 1.0);
+        assert_eq!(loom_view_send(view, 2.0, text("turn"), ptr::null(), 0), LOOM_OK);
+        assert_eq!(shadow(update(view, 2.0)).2, [(0.0, 128.0 / 255.0)]);
+        assert_eq!(loom_view_send(view, 2.2, text("turn"), ptr::null(), 0), LOOM_OK);
+        let update = update(view, 2.2);
+        let (_, opacity, runs) = shadow(update);
+        assert_eq!((opacity, runs, update.next), (0.0, vec![], f64::INFINITY));
+        assert_eq!(told(update), [LOOM_CHANGE_STYLE | LOOM_CHANGE_ANIMATIONS]);
+        loom_view_free(view);
+    }
+}
+
+#[test]
+fn a_shadow_that_cannot_be_seen_plays_nothing() {
+    let page = compiled(
+        "component Page {
+    state on = false
+    public func turn() { on = !on }
+    VStack {
+        HStack().frame(width: 40, height: 20).shadow(.clear, radius: on ? 12 : 0).animation(.linear(1), for: .all)
+        HStack().frame(width: 40, height: 20).shadow(on ? .clear : #10203000, radius: 6).animation(.linear(1), for: .all)
+    }
+}",
+    );
+    let woken = Cell::new(0);
+    let app = app(&woken, &[]);
+    let mut view = ptr::null_mut();
+    unsafe {
+        assert_eq!(loom_view_create(LOOM_INTERFACE, page, &app, &mut view), LOOM_OK, "{}", error());
+        loom_page_free(page);
+        update(view, 1.0);
+        for now in [2.0, 2.5] {
+            assert_eq!(loom_view_send(view, now, text("turn"), ptr::null(), 0), LOOM_OK);
+            let update = update(view, now);
+            assert_eq!((told(update), update.next), (vec![LOOM_CHANGE_STYLE], f64::INFINITY), "{now}");
+        }
+        loom_view_free(view);
+    }
+}
+
+#[test]
+fn a_shadow_of_another_color_changes_at_once_with_the_rest_of_its_view() {
+    let page = compiled(
+        "component Page {
+    state on = false
+    public func turn() { on = !on }
+    HStack { Text(\"a\") }
+        .frame(width: 40, height: 20)
+        .shadow(on ? #1e88e540 : #e53935, radius: 6)
+        .disabled(on)
+        .animation(.linear(1), for: .all)
+}",
+    );
+    let woken = Cell::new(0);
+    let app = app(&woken, &[]);
+    let mut view = ptr::null_mut();
+    unsafe {
+        assert_eq!(loom_view_create(LOOM_INTERFACE, page, &app, &mut view), LOOM_OK, "{}", error());
+        loom_page_free(page);
+        assert_eq!(shadow(update(view, 1.0)), (0xffe5_3935, 1.0, vec![]));
+        assert_eq!(loom_view_send(view, 2.0, text("turn"), ptr::null(), 0), LOOM_OK);
+        assert_eq!(shadow(update(view, 2.0)), (0xff1e_88e5, 64.0 / 255.0, vec![]));
+        loom_view_free(view);
+    }
+}
+
+#[test]
+fn a_shadow_of_another_color_leaves_the_other_animations_of_its_view_alone() {
+    let page = compiled(
+        "component Page {
+    state on = false
+    public func turn() { on = !on }
+    HStack()
+        .frame(width: 40, height: 20)
+        .shadow(on ? #1e88e540 : #e53935, radius: 6)
+        .offset(x: on ? 20 : 10)
+        .scale(x: 0, y: on ? 2 : 1)
+        .animation(.linear(1), for: .all)
+}",
+    );
+    let woken = Cell::new(0);
+    let app = app(&woken, &[]);
+    let mut view = ptr::null_mut();
+    unsafe {
+        assert_eq!(loom_view_create(LOOM_INTERFACE, page, &app, &mut view), LOOM_OK, "{}", error());
+        loom_page_free(page);
+        update(view, 1.0);
+        assert_eq!(loom_view_send(view, 2.0, text("turn"), ptr::null(), 0), LOOM_OK);
+        let update = update(view, 2.0);
+        let items = core::slice::from_raw_parts(update.items, update.item_count);
+        let runs: Vec<_> = items.iter().flat_map(|i| animations(i)).collect();
+        let ends = runs.iter().map(|run| (run.property, keys(run)[0].value[0], keys(run)[1].value[0]));
+        assert_eq!(Vec::from_iter(ends), [(LOOM_PROPERTY_OFFSET, 10.0, 20.0), (LOOM_PROPERTY_SCALE, 0.0, 0.0)]);
+        loom_view_free(view);
+    }
+}
+
+#[test]
+fn a_shadow_that_glides_shows_another_color_at_its_own_strength() {
+    let page = compiled(
+        "component Page {
+    state n = 0
+    let colors: [color] = [#e53935, #e5393580, #1e88e540]
+    public func glide() { withAnimation(.linear(1)) { n = 1 } }
+    public func turn() { n = 2 }
+    HStack().frame(width: 40, height: 20).shadow(colors.at(n) ?? .clear, radius: 6 + n * 6)
+}",
+    );
+    let woken = Cell::new(0);
+    let app = app(&woken, &[]);
+    let mut view = ptr::null_mut();
+    unsafe {
+        assert_eq!(loom_view_create(LOOM_INTERFACE, page, &app, &mut view), LOOM_OK, "{}", error());
+        loom_page_free(page);
+        update(view, 1.0);
+        assert_eq!(loom_view_send(view, 2.0, text("glide"), ptr::null(), 0), LOOM_OK);
+        assert_eq!(shadow(update(view, 2.0)).2, [(1.0, 128.0 / 255.0)]);
+        assert_eq!(loom_view_send(view, 2.5, text("turn"), ptr::null(), 0), LOOM_OK);
+        let weak = 64.0 / 255.0;
+        assert_eq!(shadow(update(view, 2.5)), (0xff1e_88e5, weak, vec![(weak, weak)]));
+        loom_view_free(view);
+    }
+}
+
+#[test]
+fn a_shadow_whose_color_gets_weaker_or_stronger_fades() {
+    const STRONG: f64 = 128.0 / 255.0;
+    for (color, faded, moves) in [
+        ("#102030.opacity(on ? 0 : 0.5)", 0xff10_2030, (STRONG, 0.0)),
+        ("on ? .clear : #10203080", 0xff10_2030, (STRONG, 0.0)),
+        ("on ? #ff000000 : #10203080", 0xff10_2030, (STRONG, 0.0)),
+        ("on ? #10203080 : .clear", 0xff10_2030, (0.0, STRONG)),
+        ("on ? #102030 : #10203080", 0xff10_2030, (STRONG, 1.0)),
+    ] {
+        let source = format!(
+            "component Page {{
+    state on = false
+    public func turn() {{ on = !on }}
+    HStack().frame(width: 40, height: 20).shadow({color}, radius: 6).animation(.linear(1), for: .all)
+}}"
+        );
+        let page = compiled(&source);
+        let woken = Cell::new(0);
+        let app = app(&woken, &[]);
+        let mut view = ptr::null_mut();
+        unsafe {
+            assert_eq!(loom_view_create(LOOM_INTERFACE, page, &app, &mut view), LOOM_OK, "{}", error());
+            loom_page_free(page);
+            let (first, last) = moves;
+            let (_, opacity, runs) = shadow(update(view, 1.0));
+            assert_eq!((opacity, runs), (first, vec![]), "{color}");
+            assert_eq!(loom_view_send(view, 2.0, text("turn"), ptr::null(), 0), LOOM_OK);
+            let starts = update(view, 2.0);
+            assert_eq!(shadow(starts), (faded, last, vec![moves]), "{color}");
+            assert_eq!(shadow(update(view, 2.5)).0, faded, "{color}");
+            let ended = update(view, 3.0);
+            assert_eq!((shadow(ended).1, ended.next), (last, f64::INFINITY), "{color}");
+            loom_view_free(view);
+        }
+    }
+}
+
 #[test]
 fn each_shadow_that_fades_out_ends_at_its_own_time() {
     let page = old_compiled(

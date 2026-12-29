@@ -29,7 +29,7 @@ VStack(spacing: 12) {
 }
 ```
 
-Place, size, opacity, offset, scale, rotation, corners, shadow, how much of a [`.stroke`](drawing.md#stroke) is drawn, and the colors of the background and the border move. The color of a text doesn't.
+Place, size, opacity, offset, scale, rotation, corners, shadow, how much of a [`.stroke`](drawing.md#stroke) is drawn, and the colors of the background and the border move. The color of a text doesn't. A shadow fades when its color only gets more or less opaque, and when it comes from or goes to `.clear`. From one color to another it changes at once, its strength too.
 
 ### `.animation`
 

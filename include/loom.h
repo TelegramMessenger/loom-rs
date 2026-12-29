@@ -90,7 +90,9 @@ struct LoomField {
 
 // -------------------------------------------------------------------------------------------------------------------
 // Animations. One per item, property and component at most, so two of one property play separate components. Until
-// one starts its first key shows, and once it ends the item's own value does.
+// one starts its first key shows, and once it ends the item's own value does. A curve or a spring can take an opacity, a fade or a
+// shadow's opacity below 0 or above 1, and a first key can be there too: a renderer keeps opacity times fade between 0 and 1, and a
+// shadow's opacity too.
 // -------------------------------------------------------------------------------------------------------------------
 
 typedef uint32_t LoomProperty;
@@ -175,7 +177,7 @@ typedef struct LoomGradient {
 } LoomGradient;
 
 typedef struct LoomShadow {
-    LoomColor color;
+    LoomColor color; // always opaque: opacity says how strong the shadow is, and 0 at rest that there is none
     double opacity, radius, x, y;
 } LoomShadow;
 

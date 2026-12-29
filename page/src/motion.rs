@@ -1,6 +1,7 @@
 use crate::curve::{Curve, DEFAULT, EASE_OUT};
 use crate::drawing::{
-    CHANGE_ADDED, CHANGE_CONTENT, CHANGE_FRAME, CHANGE_STYLE, Content, Drawing, Entry, Look, SCROLL_ACROSS, Style,
+    CHANGE_ADDED, CHANGE_CONTENT, CHANGE_FRAME, CHANGE_SHADE, CHANGE_STYLE, Content, Drawing, Entry, Look,
+    SCROLL_ACROSS, Style,
 };
 use crate::items::{Items, NO_ITEM};
 use crate::keyframes::{self, ALL, FOREGROUND, Track};
@@ -838,7 +839,10 @@ impl Animations {
             let properties: &[_] = if !styled { &FRAMED } else { &PROPERTIES };
             for &(property, offset, len) in properties {
                 let width = if len == COLOR { 1 } else { len };
-                if same(&old.values[offset..offset + width], &new[offset..offset + width]) {
+                let reshaded = property == SHADOW && what & CHANGE_SHADE != 0;
+                if same(&old.values[offset..offset + width], &new[offset..offset + width])
+                    && !(reshaded && self.find(item, property).is_some())
+                {
                     continue;
                 }
                 let mut to = read(&new, offset, len);
@@ -874,6 +878,31 @@ impl Animations {
                     curve = None;
                 } else if len == COLOR {
                     meet(&mut from, &mut to);
+                } else if property == SHADOW && from[0] == 0.0 && to[0] == 0.0 {
+                    if let Some(i) = existing {
+                        self.runs[i].dead = true;
+                        touched = true;
+                    }
+                    continue;
+                } else if reshaded && from[0] > 0.0 {
+                    from[0] = to[0];
+                    if let Some(i) = existing {
+                        self.runs[i].from[0] = to[0];
+                    }
+                    if from == to {
+                        if let Some(i) = existing {
+                            self.runs[i].dead = true;
+                            touched = true;
+                        }
+                        continue;
+                    }
+                    if let Some(i) = existing.filter(|&i| self.runs[i].to[1..] == to[1..]) {
+                        self.made += 1;
+                        self.runs[i].id = self.made;
+                        self.runs[i].to = to;
+                        touched = true;
+                        continue;
+                    }
                 }
                 match (curve, existing) {
                     (Some(curve), _) => {

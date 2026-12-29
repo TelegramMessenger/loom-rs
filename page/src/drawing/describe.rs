@@ -330,9 +330,11 @@ impl Describer<'_> {
     fn shadow(&self) -> Option<Shadow> {
         if let Some(Value::Record(r)) = self.props.get(PropKey::ShadowStyle) {
             let radius = number_of(r, &["radius"]).unwrap_or(6.0).max(0.0);
+            let color = field(r, &["color"]).and_then(|v| self.theme.color(v)).unwrap_or(0xff00_0000);
+            let strength = f64::from(color >> 24) / 255.0;
             return Some(Shadow {
-                color: field(r, &["color"]).and_then(|v| self.theme.color(v)).unwrap_or(0xff00_0000),
-                opacity: number_of(r, &["opacity"]).unwrap_or(0.18).clamp(0.0, 1.0),
+                color: color | 0xff00_0000,
+                opacity: number_of(r, &["opacity"]).unwrap_or(0.18).clamp(0.0, 1.0) * strength,
                 radius,
                 x: number_of(r, &["x"]).unwrap_or(0.0),
                 y: number_of(r, &["y"]).unwrap_or(radius / 3.0),
