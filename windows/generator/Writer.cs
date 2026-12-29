@@ -40,11 +40,7 @@ namespace Loom.Generator
                 Line();
             }
 
-            if (!_page.IsTyped)
-            {
-                WriteAll(_page.Made);
-            }
-            else if (_page.Made.Any())
+            if (_page.Made.Any())
             {
                 WriteTypes(_page.Made);
             }
@@ -316,13 +312,13 @@ namespace Loom.Generator
                 local += "_";
             }
 
-            Line($"{(handler.Parameters.All(x => x.Fit?.IsPublic ?? true) || !CSharp.IsPublic(_page.Page) ? "public" : "internal")} void {CSharp.Escape(handler.Method)}({string.Join(", ", handler.Parameters.Select(x => $"{x.Type} {x.Name}{x.Default}"))})");
+            Line($"{(handler.Parameters.All(x => x.Fit.IsPublic) || !CSharp.IsPublic(_page.Page) ? "public" : "internal")} void {CSharp.Escape(handler.Method)}({string.Join(", ", handler.Parameters.Select(x => $"{x.Type} {x.Name}{x.Default}"))})");
             Open();
             Line($"var {values} = stackalloc global::Loom.LoomValue[{Math.Max(handler.Parameters.Count, 1)}];");
             for (int i = 0; i < handler.Parameters.Count; i++)
             {
                 var given = handler.Parameters[i];
-                Line($"{values}[{i}] = {(given.Fit == null ? $"{given.Name}.Write(Arena)" : Give(given.Fit, given.Value, $"{local}{i}"))};");
+                Line($"{values}[{i}] = {Give(given.Fit, given.Value, $"{local}{i}")};");
             }
             Line($"Send({CSharp.Utf8(handler.Name)}, {values}, {handler.Parameters.Count});");
             Close();

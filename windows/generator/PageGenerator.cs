@@ -109,15 +109,15 @@ namespace Loom.Generator
             var root = full.EndsWith("/" + file.Path, StringComparison.OrdinalIgnoreCase) ? full.Substring(0, full.Length - file.Path.Length) : string.Empty;
             var all = hosts.GroupBy(x => Hosts.Plain(x.Path)).ToDictionary(x => x.Key, x => x.First().Host);
             var found = new Hosts(root, space, all);
-            var self = new Host(type.ContainingNamespace.IsGlobalNamespace ? string.Empty : type.ContainingNamespace.ToDisplayString(), type.Name, true, CSharp.IsPublic(type), hasTypes: file.Contract.IsTyped);
-            var taken = !file.Contract.IsTyped ? [] : file.Contract.Handlers.Select(x => CSharp.Pascal(x.Name)).Where(x => x.StartsWith("Write") || x.StartsWith("Read")).Select(x => x.Substring(x[0] == 'W' ? 5 : 4));
+            var self = new Host(type.ContainingNamespace.IsGlobalNamespace ? string.Empty : type.ContainingNamespace.ToDisplayString(), type.Name, true, CSharp.IsPublic(type));
+            var taken = file.Contract.Handlers.Select(x => CSharp.Pascal(x.Name)).Where(x => x.StartsWith("Write") || x.StartsWith("Read")).Select(x => x.Substring(x[0] == 'W' ? 5 : 4));
             var maker = new Maker(file.Contract.Types, found.With(path, self), self, taken);
             var matcher = new Matcher(compilation, type, model, file.Contract, maker, defaults, keys);
             matcher.Match();
 
             var text = new Writer(matcher, defaults, file.Path, prelude?.Replace('\\', '/')).Write();
             var libraries = Library.Of(file.Contract, found).ToList();
-            if (file.Contract.IsTyped && (matcher.Made.Any() || libraries.SelectMany(x => x.Made).Any(x => x.Host.Full == self.Full)))
+            if (matcher.Made.Any() || libraries.SelectMany(x => x.Made).Any(x => x.Host.Full == self.Full))
             {
                 matcher.KeepHolder();
             }
@@ -130,7 +130,7 @@ namespace Loom.Generator
                 File = twins.IndexOf(self.Plain) is > 0 and var twin ? $"{self.Plain}.{twin}" : type.ToDisplayString(),
                 Own = made[true].Select(x => x.Name).ToList(),
                 Shared = made[false].ToList(),
-                Common = matcher.Common.Concat(maker.Mistakes(file.Contract.Page)).Concat(file.Contract.IsTyped ? clashes : []).ToList(),
+                Common = matcher.Common.Concat(maker.Mistakes(file.Contract.Page)).Concat(clashes).ToList(),
                 Libraries = libraries
             };
         }

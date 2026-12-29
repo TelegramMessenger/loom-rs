@@ -54,8 +54,6 @@ namespace Loom.Generator
 
         public INamedTypeSymbol Model => _model;
 
-        public bool IsTyped => _contract.IsTyped;
-
         public bool IsOwnModel => _owners.Length == 1;
 
         public void Match()
@@ -83,10 +81,7 @@ namespace Loom.Generator
                 MatchHandler(handler);
             }
 
-            if (_contract.IsTyped)
-            {
-                FindClashes();
-            }
+            FindClashes();
 
             if (_strings != null)
             {
@@ -141,21 +136,15 @@ namespace Loom.Generator
             var property = Property(name, out var owner);
             if (property == null)
             {
-                if (_contract.IsTyped && !state.IsNeeded && !state.ChangedByPage)
+                if (!state.IsNeeded && !state.ChangedByPage)
                 {
                     Tell(Mistake.KeepsDefault, state.Place, _model.Name, name, state.Name);
                 }
-                else if (_contract.IsTyped || !state.ChangedByPage)
+                else
                 {
                     Tell(Mistake.NoProperty, state.Place, _model.Name, name, What(state));
                 }
 
-                return;
-            }
-
-            if (IsUnknown(state.Type) && !IsRaw(property.Type))
-            {
-                Tell(Mistake.UnknownType, state.Place, state.Name, Example(property.Type));
                 return;
             }
 
@@ -178,8 +167,8 @@ namespace Loom.Generator
                 return;
             }
 
-            var taken = !state.ChangedByPage ? null : _contract.IsTyped ? FitOf(state.Type, property.Type, true) : fit;
-            if (_contract.IsTyped && IsLoose(taken))
+            var taken = !state.ChangedByPage ? null : FitOf(state.Type, property.Type, true);
+            if (IsLoose(taken))
             {
                 Tell(Mistake.Loose, state.Place, $"{owner.Name}.{name}");
                 return;
@@ -205,7 +194,7 @@ namespace Loom.Generator
         private void MatchEvent(Event e)
         {
             var name = CSharp.Pascal(e.Name);
-            var sent = string.Join(", ", e.Parameters.Select(x => x.Name == null ? x.Type.Name : $"{x.Name}: {x.Type.Name}"));
+            var sent = string.Join(", ", e.Parameters.Select(x => $"{x.Name}: {x.Type.Name}"));
             var named = false;
             var loose = (string)null;
 
@@ -254,10 +243,6 @@ namespace Loom.Generator
             {
                 Tell(Mistake.Loose, e.Place, loose);
             }
-            else if (named && e.Arguments.Any(IsUnknown))
-            {
-                Tell(Mistake.UnknownArgument, e.Place, e.Name);
-            }
             else if (named && e.Parameters.FirstOrDefault(x => IsStrange(x.Type)) is { } strange)
             {
                 Tell(Mistake.StrangeType, e.Place, $"{e.Name}({strange.Name})", strange.Type.Name);
@@ -280,12 +265,6 @@ namespace Loom.Generator
             {
                 var parameter = handler.Parameters[i];
                 var name = CSharp.Escape(CSharp.Camel(CSharp.Pascal(parameter.Name)));
-                if (parameter.Type == null)
-                {
-                    given.Insert(0, new GivenMatch(parameter.Name, name, null, "global::Loom.LoomArgument", string.Empty, name));
-                    continue;
-                }
-
                 var fit = _maker.FitOf(parameter.Type, false, Known);
                 if (fit == null)
                 {
@@ -318,12 +297,12 @@ namespace Loom.Generator
                 return new Fit(FitKind.Raw, type) { Named = CSharp.Exact(type) };
             }
 
-            if (_contract.IsTyped && type.Name == "LoomArgument" && type.ContainingNamespace?.ToDisplayString() == "Loom")
+            if (type.Name == "LoomArgument" && type.ContainingNamespace?.ToDisplayString() == "Loom")
             {
                 return new Fit(FitKind.Argument, type) { Of = loom };
             }
 
-            if (_contract.IsTyped && IsGenerated(loom, type))
+            if (IsGenerated(loom, type))
             {
                 var made = _maker.FitOf(loom, isRead);
                 _generated[Shown(type)] = (made?.Inner ?? made)?.Full;
@@ -352,7 +331,7 @@ namespace Loom.Generator
                 return inner == null ? null : new Fit(FitKind.Nullable, type) { Inner = inner };
             }
 
-            if (isOptional && _contract.IsTyped && !type.IsValueType && (loom.Kind == LoomKind.List || isRead && loom.Kind is LoomKind.Dictionary or LoomKind.Declared))
+            if (isOptional && !type.IsValueType && (loom.Kind == LoomKind.List || isRead && loom.Kind is LoomKind.Dictionary or LoomKind.Declared))
             {
                 return FitOf(loom, type, isRead) is { } some ? new Fit(FitKind.Maybe, type) { Inner = some } : null;
             }
@@ -382,11 +361,6 @@ namespace Loom.Generator
 
         private Fit Compound(LoomType loom, ITypeSymbol type, bool isRead)
         {
-            if (isRead && !_contract.IsTyped && loom.Kind != LoomKind.Declared)
-            {
-                return null;
-            }
-
             var shape = loom.Kind == LoomKind.Declared && _contract.Types.TryGetValue(loom.Key, out var found) ? found : null;
             var isTaken = isRead && shape?.Cases == null;
             var key = $"{loom.Key} {CSharp.Exact(type)}{(isTaken ? " read" : string.Empty)}";
@@ -411,7 +385,7 @@ namespace Loom.Generator
             {
                 fit = EnumOf(shape, type);
             }
-            else if (type.TypeKind is TypeKind.Class or TypeKind.Struct or TypeKind.Interface && type.SpecialType == SpecialType.None && (!isRead || _contract.IsTyped))
+            else if (type.TypeKind is TypeKind.Class or TypeKind.Struct or TypeKind.Interface && type.SpecialType == SpecialType.None)
             {
                 return isRead ? TakenOf(loom, shape, type, key) : RecordOf(loom, shape, type, key);
             }
@@ -554,9 +528,7 @@ namespace Loom.Generator
                 if (value == null)
                 {
                     var owner = own == null ? type.Name : _page.Name;
-                    Tell(IsUnknown(field.Type) ? Mistake.UnknownType : Mistake.WrongType, shape.Place, IsUnknown(field.Type)
-                        ? [$"{shape.Name}.{field.Name}", Example(found)]
-                        : [$"{owner}.{name}", found.ToDisplayString(_short), $"{shape.Name}.{field.Name}", field.Type.Name]);
+                    Tell(Mistake.WrongType, shape.Place, $"{owner}.{name}", found.ToDisplayString(_short), $"{shape.Name}.{field.Name}", field.Type.Name);
                     continue;
                 }
 
@@ -770,14 +742,12 @@ namespace Loom.Generator
         private static bool IsGenerated(LoomType loom, ITypeSymbol type) => type.TypeKind == TypeKind.Error
             && (loom.Kind == LoomKind.Optional ? loom.Inner : loom) is { Kind: LoomKind.Declared } declared && type.Name == CSharp.Pascal(declared.Name);
 
-        private bool IsStrange(LoomType type) => _contract.IsTyped && (type.Inner != null ? IsStrange(type.Inner) : type.Kind == LoomKind.Unknown || type.Kind == LoomKind.Declared && !_contract.Types.ContainsKey(type.Key));
+        private bool IsStrange(LoomType type) => type.Inner != null ? IsStrange(type.Inner) : type.Kind == LoomKind.Declared && !_contract.Types.ContainsKey(type.Key);
 
-        private string What(State state) => $"{(_contract.IsTyped ? "parameter" : "state")} '{state.Name}'";
+        private string What(State state) => $"parameter '{state.Name}'";
 
         private static bool TakesNoNone(ISymbol member, ITypeSymbol type) => type.NullableAnnotation == NullableAnnotation.NotAnnotated && !type.IsValueType
             && !member.GetAttributes().Any(x => x.AttributeClass?.Name == "AllowNullAttribute" && x.AttributeClass.ContainingNamespace?.ToDisplayString() == "System.Diagnostics.CodeAnalysis");
-
-        private static bool IsUnknown(LoomType type) => type.Kind == LoomKind.Unknown || type.Inner != null && IsUnknown(type.Inner);
 
         private static bool IsRaw(ITypeSymbol type) => type.Name == "LoomValue" && type.ContainingNamespace?.ToDisplayString() == "Loom";
 
@@ -786,21 +756,6 @@ namespace Loom.Generator
         private static bool Reports(ITypeSymbol type) => type.Name == "INotifyCollectionChanged" || type.AllInterfaces.Any(x => x.Name == "INotifyCollectionChanged");
 
         private string Reach(INamedTypeSymbol owner, string name) => SymbolEqualityComparer.Default.Equals(owner, _page) ? CSharp.Escape(name) : $"ViewModel.{CSharp.Escape(name)}";
-
-        private string Example(ITypeSymbol type)
-        {
-            if (type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable)
-            {
-                return Example(nullable.TypeArguments[0]) + "?";
-            }
-
-            return type.SpecialType == SpecialType.System_Boolean ? "bool"
-                : type.SpecialType == SpecialType.System_String ? "string"
-                : CSharp.IsInteger(type) ? "int"
-                : CSharp.IsReal(type) ? "double"
-                : ElementOf(type, out _) is ITypeSymbol element ? $"[{Example(element)}]"
-                : type.Name;
-        }
 
         private void Tell(DiagnosticDescriptor what, Place place, params object[] arguments) => Mistakes.Add(new Mistake(what, _contract.Page, place, arguments));
 
@@ -876,8 +831,6 @@ namespace Loom.Generator
         public static readonly DiagnosticDescriptor NoField = Error("LOOM0003", "'{0}' has no property '{1}', for '{2}.{3}' of the page");
         public static readonly DiagnosticDescriptor WrongType = Error("LOOM0004", "'{0}' is '{1}', and the page's '{2}' is '{3}'");
         public static readonly DiagnosticDescriptor WrongArguments = Error("LOOM0005", "No method '{0}' takes what the page's event '{1}' sends: ({2})");
-        public static readonly DiagnosticDescriptor UnknownType = Error("LOOM0006", "The type of '{0}' isn't known. Write it in the page, as in '{0}: {1}'");
-        public static readonly DiagnosticDescriptor UnknownArgument = Error("LOOM0007", "The type of something that the event '{0}' sends isn't known. Write the type of the state it comes from in the page, or take it as a 'LoomValue'");
         public static readonly DiagnosticDescriptor NoSetter = Error("LOOM0008", "'{0}' can't be set, and the page changes its {1}");
         public static readonly DiagnosticDescriptor OnlyGiven = Error("LOOM0009", "The page changes its {0}, and '{1}' can't be given back to C#");
         public static readonly DiagnosticDescriptor NoString = Error("LOOM0010", "There is no string '{0}'");

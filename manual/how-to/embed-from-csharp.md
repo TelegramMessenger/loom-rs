@@ -90,6 +90,8 @@ VStack(alignment: .leading, spacing: 12) {
 
 ## 4. Write the class
 
+The generator takes pages of the new language only, whose first line is `// converted`. The pages in this guide are still in the old one: a state that C# gives is a parameter there, as in `component Settings($sounds: bool)`, and an event is declared, as in `event open(id: int)`. [The C# of a page](../../docs/CSHARP.md) says how each type crosses.
+
 `Views\Settings.loom.cs`:
 
 ```csharp
@@ -192,7 +194,6 @@ All but `LOOM0017` are errors, which fail the build, at the line in the page. `L
 | `LOOM0002` | C# has no method for an event the page emits. |
 | `LOOM0003` | An item has no property for a field of its type. |
 | `LOOM0004`, `LOOM0005` | A type doesn't fit: of a property, or of what an event sends. |
-| `LOOM0006`, `LOOM0007` | The compiler can't tell a type: `state chats = []` has to be `state chats: [Chat] = []`. |
 | `LOOM0008`, `LOOM0009` | The page changes a state that C# can't take: the property has no setter, or it is a list or a record. |
 | `LOOM0010` | A string key that isn't in `LoomStrings`. |
 | `LOOM0011`, `LOOM0012` | The attribute names no page, or the class isn't a `partial` `LoomView` or `LoomView<T>`. |

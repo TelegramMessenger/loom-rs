@@ -1,6 +1,6 @@
 # The C# of a page
 
-`windows/generator` writes half of a page's class, from the page's contract and the app's view model. This page is about pages of the new language, whose first line is `// converted`. Any other page is in the old language, and gets the same C# as before. The tests in `tests/generator` have an example of everything here.
+`windows/generator` writes half of a page's class, from the page's contract and the app's view model. It reads version 2 of the contract, which a page gets if its first line is `// converted`. For any other page the build stops with `LOOM0013`. The tests in `tests/generator` have an example of everything here.
 
 The app's half names the page's file, which lies beside it:
 
@@ -84,7 +84,7 @@ Set it before the first page opens. The `CompositionGraphicsDevice` is for the p
 
 ## When the app's code throws
 
-An exception in a function of the app goes to `LoomView.UnhandledException`, as in [pages of the old language](../manual/how-to/embed-from-csharp.md#when-the-apps-code-throws). The app goes on only if a handler sets `Handled`.
+An exception in a function of the app goes to `LoomView.UnhandledException`, as an exception in a method of the view model does ([when the app's code throws](../manual/how-to/embed-from-csharp.md#when-the-apps-code-throws)). The app goes on only if a handler sets `Handled`.
 
 An `extern func` or an `extern source` that throws then stops what asked for it, like a mistake of the page's own: the rest of an action, a row, or the page. A row or a page comes back when something that it reads changes. `LoomView.PageFault` says where it was, with the exception's message in `Details`: [when the page makes a mistake](../manual/how-to/embed-from-csharp.md#when-the-page-makes-a-mistake).
 

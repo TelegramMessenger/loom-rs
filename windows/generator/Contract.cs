@@ -7,36 +7,19 @@ namespace Loom.Generator
 {
     internal sealed class Contract
     {
-        public const int Version = 1;
-        public const int TypedVersion = 2;
+        public const int Version = 2;
 
-        private Contract(Dictionary<string, object> json, bool isTyped)
+        private Contract(Dictionary<string, object> json)
         {
-            IsTyped = isTyped;
-            if (isTyped)
-            {
-                Files = ((List<object>)json["files"]).Cast<string>().ToList();
-                Page = Files[0];
-                States = Members(json, "parameters", true).Select(x => new State(x, x.IsBinding)).ToList();
-                Types = Each(json, "types", x => ShapeOf(x, true)).ToDictionary(x => x.Key);
-                Events = Each(json, "events", x => new Event((string)x["name"], Members(x, "parameters", true), Place.Read(x)));
-                Handlers = Each(json, "handlers", x => new Handler((string)x["name"], Members(x, "parameters", true), Place.Read(x)));
-                Strings = Each(json, "texts", x => new Text((string)x["key"], Place.Read(x)));
-                Functions = Each(json, "functions", Function.Read);
-                return;
-            }
-
-            Files = [];
-            Page = (string)json["page"];
-            States = Each(json, "states", x => new State(new Member((string)x["name"], LoomType.Read(x["type"], false), Place.Read(x)), (bool)x["changedByPage"]));
-            Types = Each(json, "types", x => ShapeOf(x, false)).ToDictionary(x => x.Key);
-            Events = Each(json, "events", x => new Event((string)x["name"], ((List<object>)x["arguments"]).Select(y => new Member(null, LoomType.Read(y, false), default)).ToList(), Place.Read(x)));
-            Handlers = Each(json, "handlers", x => new Handler((string)x["name"], ((List<object>)x["parameters"]).Cast<string>().Select(y => new Member(y, null, default)).ToList(), Place.Read(x)));
-            Strings = Each(json, "strings", x => new Text((string)x["key"], Place.Read(x)));
-            Functions = [];
+            Files = ((List<object>)json["files"]).Cast<string>().ToList();
+            Page = Files[0];
+            States = Members(json, "parameters").Select(x => new State(x, x.IsBinding)).ToList();
+            Types = Each(json, "types", ShapeOf).ToDictionary(x => x.Key);
+            Events = Each(json, "events", x => new Event((string)x["name"], Members(x, "parameters"), Place.Read(x)));
+            Handlers = Each(json, "handlers", x => new Handler((string)x["name"], Members(x, "parameters"), Place.Read(x)));
+            Strings = Each(json, "texts", x => new Text((string)x["key"], Place.Read(x)));
+            Functions = Each(json, "functions", Function.Read);
         }
-
-        public bool IsTyped { get; }
 
         public string Page { get; }
 
@@ -57,12 +40,7 @@ namespace Loom.Generator
         public static Contract Read(string text)
         {
             var json = (Dictionary<string, object>)Json.Parse(text);
-            return json["version"] switch
-            {
-                (long)Version => new Contract(json, false),
-                (long)TypedVersion => new Contract(json, true),
-                var other => throw new FormatException($"The contract has version {other}, and this generator reads {Version} and {TypedVersion}.")
-            };
+            return json["version"] is (long)Version ? new Contract(json) : throw new FormatException($"The contract has version {json["version"]}, and this generator reads {Version}.");
         }
 
         public static List<T> Each<T>(Dictionary<string, object> json, string name, Func<Dictionary<string, object>, T> read)
@@ -70,15 +48,15 @@ namespace Loom.Generator
             return ((List<object>)json[name]).Select(x => read((Dictionary<string, object>)x)).ToList();
         }
 
-        public static List<Member> Members(Dictionary<string, object> json, string name, bool isTyped)
+        public static List<Member> Members(Dictionary<string, object> json, string name)
         {
-            return json.ContainsKey(name) ? Each(json, name, x => Member.Read(x, isTyped)) : null;
+            return json.ContainsKey(name) ? Each(json, name, Member.Read) : null;
         }
 
-        private static Shape ShapeOf(Dictionary<string, object> json, bool isTyped)
+        private static Shape ShapeOf(Dictionary<string, object> json)
         {
-            var file = isTyped && json.TryGetValue("file", out var found) ? (string)found : null;
-            return new Shape((string)json["name"], file, Members(json, "fields", isTyped), Members(json, "cases", isTyped), isTyped && !json.ContainsKey("line"), Place.Read(json));
+            var file = json.TryGetValue("file", out var found) ? (string)found : null;
+            return new Shape((string)json["name"], file, Members(json, "fields"), Members(json, "cases"), !json.ContainsKey("line"), Place.Read(json));
         }
     }
 
@@ -130,9 +108,9 @@ namespace Loom.Generator
 
         public object Default { get; private set; }
 
-        public static Member Read(Dictionary<string, object> json, bool isTyped)
+        public static Member Read(Dictionary<string, object> json)
         {
-            var type = json.TryGetValue("type", out var found) ? LoomType.Read(found, isTyped) : null;
+            var type = json.TryGetValue("type", out var found) ? LoomType.Read(found) : null;
             return new Member((string)json["name"], type, json.ContainsKey("line") ? Place.Read(json) : default)
             {
                 IsNeeded = !json.ContainsKey("needed"),
@@ -213,8 +191,8 @@ namespace Loom.Generator
                 _ => FunctionKind.Other
             };
             var library = json.TryGetValue("library", out var found) ? (string)found : null;
-            var result = json.TryGetValue("result", out var type) ? LoomType.Read(type, true) : null;
-            return new Function(kind, library, (string)json["path"], (string)json["name"], Contract.Members(json, "parameters", true), result, !json.ContainsKey("used"), Place.Read(json));
+            var result = json.TryGetValue("result", out var type) ? LoomType.Read(type) : null;
+            return new Function(kind, library, (string)json["path"], (string)json["name"], Contract.Members(json, "parameters"), result, !json.ContainsKey("used"), Place.Read(json));
         }
     }
 
@@ -240,7 +218,6 @@ namespace Loom.Generator
 
     internal enum LoomKind
     {
-        Unknown,
         Bool,
         Int,
         Double,
@@ -273,11 +250,11 @@ namespace Loom.Generator
 
         public bool IsColor => Kind == LoomKind.String && Name == "color";
 
-        public bool MayHoldList => Kind is LoomKind.List or LoomKind.Unknown || Inner?.MayHoldList == true || Options?.Any(x => x.MayHoldList) == true || Kind == LoomKind.Declared && Key != Name;
+        public bool MayHoldList => Kind == LoomKind.List || Inner?.MayHoldList == true || Options?.Any(x => x.MayHoldList) == true || Kind == LoomKind.Declared && Key != Name;
 
         public static string KeyOf(string name, string file) => file == null ? name : $"{name} of {file}";
 
-        public static LoomType Read(object json, bool isTyped)
+        public static LoomType Read(object json)
         {
             if (json is string name)
             {
@@ -285,12 +262,9 @@ namespace Loom.Generator
                 {
                     "bool" => LoomKind.Bool,
                     "int" => LoomKind.Int,
-                    "date" when isTyped => LoomKind.Date,
-                    "double" or "number" or "px" or "date" => LoomKind.Double,
-                    "length" when isTyped => LoomKind.Double,
-                    "string" => LoomKind.String,
-                    "color" or "image" or "font" or "material" when isTyped => LoomKind.String,
-                    "unknown" or "any" or "value" or "record" or "fn" => LoomKind.Unknown,
+                    "date" => LoomKind.Date,
+                    "number" or "px" or "length" => LoomKind.Double,
+                    "string" or "color" or "image" or "font" or "material" => LoomKind.String,
                     _ => LoomKind.Declared
                 }, name, name);
             }
@@ -303,12 +277,12 @@ namespace Loom.Generator
 
             if (pairs.TryGetValue("any", out var any))
             {
-                var all = ((List<object>)any).Select(x => Read(x, isTyped)).ToList();
+                var all = ((List<object>)any).Select(Read).ToList();
                 return new LoomType(LoomKind.Any, string.Join(" | ", all.Select(x => x.Name)), string.Join(" | ", all.Select(x => x.Key)), null, all);
             }
 
             var pair = pairs.Single();
-            var inner = Read(pair.Value, isTyped);
+            var inner = Read(pair.Value);
             return pair.Key switch
             {
                 "list" => new LoomType(LoomKind.List, $"[{inner.Name}]", $"[{inner.Key}]", inner),

@@ -103,8 +103,6 @@ namespace Loom.Generator.Tests
 
         public string Library { get; init; }
 
-        public string Component { get; init; }
-
         public string Parts { get; init; }
 
         public string Second { get; init; }
@@ -152,8 +150,7 @@ namespace Loom.Generator.Tests
         {
             text = string.Empty;
             var path = Path.Combine(folder, "Page.loom");
-            var isConverted = Component != null;
-            File.WriteAllText(path, isConverted ? $"// converted\n{page}" : page);
+            File.WriteAllText(path, $"// converted\n{page}");
             if (Parts != null)
             {
                 Directory.CreateDirectory(Path.Combine(folder, "Shared"));
@@ -166,7 +163,7 @@ namespace Loom.Generator.Tests
                 File.WriteAllText(Path.Combine(folder, file), $"// converted\n{written}");
             }
 
-            if (Compile(compiler, folder, path, Component) is { } said)
+            if (Compile(compiler, folder, path) is { } said)
             {
                 return [said];
             }
@@ -175,7 +172,7 @@ namespace Loom.Generator.Tests
             {
                 var other = Path.Combine(folder, "Second.loom");
                 File.WriteAllText(other, $"// converted\n{Second}");
-                if (Compile(compiler, folder, other, "Second") is { } wrong)
+                if (Compile(compiler, folder, other) is { } wrong)
                 {
                     return [wrong];
                 }
@@ -219,9 +216,9 @@ namespace Loom.Generator.Tests
 
         private string Ran { get; set; }
 
-        private static string Compile(string compiler, string folder, string path, string component)
+        private static string Compile(string compiler, string folder, string path)
         {
-            using var process = Process.Start(new ProcessStartInfo(compiler, ["--contract", .. component == null ? Array.Empty<string>() : ["--component", component], "--root", folder, "--out", folder, path]) { RedirectStandardError = true });
+            using var process = Process.Start(new ProcessStartInfo(compiler, ["--contract", "--root", folder, "--out", folder, path]) { RedirectStandardError = true });
             var said = process.StandardError.ReadToEnd();
             process.WaitForExit();
             return process.ExitCode == 0 ? null : said;

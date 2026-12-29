@@ -10,10 +10,11 @@ Case[] cases =
     new("everything fits", """
         enum Kind { plain, topLevel }
         type Row { id: int, kind: Kind, note: string?, tags: [string] }
-        state sounds = true
-        state rows: [Row] = []
-        state own = 0
-        Text(l10n("Known", l10n("Chats", 2))).onTap { sounds = !sounds; own += 1; emit("open", 1, sounds) }
+        extern string Known, Chats
+        component Page($sounds: bool, rows: [Row]) {
+            event open(id: int, sounds: bool)
+            Text(l10n("Known") + l10n("Chats", count: 2)).onTap { sounds = !sounds; emit open(1, sounds) }
+        }
         """, $$"""
         public enum RowKind { Plain, TopLevel }
         public sealed class Row { public long Id => 1; public RowKind Kind => 0; public IReadOnlyList<string> Tags => null; }
@@ -24,27 +25,26 @@ Case[] cases =
 
     new("C# has nothing for them", """
         type Row { id: int }
-        state inAppSounds: bool = true
-        state rows: [Row] = []
-        Text("").onTap { emit("open", 1) }
+        component Page(inAppSounds: bool, rows: [Row]) {
+            event open(id: int)
+            Text("").onTap { emit open(1) }
+        }
         """, $$"""
         public sealed class Row { private int Id => 1; }
         public sealed class Model { public Row[] Rows => null; }
         {{View}};
         """,
-        "Page.loom(1,6) LOOM0003: 'Row' has no property 'Id', for 'Row.id' of the page",
-        "Page.loom(2,7) LOOM0001: 'Model' has no property 'InAppSounds', for the page's state 'inAppSounds'",
-        "Page.loom(4,23) LOOM0002: 'Model' has no method 'Open(int)', for the page's event 'open'"),
+        "Page.loom(1,1) LOOM0001: 'Model' has no property 'InAppSounds', for the page's parameter 'inAppSounds'",
+        "Page.loom(2,1) LOOM0003: 'Row' has no property 'Id', for 'Row.id' of the page",
+        "Page.loom(4,5) LOOM0002: 'Model' has no method 'Open(id: int)', for the page's event 'open'"),
 
     new("types that don't fit", """
         enum Kind { plain, secret }
         type Row { id: int }
-        state sounds = true
-        state count = 0
-        state kind: Kind = .plain
-        state rows: [Row] = []
-        state maybe: int? = null
-        Text("").onTap { emit("open", "a", 1) }
+        component Page(sounds: bool, count: int, kind: Kind, rows: [Row], maybe: int?) {
+            event open(name: string, count: int)
+            Text("").onTap { emit open("a", 1) }
+        }
         """, $$"""
         public enum RowKind { Plain, Hidden }
         public sealed class Row { public string Id => null; }
@@ -60,49 +60,33 @@ Case[] cases =
         }
         {{View}};
         """,
-        "Page.loom(1,6) LOOM0014: 'RowKind' and the page's 'Kind' have different cases: 'Hidden' is only in C#, 'secret' is only in the page",
-        "Page.loom(2,6) LOOM0004: 'Row.Id' is 'string', and the page's 'Row.id' is 'int'",
-        "Page.loom(3,7) LOOM0004: 'Model.Sounds' is 'string', and the page's 'sounds' is 'bool'",
-        "Page.loom(4,7) LOOM0004: 'Model.Count' is 'double', and the page's 'count' is 'int'",
-        "Page.loom(7,7) LOOM0004: 'Model.Maybe' is 'bool', and the page's 'maybe' is 'int?'",
-        "Page.loom(8,23) LOOM0005: No method 'Open' takes what the page's event 'open' sends: (string, int)"),
+        "Page.loom(1,1) LOOM0004: 'Model.Sounds' is 'string', and the page's 'sounds' is 'bool'",
+        "Page.loom(1,1) LOOM0004: 'Model.Count' is 'double', and the page's 'count' is 'int'",
+        "Page.loom(1,1) LOOM0004: 'Model.Maybe' is 'bool', and the page's 'maybe' is 'int?'",
+        "Page.loom(2,1) LOOM0014: 'RowKind' and the page's 'Kind' have different cases: 'Hidden' is only in C#, 'secret' is only in the page",
+        "Page.loom(3,1) LOOM0004: 'Row.Id' is 'string', and the page's 'Row.id' is 'int'",
+        "Page.loom(5,5) LOOM0005: No method 'Open' takes what the page's event 'open' sends: (name: string, count: int)"),
 
-    new("types that aren't known", """
-        state rows = []
-        state raw = []
-        VStack { for row, i in slice(rows, 0, 3) key i { Text("").onTap { emit("open", row.id); emit("raw", row.id) } } }
-        """, $$"""
-        public sealed class Model
-        {
-            public List<int> Rows => null;
-            public Loom.LoomValue Raw => default;
-            public void Open(long id) { }
-        }
-        {{View}} { private void Raw(Loom.LoomValue row) { } }
-        """,
-        "Page.loom(1,7) LOOM0006: The type of 'rows' isn't known. Write it in the page, as in 'rows: [int]'",
-        "Page.loom(3,72) LOOM0007: The type of something that the event 'open' sends isn't known. Write the type of the state it comes from in the page, or take it as a 'LoomValue'"),
-
-    new("states that the page changes", """
+    new("parameters that the page changes", """
         type Row { id: int }
-        state sounds = true
-        state secret = true
-        state rows: [Row] = []
-        state count = 0
-        Text("").onTap { sounds = !sounds; secret = !secret; rows = []; count += 1 }
+        component Page($sounds: bool, $secret: bool, $row: Row) {
+            state count = 0
+            Text("").onTap { sounds = !sounds; secret = !secret; row = Row(id: 2); count += 1 }
+        }
         """, $$"""
-        public sealed class Row { public int Id => 1; }
-        public sealed class Model { public bool Sounds => true; public bool Secret { get; private set; } public List<Row> Rows { get; set; } }
+        public sealed class Row(string name) { public int Id => name.Length; }
+        public sealed class Model { public bool Sounds => true; public bool Secret { get; private set; } public Row Row { get; set; } = new(""); }
         {{View}};
         """,
-        "Page.loom(2,7) LOOM0008: 'Model.Sounds' can't be set, and the page changes its state 'sounds'",
-        "Page.loom(3,7) LOOM0008: 'Model.Secret' can't be set, and the page changes its state 'secret'",
-        "Page.loom(4,7) LOOM0009: The page changes its state 'rows', and '[Row]' can't be given back to C#"),
+        "Page.loom(1,1) LOOM0008: 'Model.Sounds' can't be set, and the page changes its parameter 'sounds'",
+        "Page.loom(1,1) LOOM0008: 'Model.Secret' can't be set, and the page changes its parameter 'secret'",
+        "Page.loom(1,1) LOOM0009: The page changes its parameter 'row', and 'Row' can't be given back to C#"),
 
     new("a long list", """
         type Chat { id: int, title: string }
-        state chats: [Chat] = []
-        ScrollView { List { for chat in chats key chat.id { Text(chat.title) } } }
+        component Page(chats: [Chat]) {
+            List { for chat in chats key chat.id { Text(chat.title) } }
+        }
         """, $$"""
         public sealed class Chat { public long Id => 1; public string Title => null; }
         public sealed class Model { public ObservableCollection<Chat> Chats { get; } = new(); }
@@ -119,9 +103,12 @@ Case[] cases =
 
     new("the number of a long list for the app's own search", """
         type Chat { id: int }
-        state chats: [Chat] = []
-        state found: [Chat] = []
-        ScrollView { List { for chat in chats key chat.id { Text("") } }; List { for chat in found key chat.id { Text("") } } }
+        component Page(chats: [Chat], found: [Chat]) {
+            VStack {
+                List { for chat in chats key chat.id { Text("") } }
+                List { for chat in found key chat.id { Text("") } }
+            }
+        }
         """, $$"""
         public sealed class Chat { public long Id => 1; }
         public sealed class Model { public ObservableCollection<Chat> Chats { get; } = new(); public ObservableCollection<Chat> Found { get; } = new(); }
@@ -164,10 +151,10 @@ Case[] cases =
     new("rows that the page writes", """
         enum Kind { plain, secret }
         enum Mood { calm, loud }
-        type Chat { id: int, title: string, note: string?, unread: int?, muted: bool, share: double, kind: Kind, mood: Mood? }
-        state chats: [Chat] = []
-        state kind: Kind = .plain
-        ScrollView { List { for chat in chats key chat.id { Text(chat.title) } } }
+        type Chat { id: int, title: string, note: string?, unread: int?, muted: bool, share: number, kind: Kind, mood: Mood? }
+        component Page(chats: [Chat], kind: Kind) {
+            List { for chat in chats key chat.id { Text(chat.title) } }
+        }
         """, $$"""
         public enum ChatKind { Plain, Secret }
         public sealed class Chat;
@@ -185,22 +172,20 @@ Case[] cases =
             "public bool Muted;",
             "public double Share;",
             "public global::ChatKind Kind;",
-            "public global::Screen.Mood? Mood;",
+            "public global::Screen.Types.Mood? Mood;",
             "public enum Mood",
             "var row = default(ChatRow);\r\n        Write(item, ref row);",
-            "fields[1] = new global::Loom.LoomField(global::Loom.LoomString.Constant(\"kind\"u8), WriteKind(row.Kind));",
-            "fields[2] = new global::Loom.LoomField(global::Loom.LoomString.Constant(\"mood\"u8), (row.Mood is { } v2 ? WriteMood(v2) : default));",
-            "fields[4] = new global::Loom.LoomField(global::Loom.LoomString.Constant(\"note\"u8), (row.Note is { } v4 ? global::Loom.LoomValue.From(Arena.String(v4)) : default));",
-            "fields[7] = new global::Loom.LoomField(global::Loom.LoomString.Constant(\"unread\"u8), (row.Unread is { } v7 ? global::Loom.LoomValue.From((long)v7) : default));"
+            "fields[6] = new global::Loom.LoomField(global::Loom.LoomString.Constant(\"kind\"u8), WriteKind(row.Kind));",
+            "fields[7] = new global::Loom.LoomField(global::Loom.LoomString.Constant(\"mood\"u8), (row.Mood is { } v7 ? WriteMood(v7) : default));",
+            "fields[2] = new global::Loom.LoomField(global::Loom.LoomString.Constant(\"note\"u8), (row.Note is { } v2 ? global::Loom.LoomValue.From(Arena.String(v2)) : default));",
+            "fields[3] = new global::Loom.LoomField(global::Loom.LoomString.Constant(\"unread\"u8), (row.Unread is { } v3 ? global::Loom.LoomValue.From((long)v3) : default));"
         ]
     },
 
     new("rows from another assembly", """
         type Chat { id: int, title: string }
         type User { id: int, name: string }
-        state chats: [Chat] = []
-        state users: [User] = []
-        Text("")
+        component Page(chats: [Chat], users: [User]) { Text("") }
         """, $$"""
         public sealed class Model { public ObservableCollection<Td.Chat> Chats { get; } = new(); public ObservableCollection<Td.User> Users { get; } = new(); }
         {{View}} { private void Write(Td.Chat chat, ref ChatRow row) { row.Id = chat.Id; row.Title = chat.Title; } }
@@ -222,10 +207,7 @@ Case[] cases =
         type Chat { id: int, sender: Person, tags: [string] }
         type Message { id: int }
         type Topic { id: int }
-        state chats: [Chat] = []
-        state messages: [Message] = []
-        state topics: [Topic] = []
-        Text("")
+        component Page(chats: [Chat], messages: [Message], topics: [Topic]) { Text("") }
         """, $$"""
         public sealed class Chat;
         public sealed class Model { public ObservableCollection<Chat> Chats { get; } = new(); public List<Chat> Messages => null; public Chat[] Topics => null; }
@@ -236,19 +218,21 @@ Case[] cases =
             private void Write(Chat topic, TopicRow row) { }
         }
         """,
-        "Page.loom(2,6) LOOM0015: 'int Screen.Write(Chat chat, ref ChatRow row)' can't write a 'Chat' of the page: it has to be 'void Write(Chat item, ref ChatRow row)'",
-        "Page.loom(2,6) LOOM0016: 'Chat.sender' is 'Person', and a row that 'Write' fills holds only bool, int, double, string and enum fields, or optional ones",
-        "Page.loom(2,6) LOOM0016: 'Chat.tags' is '[string]', and a row that 'Write' fills holds only bool, int, double, string and enum fields, or optional ones",
-        "Page.loom(3,6) LOOM0015: 'void Screen.Write(string message, ref MessageRow row)' can't write a 'Message' of the page: it has to be 'void Write(Chat item, ref MessageRow row)'",
-        "Page.loom(4,6) LOOM0015: 'void Screen.Write(Chat topic, TopicRow row)' can't write a 'Topic' of the page: it has to be 'void Write(Chat item, ref TopicRow row)'"),
+        "Page.loom(3,1) LOOM0015: 'int Screen.Write(Chat chat, ref ChatRow row)' can't write a 'Chat' of the page: it has to be 'void Write(Chat item, ref ChatRow row)'",
+        "Page.loom(3,1) LOOM0016: 'Chat.sender' is 'Person', and a row that 'Write' fills holds only bool, int, double, string and enum fields, or optional ones",
+        "Page.loom(3,1) LOOM0016: 'Chat.tags' is '[string]', and a row that 'Write' fills holds only bool, int, double, string and enum fields, or optional ones",
+        "Page.loom(4,1) LOOM0015: 'void Screen.Write(string message, ref MessageRow row)' can't write a 'Message' of the page: it has to be 'void Write(Chat item, ref MessageRow row)'",
+        "Page.loom(5,1) LOOM0015: 'void Screen.Write(Chat topic, TopicRow row)' can't write a 'Topic' of the page: it has to be 'void Write(Chat item, ref TopicRow row)'"),
 
     new("a view with nullable on", """
         type Chat { id: int, title: string, note: string?, tags: [string] }
-        state chats: [Chat] = []
-        state pinned: Chat? = null
-        state name: string? = null
-        state title = ""
-        VStack { Text(title).onTap { name = "a"; emit("rename", name) }; ScrollView { List { for chat in chats key chat.id { Text(chat.title) } } } }
+        component Page(chats: [Chat], pinned: Chat?, $name: string?, title: string) {
+            event rename(name: string?)
+            VStack {
+                Text(title).onTap { name = "a"; emit rename(name) }
+                List { for chat in chats key chat.id { Text(chat.title) } }
+            }
+        }
         """, $$"""
         public sealed class Chat { public long Id => 1; public string Title => ""; public string? Note => null; public IReadOnlyList<string?> Tags => []; }
         public sealed class Model { public ObservableCollection<Chat>? Chats { get; set; } public Chat? Pinned => null; public string? Name { get; set; } public string Title => ""; public void Rename(string? name) { } }
@@ -273,9 +257,13 @@ Case[] cases =
 
     new("a view with nullable off", """
         type Chat { id: int, title: string }
-        state chats: [Chat] = []
-        state name: string? = null
-        VStack { Text("").onTap { name = "a"; emit("rename", name) }; ScrollView { List { for chat in chats key chat.id { Text(chat.title) } } } }
+        component Page(chats: [Chat], $name: string?) {
+            event rename(name: string?)
+            VStack {
+                Text("").onTap { name = "a"; emit rename(name) }
+                List { for chat in chats key chat.id { Text(chat.title) } }
+            }
+        }
         """, $$"""
         #nullable disable
         public sealed class Chat { public long Id => 1; public string Title => null; }
@@ -292,10 +280,11 @@ Case[] cases =
     },
 
     new("values that can be absent", """
-        state name: string? = null
-        state note: string? = null
-        state title: string? = null
-        Text("").onTap { name = "a"; note = "b"; title = "c"; emit("rename", name); emit("label", name) }
+        component Page($name: string?, $note: string?, $title: string?) {
+            event rename(name: string?)
+            event label(name: string?)
+            Text("").onTap { name = "a"; note = "b"; title = "c"; emit rename(name); emit label(name) }
+        }
         """, $$"""
         public sealed class Model
         {
@@ -324,9 +313,10 @@ Case[] cases =
 
     new("a page that is its own model", """
         type Row { id: int }
-        state sounds = true
-        state rows: [Row] = []
-        Text("").onTap { sounds = !sounds; emit("open", 1) }
+        component Page($sounds: bool, rows: [Row]) {
+            event open(id: int)
+            Text("").onTap { sounds = !sounds; emit open(1) }
+        }
         """, """
         public sealed class Row { public long Id => 1; }
         [Loom.LoomPage("Page.loom")] public sealed partial class Screen : Loom.LoomView { public bool Sounds { get; set; } public Row[] Rows => null; private void Open(int id) { } }
@@ -340,26 +330,27 @@ Case[] cases =
         Lacks = ["ViewModel", "base(viewModel)"]
     },
 
-    new("a page that is its own model and lacks a state", """
-        state sounds = true
-        state volume = 0.5
-        Text("").onTap { emit("open") }
+    new("a page that is its own model and lacks a property", """
+        component Page(sounds: bool, volume: number) {
+            event open()
+            Text("").onTap { emit open() }
+        }
         """, """
         [Loom.LoomPage("Page.loom")] public sealed partial class Screen : Loom.LoomView { public bool Sounds => true; }
         """,
-        "Page.loom(2,7) LOOM0001: 'Screen' has no property 'Volume', for the page's state 'volume'",
-        "Page.loom(3,23) LOOM0002: 'Screen' has no method 'Open()', for the page's event 'open'"),
+        "Page.loom(1,1) LOOM0001: 'Screen' has no property 'Volume', for the page's parameter 'volume'",
+        "Page.loom(3,5) LOOM0002: 'Screen' has no method 'Open()', for the page's event 'open'"),
 
-    new("a string that isn't there", "Text(l10n(\"Unknown\"))", $$"""public sealed class Model; {{View}};""",
-        "Page.loom(1,6) LOOM0010: There is no string 'Unknown'"),
+    new("a string that isn't there", "extern string Unknown\ncomponent Page { Text(l10n(\"Unknown\")) }", $$"""public sealed class Model; {{View}};""",
+        "Page.loom(3,23) LOOM0010: There is no string 'Unknown'"),
 
-    new("no such page", "Text(\"\")", """
+    new("no such page", "component Page { Text(\"\") }", """
         public sealed class Model;
         [Loom.LoomPage("Other.loom")] public sealed partial class Screen : Loom.LoomView<Model>;
         """,
         "Page.loom.cs(5,59) LOOM0011: There is no page 'Other.loom' beside this file, or it isn't a LoomPage item of the project"),
 
-    new("classes of the wrong kind", "Text(\"\")", """
+    new("classes of the wrong kind", "component Page { Text(\"\") }", """
         public sealed class Model;
         [Loom.LoomPage("Page.loom")] public sealed class NotPartial : Loom.LoomView<Model>;
         [Loom.LoomPage("Page.loom")] public sealed partial class NoView;
@@ -393,7 +384,6 @@ Case[] cases =
         {{View}};
         """)
     {
-        Component = "Page",
         Writes =
         [
             "fields[0] = new global::Loom.LoomField(global::Loom.LoomString.Constant(\"id\"u8), global::Loom.LoomValue.From((long)item.Id));",
@@ -443,7 +433,6 @@ Case[] cases =
         public static class Test { public static string Run() => new Screen(new Model()).Round(); }
         """)
     {
-        Component = "Page",
         Says = "7 TopLevel 2 3 é? 2 00:00:01.5 8 Plain Deleted True 5",
         Writes =
         [
@@ -475,7 +464,6 @@ Case[] cases =
         {{View}};
         """)
     {
-        Component = "Page",
         Writes =
         [
             "return new global::Spot((float)v0.ToDouble(), v1.ToDouble(), v2.ToText());",
@@ -501,10 +489,7 @@ Case[] cases =
         "Page.loom(1,1) LOOM0008: 'Model.Open' can't be set, and the page changes its parameter 'open'",
         "Page.loom(1,1) LOOM0019: 'brush' is 'paint', which has no type in C#: take it as a 'LoomArgument'",
         "Page.loom(2,1) LOOM0003: 'Row' has no property 'Name', for 'Row.name' of the page",
-        "Page.loom(4,5) LOOM0005: No method 'Done' takes what the page's event 'done' sends: (count: int, name: string)")
-    {
-        Component = "Page"
-    },
+        "Page.loom(4,5) LOOM0005: No method 'Done' takes what the page's event 'done' sends: (count: int, name: string)"),
 
     new("the app's functions are an interface", """
         import parts from "./Shared/Parts.loom"
@@ -583,7 +568,6 @@ Case[] cases =
         }
         """)
     {
-        Component = "Page",
         Parts = """
             type Item { id: int }
             extern library shared { func first() -> Item }
@@ -624,7 +608,6 @@ Case[] cases =
         public static class Test { public static string Run() => new Screen(new Model()).Round(); }
         """)
     {
-        Component = "Page",
         Says = "0 5 4",
         Writes =
         [
@@ -695,7 +678,6 @@ Case[] cases =
         public static class Test { public static string Run() => new Screen(new Model()).Round(); }
         """)
     {
-        Component = "Page",
         Says = "True True False accent True accent True False True True True"
     },
 
@@ -737,7 +719,6 @@ Case[] cases =
         "Page.loom.cs(4,46) LOOM0028: The page never gets 'Marked.Color': the language's 'Span' has only Text, Font, Size, Weight, Bold, Italic, Design, Digits, Foreground, Underline, Strikethrough, Link, Spoiler, Image",
         "Page.loom.cs(11,19) LOOM0028: The page never gets 'LoomSpan.Tint': the language's 'Span' has only Text, Font, Size, Weight, Bold, Italic, Design, Digits, Foreground, Underline, Strikethrough, Link, Spoiler, Image")
     {
-        Component = "Page",
         Second = """component Second(spans: [Span]) { Text("\(spans.count())") }"""
     },
 
@@ -775,7 +756,6 @@ Case[] cases =
         "Page.loom(2,1) LOOM0003: 'Row' has no property 'Id', for 'Row.id' of the page",
         "Page.loom.cs(5,70) LOOM0028: The page never gets 'Bare.Depth': the language's 'Point' has only X, Y")
     {
-        Component = "Page",
         Says = "3 4 5 0 0 6 7 8"
     },
 
@@ -807,7 +787,6 @@ Case[] cases =
         }
         """)
     {
-        Component = "Page",
         Parts = """
             enum Kind { plain, topLevel }
             type Poll { question: string }
@@ -910,7 +889,6 @@ Case[] cases =
         }
         """)
     {
-        Component = "Page",
         Says = "2 x 2 None 2 5 None Items None None",
         Writes =
         [
@@ -963,7 +941,6 @@ Case[] cases =
         public static class Test { public static string Run() => new Screen(new Model()).Round(); }
         """)
     {
-        Component = "Page",
         Says = "3 4 a 3 b 3 33",
         Writes =
         [
@@ -1030,7 +1007,6 @@ Case[] cases =
         public static class Test { public static string Run() => new Screen(new Model()).Round(); }
         """)
     {
-        Component = "Page",
         Says = "linear:accent:True 600 star linear:accent:True linear:accent:True 2 linear:accent:True bold None",
         Writes =
         [
@@ -1074,7 +1050,6 @@ Case[] cases =
         }
         """)
     {
-        Component = "Page",
         Others =
         [
             ("One/names.loom", "extern func title(id: int) -> string\nextern library people { func find(id: int) -> int }"),
@@ -1098,7 +1073,6 @@ Case[] cases =
         """,
         "Two.loom(3,3) LOOM0022: The app's function 'people.find' is declared in two ways: 'func(int) -> int' and 'func(string) -> int'")
     {
-        Component = "Page",
         Others =
         [
             ("One.loom", "extern library people { func find(id: int) -> int }"),
@@ -1129,7 +1103,6 @@ Case[] cases =
         {{View}};
         """)
     {
-        Component = "Page",
         Writes = ["internal void Show(global::Row row)", "public void Open(global::Screen.Types.Poll poll)", "public interface IApp"]
     },
 
@@ -1144,7 +1117,6 @@ Case[] cases =
         internal sealed partial class Screen : Loom.LoomView<Model>;
         """)
     {
-        Component = "Page",
         Writes = ["internal interface IApp", "internal static class AppLibrary", "internal interface IScreen", "internal static class ScreenLibrary"]
     },
 
@@ -1169,7 +1141,6 @@ Case[] cases =
         {{View}};
         """)
     {
-        Component = "Page",
         Writes = ["private void UpdateTitle_() =>", "private void UpdateCount() =>", "public void UpdateCount(long values, string v0)", "var values_ = stackalloc", "ViewModel.हिन्दी"]
     },
 
@@ -1200,7 +1171,6 @@ Case[] cases =
         "Page.loom(10,5) LOOM0021: 'openIt' becomes 'OpenIt' in C#, which is the name of the page's 'open_it': give it another name",
         "Page.loom(12,5) LOOM0021: 'types' becomes 'Types' in C#, which is the name of the class for the page's types: give it another name")
     {
-        Component = "Page",
         IsWrong = true
     },
 
@@ -1217,20 +1187,9 @@ Case[] cases =
         public sealed partial class OtherScreen : Loom.LoomView<Other>;
         """)
     {
-        Component = "Page",
         Writes = ["global::Screen.Types.Row Turn(global::Screen.Types.Row row);"],
         Lacks = ["IOtherScreen"]
     },
-
-    new("a class that isn't found", """
-        type Row { id: int }
-        state row: Row? = nil
-        Text("\(row?.id ?? 0)")
-        """, $$"""
-        public sealed class Model { public Row Row => null!; }
-        {{View}};
-        """,
-        "Page.loom(2,7) LOOM0004: 'Model.Row' is 'Row', and the page's 'row' is 'Row?'"),
 
     new("a page with a warning is written once", """
         component Page(title: string = "a") { Text(title) }
@@ -1240,7 +1199,6 @@ Case[] cases =
         """,
         "Page.loom(1,1) LOOM0018: 'Model' has no property 'Title', so the page's parameter 'title' keeps its default")
     {
-        Component = "Page",
         IsCached = true
     },
 
@@ -1259,7 +1217,6 @@ Case[] cases =
         "Page.loom(2,1) LOOM0023: 'Row' has no property 'Wide', and the default of 'Row.wide' has to be worked out, which C# can't do",
         "Page.loom(5,5) LOOM0024: The default of 'hide(size)' has to be worked out, which C# can't do, so the app always gives it")
     {
-        Component = "Page",
         Writes = ["public void Show(long size = 8L)", "public void Hide(long size)"]
     },
 
@@ -1276,7 +1233,6 @@ Case[] cases =
         "Chat.loom(2,1) LOOM0021: 'Chat.loom' becomes 'Chat' in C#, which is the name of the app's own 'Chat': give it another name",
         "myParts.loom(2,1) LOOM0021: 'myParts.loom' becomes 'MyParts' in C#, which is the name of the file 'my-parts.loom': give it another name")
     {
-        Component = "Page",
         Others = [("my-parts.loom", "type Item { id: int }"), ("myParts.loom", "type Other { id: int }"), ("Chat.loom", "type Item { id: int }")],
         IsWrong = true
     },
@@ -1294,7 +1250,6 @@ Case[] cases =
         public sealed class Empty;
         """)
     {
-        Component = "Page",
         Others = [("Parts.loom", "type Row { id: int }\ntype ROW { id: int }")],
         Second = "component Second { Text(\"\") }",
         Writes = ["public sealed class Row", "public sealed class ROW", "interface IPeople", "interface IPeoplE", "partial class SCREEN"]
@@ -1332,7 +1287,6 @@ Case[] cases =
         }
         """)
     {
-        Component = "Page",
         Writes = ["public void Show(long id)", "global::Screen.Types.Screen Screen();"]
     },
 
@@ -1349,7 +1303,6 @@ Case[] cases =
         }
         """)
     {
-        Component = "Page",
         Writes = ["private global::Loom.LoomValue WritePoll(global::Screen.Poll? item)", "global::Screen.Types.Poll Poll();"]
     },
 
@@ -1366,7 +1319,6 @@ Case[] cases =
         """,
         "Page.loom(2,1) LOOM0026: The types of 'Screen' go into the class 'Screen.Types', and that is the name of 'Screen.Types': give that another name")
     {
-        Component = "Page",
         IsWrong = true
     },
 
@@ -1390,7 +1342,6 @@ Case[] cases =
         """,
         "Taken.loom(2,1) LOOM0026: The types of 'Taken.loom' go into the class 'Taken.Types', and that is the name of 'App.Taken.Types': give that another name")
     {
-        Component = "Page",
         Others = [("Poll.loom", "type Poll { id: int }"), ("Parts.loom", "type Item { id: int }"), ("Taken.loom", "type Item { id: int }")],
         Writes = ["public sealed class Poll", "public static partial class Poll"],
         IsWrong = true
@@ -1415,7 +1366,6 @@ Case[] cases =
         """,
         "Page.loom(5,5) LOOM0021: 'types' becomes 'Types' in C#, which is the name of 'Screen.Types': give it another name")
     {
-        Component = "Page",
         IsWrong = true,
         Lacks = ["class Row"]
     },
@@ -1436,7 +1386,6 @@ Case[] cases =
         "Inner.loom(2,1) LOOM0021: 'Chat/' becomes 'App.Chat' in C#, which is the name of the app's own 'App.Chat': give it another name",
         "Parts.loom(2,1) LOOM0021: 'Parts.loom' becomes 'Parts' in C#, which is the name of the namespace 'App.Parts': give it another name")
     {
-        Component = "Page",
         Others = [("Parts.loom", "type Item { id: int }"), ("Parts/Names.loom", "type Item { id: int }"), ("Settings.loom", "type Item { id: int }"), ("Chat/Inner.loom", "type Item { id: int }\nextern func title() -> string")],
         IsWrong = true
     },
@@ -1453,7 +1402,6 @@ Case[] cases =
         """,
         "Page.loom(3,1) LOOM0026: The types of 'Types' go into the class 'Types.Types', and that is the name of 'Types': give that another name")
     {
-        Component = "Page",
         Others = [("types.loom", "type Item { id: int }")],
         Writes = ["public static partial class Types\r\n    {\r\n        public sealed class Item"],
         IsWrong = true
@@ -1470,7 +1418,6 @@ Case[] cases =
         {{View}};
         """)
     {
-        Component = "Page",
         Others = [("Parts.loom", "type Item { id: int }")],
         Writes = ["public void Types()"]
     },
@@ -1513,7 +1460,6 @@ Case[] cases =
         public static class Test { public static string Run() => new Screen(new Model()).Round(); }
         """)
     {
-        Component = "Page",
         Says = "Items 4 Items 4 Items 4 Items 4"
     },
 
@@ -1537,7 +1483,6 @@ Case[] cases =
         }
         """)
     {
-        Component = "Page",
         Says = "True True True True True | False False False False False False"
     },
 
@@ -1575,10 +1520,7 @@ Case[] cases =
         "Page.loom(3,1) LOOM0027: 'Own.Rows' holds a 'LoomValue', which is gone when the event is over: make it a 'LoomArgument'",
         "Page.loom(4,1) LOOM0027: 'OwnLook.Looks' holds a 'LoomValue', which is gone when the event is over: make it a 'LoomArgument'",
         "Page.loom(6,5) LOOM0027: 'Model.Picked(rows)' holds a 'LoomValue', which is gone when the event is over: make it a 'LoomArgument'",
-        "Page.loom(9,5) LOOM0027: 'Model.Painted(looks)' holds a 'LoomValue', which is gone when the event is over: make it a 'LoomArgument'")
-    {
-        Component = "Page"
-    },
+        "Page.loom(9,5) LOOM0027: 'Model.Painted(looks)' holds a 'LoomValue', which is gone when the event is over: make it a 'LoomArgument'"),
 
     new("cases with the names of what they hold", """
         enum C { value(int), held, words(string) }
@@ -1591,7 +1533,6 @@ Case[] cases =
         public sealed partial class Screen : Loom.LoomView<Model>;
         """)
     {
-        Component = "Page",
         Writes = ["public string Value_ { get; } = value;", "public long Value_ { get; } = value;"]
     },
 
@@ -1605,7 +1546,6 @@ Case[] cases =
         """,
         "Two.loom(3,25) LOOM0022: The app's function 'people.find' is declared in two ways: 'func(Row of One.loom) -> int' and 'func(Row of Two.loom) -> int'")
     {
-        Component = "Page",
         Others =
         [
             ("One.loom", "type Row { id: int }\nextern library people { func find(row: Row) -> int }"),
