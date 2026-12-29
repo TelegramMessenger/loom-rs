@@ -1,9 +1,22 @@
-title "Passed"
-state isTabbed = false
-on tabbed(is) { isTabbed = is == "yes" }
-VStack(spacing: 8, alignment: .leading) {
-    Text("Privacy").frame(width: 120, height: 36)
-    Text("first").frame(width: 120, height: 36).background("#cfd8dc").onTap { emit("first") }.focusable(isTabbed)
-    Text("second").frame(width: 120, height: 36).background("#cfd8dc").onTap { emit("second") }.focusable(isTabbed)
-    Spacer()
-}.padding(16).frame(width: 372, alignment: .topLeading)
+// converted
+component Passed {
+    event first()
+    event second()
+    state isTabbed = false
+    public func tabbed(answer: string) { isTabbed = answer == "yes" }
+
+    VStack(spacing: 8) {
+        Text("Privacy").frame(width: 120, height: 36)
+        Text("first")
+            .frame(width: 120, height: 36)
+            .background(#cfd8dc)
+            .onTap { emit first() }
+            .focusable(isTabbed)
+        Text("second")
+            .frame(width: 120, height: 36)
+            .background(#cfd8dc)
+            .onTap { emit second() }
+            .focusable(isTabbed)
+        Spacer()
+    }.padding(16).frame(width: 372)
+}

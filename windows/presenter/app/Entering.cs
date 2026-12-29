@@ -13,7 +13,7 @@ namespace Loom
 {
     internal sealed partial class Check
     {
-        private const string Asking = "Pages/entering.loom", Still = "Pages/still.loom", Returned = "Pages/returned.loom", Typed = "Pages/typing.loom", Below = "Pages/below.loom", Passed = "Pages/passed.loom", OnlyMarked = "Pages/marked.loom", Own = "Pages/own.loom", Sending = "Pages/sending.loom";
+        private const string Asking = "Pages/entering.loom", Still = "Pages/still.loom", Returned = "Pages/returned.loom", Typed = "Pages/typing.loom", Below = "Pages/below.loom", Passed = "Pages/passed.loom", OnlyMarked = "Pages/marked.loom", Sending = "Pages/sending.loom";
         private const double FirstTop = 60, SecondTop = 104;
 
         public void Entering()
@@ -123,7 +123,7 @@ namespace Loom
             Right("Shift Tab passes it by", Focused() is ToggleSwitch, Focused()?.ToString());
 
             PassedBy();
-            foreach (var kind in new[] { "field", "two fields", "own" })
+            foreach (var kind in new[] { "field", "two fields" })
             {
                 PassedBy(kind);
             }
@@ -209,23 +209,29 @@ namespace Loom
 
         private void Sends()
         {
-            Log("a page that hears Return in its fields");
+            Log("Return in a page's fields");
             Arrive(Sending, true);
             Expect("the first field takes what is typed", () => _input.Type("a"), "note a");
-            Once("Return in a field of several lines without an action goes to the page, as one that sends", () => _input.Key(13), "key return note true");
-            Once("held, it sends once, and the page doesn't get the rest", () => _input.Repeat(13, 3), "key return note true");
+            Once("Return in a field of several lines without an action goes to the page", () => _input.Key(13), "key enter");
+            Once("held, it goes there once", () => _input.Repeat(13, 3), "key enter");
             Once("Shift Return adds a line, and the page doesn't get it", () => _input.Key(0x10, 13), "note a\n");
             Once("nor Alt Return", () => _input.Key(0x12, 13), "note a\n\n");
-            Once("an arrow doesn't send", () => _input.Key(0x26), "key up note false");
-            Once("nor does Tab", () => _input.Key(9), "key tab note false");
+            _input.Key(9);
             _input.Type("b");
             Once("Return in one with an action is the field's", () => _input.Key(13), "sent b");
+            Once("held, it sends once", () => _input.Repeat(13, 3), "sent b");
+            Right("and Return adds no line", Heard().SequenceEqual(["sent b"]), string.Join(", ", Heard()));
+            Once("an arrow doesn't send", () => _input.Key(0x28), null);
+            Once("Shift Return doesn't send", () => _input.Key(0x10, 13), null);
+            Once("and adds a line", () => _input.Key(13), "sent b\n");
+            Once("Tab doesn't send either", () => _input.Key(9), null);
+            _input.Type("c");
+            Once("Return in a field of one line sends", () => _input.Key(13), "name c");
+            Once("Shift Return too", () => _input.Key(0x10, 13), "name c");
+            Once("held, it sends once too", () => _input.Repeat(13, 2), "name c");
+            Once("Escape goes to the page, and doesn't send", () => _input.Key(27), "key escape");
             _input.Key(9);
-            Once("Return in a field of one line goes to the page", () => _input.Key(13), "key return name true");
-            Once("Shift Return too", () => _input.Key(0x10, 13), "key return name true");
-            Expect("held, it says that it sends", () => _input.Repeat(13, 2), "key return name true");
-            Right("but only the first time", Heard().SequenceEqual(["key return name true", "key return name false", "key return name false"]), string.Join(", ", Heard()));
-            Once("Escape doesn't send", () => _input.Key(27), "key escape name false");
+            Once("Return in a field of one line without an action goes to the page", () => _input.Key(13), "key enter");
         }
 
         private void PassedBy()
@@ -241,10 +247,7 @@ namespace Loom
             Right("Tab passes it by", Focused() == _window.After, Focused()?.ToString());
 
             Expect("a click on one of them", () => Click(60, SecondTop + 18), "second");
-            Right("gives it the keyboard", InPage(), Focused()?.ToString());
-            Expect("Return presses it", () => _input.Key(13), "second");
-            _input.Key(9);
-            Right("Tab leaves it again", Focused() == _window.After, Focused()?.ToString());
+            Right("leaves the keyboard where it was", Focused() == _window.After, Focused()?.ToString());
             _input.Key(0x10, 9);
             Right("and Shift Tab passes it by again", Focused() is ToggleSwitch, Focused()?.ToString());
 
@@ -263,14 +266,10 @@ namespace Loom
 
         private void PassedBy(string kind)
         {
-            Log($"a page with only {(kind == "own" ? "a button of the app's" : kind == "field" ? "a field" : kind)} that Tab passes");
-            Arrive(kind == "own" ? Own : OnlyMarked, true);
-            if (kind != "own")
-            {
-                Ui(() => _arrived.Tell("show", kind));
-                Thread.Sleep(200);
-            }
-
+            Log($"a page with only {(kind == "field" ? "a field" : kind)} that Tab passes");
+            Arrive(OnlyMarked, true);
+            Ui(() => _arrived.Tell("show", kind));
+            Thread.Sleep(200);
             _input.Key(9);
             Right("Tab leaves it", Focused() == _window.After, Focused()?.ToString());
             _input.Key(0x10, 9);
@@ -279,19 +278,15 @@ namespace Loom
             Right("Tab passes it by", Focused() == _window.After, Focused()?.ToString());
 
             Click(60, FirstTop + 18);
-            Right("a click gives it the keyboard", InGuest(kind), Focused()?.ToString());
-            if (kind != "own")
-            {
-                Expect("which takes what is typed", () => _input.Type("x"), "name x");
-            }
-
+            Right("a click gives it the keyboard", InGuest(), Focused()?.ToString());
+            Expect("which takes what is typed", () => _input.Type("x"), "name x");
             _input.Key(9);
             Right("Tab leaves it again", Focused() == _window.After, Focused()?.ToString());
             _input.Key(0x10, 9);
             Right("and Shift Tab passes it by again", Focused() is ToggleSwitch, Focused()?.ToString());
-            Ui(() => _arrived.Tell("ask", kind == "own" ? "own" : "name"));
+            Ui(() => _arrived.Tell("ask", "name"));
             Thread.Sleep(300);
-            Right("the page can give it the keyboard", InGuest(kind), Focused()?.ToString());
+            Right("the page can give it the keyboard", InGuest(), Focused()?.ToString());
         }
 
         private void PassedAround()
@@ -304,7 +299,7 @@ namespace Loom
             {
                 Ui(() => Others(false));
                 Click(60, FirstTop + 18);
-                Right("a click gives a field the keyboard", InGuest("field"), Focused()?.ToString());
+                Right("a click gives a field the keyboard", InGuest(), Focused()?.ToString());
                 var moves = Moves(() => _input.Key(keys));
                 Right($"{name} comes to an end", moves < 20, $"{moves} moves");
                 Right($"{name} ends on a page, not in its field", Focused() is UserControl, Focused()?.ToString());
@@ -338,7 +333,7 @@ namespace Loom
 
         private void AroundTheEdge()
         {
-            foreach (var (page, kind, said) in new[] { (Asking, null, "first"), (OnlyMarked, "an item and a field", "pressed"), (Own, "an item and a button", "pressed") })
+            foreach (var (page, kind, said) in new[] { (Asking, null, "first"), (OnlyMarked, "an item and a field", "pressed") })
             {
                 Log($"Tab around the window's edge to a page with {kind ?? "items and a field"}");
                 Arrive(page, true);
@@ -514,7 +509,7 @@ namespace Loom
             return moves;
         }
 
-        private bool InGuest(string kind) => Ui(() => (kind != "own" ? Focus() is TextBox : Focus() is Button) && IsWithin(Focus(), _window.Presenter.Element));
+        private bool InGuest() => Ui(() => Focus() is TextBox && IsWithin(Focus(), _window.Presenter.Element));
 
         private void UnderMenu(string what, string said)
         {

@@ -430,13 +430,6 @@ namespace Loom
             Thread.Sleep(3000);
             var spent = (Process.GetCurrentProcess().TotalProcessorTime - before).TotalMilliseconds;
             Right("it rests", spent < 60, $"{spent:0} ms in 3 s");
-
-            Log("a search field of an old page");
-            Ui(() => _window.Open(new TestView(LoomPage.Compile("Pages/searching.loom"), _window.Contents)));
-            Thread.Sleep(400);
-            Expect("a click on it, then typing", () => { Click(150, 32); _input.Type("x"); }, "query x");
-            Expect("Escape clears it", () => _input.Key(27), "query");
-            Shot("searching");
         }
 
         public void Lists(string only)

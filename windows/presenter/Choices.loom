@@ -1,37 +1,51 @@
-import ui
+// converted
+extern color accent
 
-state titles: [string] = []
-state chosen = -1
+component Choices(titles: [string] = [], chosen: int = -1) {
+    event choose(at: int)
+    event dismiss()
+    public func open(at: int) { ui.focus("choice\(at)") }
 
-on open(at) {
-    ui.focus("choice\(at)")
-}
-
-on key(name, modifiers) {
-    if name == "escape" || name == "f4" || (name == "up" || name == "down") && modifiers.contains("option") {
-        emit("dismiss")
-    } else {
-        ui.pass()
-    }
-}
-
-ScrollView {
-    List {
-        for title, i in titles key i {
-            ZStack(alignment: .leading) {
-                Text(title).lineLimit(1).foreground("#000000e4|#ffffffff").pressTint("#0000009e|#ffffffc5").padding(leading: 11, trailing: 11, top: 5, bottom: 7).fillWidth()
-                Rect().fill(.accent).frame(width: 3, height: 16).cornerRadius(1.5).opacity(i == chosen ? 1 : 0).margin(leading: 1)
+    ScrollView {
+        List {
+            for title, i in titles key i {
+                ZStack(alignment: .leading) {
+                    Text(title)
+                        .lineLimit(1)
+                        .foreground(
+                            color(light: #000000e4, dark: #ffffffff),
+                            press: color(light: #0000009e, dark: #ffffffc5)
+                        )
+                        .padding(top: 5, bottom: 7, leading: 11, trailing: 11)
+                        .fillWidth()
+                    Rectangle()
+                        .fill(.accent)
+                        .frame(width: 3, height: 16)
+                        .cornerRadius(1.5)
+                        .opacity(i == chosen ? 1 : 0)
+                        .margin(leading: 1)
+                }
+                .background(
+                    i == chosen ? color(light: #00000009, dark: #ffffff0f) : .clear,
+                    hover: i == chosen
+                        ? color(light: #00000006, dark: #ffffff0a)
+                        : color(light: #00000009, dark: #ffffff0f),
+                    press: i == chosen
+                        ? color(light: #00000009, dark: #ffffff0f)
+                        : color(light: #00000006, dark: #ffffff0a)
+                )
+                .cornerRadius(3)
+                .accessibility(selected: i == chosen)
+                .id("choice\(i)")
+                .onTap { emit choose(i) }
+                .margin(h: 6, v: 2)
             }
-            .fill(i == chosen ? "#00000009|#ffffff0f" : .clear)
-            .hoverColor(i == chosen ? "#00000006|#ffffff0a" : "#00000009|#ffffff0f")
-            .pressColor(i == chosen ? "#00000009|#ffffff0f" : "#00000006|#ffffff0a")
-            .cornerRadius(3)
-            .accessibilitySelected(i == chosen)
-            .id("choice\(i)")
-            .onTap { emit("choose", i) }
-            .margin(h: 6, v: 2)
-        }
-    }.padding(v: 5)
+        }.padding(v: 5)
+    }
+    .border(color(light: #0000000f, dark: #00000033))
+    .cornerRadius(8)
+    .onKey("Alt+Down") { emit dismiss() }
+    .onKey("Escape") { emit dismiss() }
+    .onKey("F4") { emit dismiss() }
+    .onKey("Alt+Up") { emit dismiss() }
 }
-.border("#0000000f|#00000033", 1)
-.cornerRadius(8)

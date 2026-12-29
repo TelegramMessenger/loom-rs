@@ -86,6 +86,17 @@ namespace Loom
             }, "span 1");
             Chosen($"the list closes again, and the page and the box have it{how}", 1, "Week");
 
+            foreach (var (name, keys) in new[] { ("Escape", new[] { 27 }), ("F4", [0x73]), ("Alt and Up", [0x12, 0x26]), ("Alt and Down", [0x12, 0x28]) })
+            {
+                OpenList(box, 1, how);
+                Once($"{name} chooses nothing{how}", () =>
+                {
+                    _input.Key(keys);
+                    Thread.Sleep(300);
+                }, null);
+                Chosen($"{name} closes the list, and nothing changes{how}", 1, "Week");
+            }
+
             Tap(box.X, box.Y, settle: 600);
             Right($"a finger's tap opens the list{how}", Ui(() => OpenedList() != null), "it isn't open");
             Once($"the arrows are the list's then{how}", () =>
