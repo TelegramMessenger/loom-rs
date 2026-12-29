@@ -1,323 +1,247 @@
-<!-- verified=68e82b7 sources=compiler/src/parser.rs compiler/src/codegen/views.rs compiler/src/codegen/modules.rs compiler/src/codegen/mod.rs compiler/src/codegen/actions.rs compiler/src/libraries.rs compiler/libraries command/src/main.rs include/loom.h docs/INTERFACE.md -->
-# Components, modules and libraries
+# Components
 
-How a page reuses views and code: components with parameters, content and slots, bindings passed into them, modules in other files, the app's prelude, and libraries. Read it when a page starts to repeat itself, or needs the app's own functions.
+A component is a view of your own. It takes parameters, and holds what it shows.
 
-## Components
-
-A component is a view of the page's own, made of other views. It is declared once and used like a built-in view.
-
+<!--
+shows Ann
+shows 3
+-->
 ```loom
-state alerts = true
-
-component Card(title: string, subtitle = "\(title) settings") {
-    VStack(alignment: .leading, spacing: 4) {
-        Text(title).bold()
-        Text(subtitle).foreground(.secondary)
-        content
-    }.padding(12).background(.card).cornerRadius(10)
+component Badge(count: int, color: color = .accent) {
+    Text("\(count)")
+        .padding(h: 6)
+        .foreground(.accentText)
+        .background(color)
+        .cornerRadius(8)
 }
 
-VStack(spacing: 12) {
-    Card(title: "Alerts") {
-        HStack(spacing: 8) {
-            Toggle(isOn: $alerts)
-            Text("On")
-        }
+component Page {
+    HStack(spacing: 8) {
+        Text("Ann")
+        Badge(count: 3)
+        Badge(count: 1, color: .secondary)
     }
-    Card("Sounds", "Pick one")
-    Spacer()
-}.padding(16)
+}
 ```
 
-- **A component's name** is unique in the page, and by habit starts with a capital.
-- **Parameters** take an optional type and an optional default: `subtitle = "\(title) settings"`. A default can use the parameters before it.
-- **Arguments** go by label, in any order, or by position, in the order of the parameters. A parameter with no default needs an argument.
-- **The body** holds views, and `let`s that name values for the views after them. A component holds no state of its own: what it shows comes from its parameters and the page's states.
-- **A component is expanded where it is used**, as if its views were written there. It costs nothing at run time that the same views written out would not, and it can't use itself: expansion goes at most 32 levels deep.
+## Pages
 
-| Error | When |
-| --- | --- |
-| `unknown parameter x for Card` | An argument has a label that isn't a parameter |
-| `missing argument title for Card` | A parameter with no default has no argument |
-| `too many arguments for Card` | More arguments than parameters |
-| `duplicate component Card` | Two components of one name |
-| `component Card expands too deeply` | It uses itself, directly or through others |
+**A page is a component that the app opens.** It is written like any other, and any component can be one. Its parameters come from the app. The page follows them when the app changes them, and it can't change them itself.
 
-### Modifiers on a component
+Any component can have [states](state.md) and functions that change them. Each place that uses it has its own: two counters on a page count apart, and a row that goes away takes its states with it. The component shows what it gets, and says what happened with an event, which goes to the app.
 
-`Card(title: "Alerts").padding(4)` applies its modifiers to the component's root view, after the root's own: a modifier the call repeats wins. A component whose body is several views has them stacked in a `VStack` when the call has modifiers; with none, the views are placed where the call is, as if written there.
+A component with a state can't yet have a `List`, a timer, an action that waits, a control bound to its state, a `$` parameter, a `.contentAnimation`, or what stands in a block after it, and it takes no modifier where it is used. Only the page's own component can. In a row of a `for` it shows one view, and nothing in it has an `.id`, a `.section`, a `.sticky` or a `.moveDisabled`. The compiler names each of these.
+
+## Parameters
+
+- **A parameter says its type**, also when it has a default: `color: color = .accent`.
+- A call gives them by name in any order, or by place: `Badge(3)` and `Badge(count: 3)` are the same.
+- One without a default has to be given.
+- **A component sees its parameters and what its file sees, and nothing else.** It can't read a state of the page that uses it. Give it the value.
+
+A `let` in a component is a value worked out from the parameters:
+
+<!--
+shows A
+-->
+```loom
+component Avatar(name: string, size: number = 40) {
+    let letter = name.substring(0, 1).upper()
+
+    ZStack {
+        Circle().fill(.card)
+        Text(letter).font(size / 2)
+    }.frame(width: size, height: size)
+}
+
+component Page {
+    Avatar(name: "ann")
+}
+```
+
+## A parameter that the component changes
+
+With `$` before its name, the component can change it, and the change goes to whoever gave it. The one who uses the component writes the `$` too:
+
+<!--
+tap +
+tap +
+shows 2 people
+-->
+```loom
+component Stepper($value: int) {
+    HStack(spacing: 8) {
+        Button("−").onTap { value -= 1 }.disabled(value == 0)
+        Button("+").onTap { value += 1 }
+    }
+}
+
+component Page {
+    state people = 0
+
+    VStack(spacing: 8) {
+        Text("\(people) people")
+        Stepper($people)
+    }
+}
+```
+
+Give it a state, or a part of one: `$people`, `$chat.isMuted`, `$rows[i].isOn`. Inside the component, `$value` hands it on to a control or to another component. Such a parameter has no default. When `i` changes, `$rows[i]` is another row, also for an action that waits in the component: what it writes afterwards goes to that one. The `i` of a `for` with a `key` follows its row: the write goes to the row with that key, wherever it stands by then, and nowhere when it is gone. When the action gives its row another key itself, it goes on with that row. The write stays at the place `i` in two cases: when the key is the item itself, as in `for name, i in names key name`, and in a long list of the app's.
+
+An action sees every parameter as it is now, also one without `$` and after a wait. If it is about one chat, [keep that one in a `let`](time.md#what-a-wait-can-change) before the wait. When the row or the `if let` that a parameter comes from is gone by then, it keeps the value that the action saw last. What the action wrote itself counts as seen.
+
+## Events
+
+A component says what happened with an event. It declares it, and sends it with `emit`:
+
+<!--
+tap Ben
+shows Open: 2
+-->
+```loom
+type Person { id: int, name: string }
+
+component PersonRow(person: Person) {
+    event open(id: int)
+
+    Text(person.name).padding(8).onTap { emit open(person.id) }
+}
+
+component Page {
+    state opened = 0
+
+    let people = [Person(id: 1, name: "Ann"), Person(id: 2, name: "Ben")]
+
+    for person in people key person.id {
+        PersonRow(person).onOpen { id => opened = id }
+    }
+    Text("Open: \(opened)")
+}
+```
+
+- **Whoever uses the component hears the event** with `on` and its name: `open` becomes `.onOpen { id => … }`. The block names what the event holds.
+- **An event that nobody handles goes on by itself**, from the component to the one that uses it, and at the end to the app. Nobody has to pass it on.
+- **A handler that removes a row finds it by its key**, and not by the `i` of the `for`. If the component waited before it sent the event, `i` is the place from before the wait, and another row may stand there by now. [An example](time.md#a-row-that-goes-after-a-wait)
+- What counts is where the view is written. A row that a page puts into the block of another component sends its events to the page, and not to that component.
+- A component can't declare an event whose name the language has, such as `tap` or `change`. The page can, since its events go to the app only.
 
 ## Content and slots
 
-`content` in a component's body marks where the views given after the call go. With no views after the call, it shows nothing. A component without `content` shows none of them.
+`content` is where the views of the caller's block go:
 
-A slot is content with a name. `slot footer { … }` in the body declares one, with views to show when the call gives none. `slot footer` with no block must be given by every call.
-
+<!--
+shows Sound
+shows On
+-->
 ```loom
 component Section(title: string) {
-    VStack(alignment: .leading, spacing: 4) {
-        slot header { Text(title).font(.headline) }
+    VStack(spacing: 8, alignment: .stretch) {
+        Text(title).font(.heading)
+        VStack(alignment: .stretch) { content }.background(.card).cornerRadius(8)
+    }
+}
+
+component Page {
+    Section(title: "Sound") {
+        Text("On").padding(12)
+    }
+}
+```
+
+**`slot name { … }` is another such place, with a name.** Its block is what it shows when the caller gives nothing. Without a block, the caller has to give something.
+
+<!--
+shows Ann
+shows 3
+shows ›
+-->
+```loom
+component Line(title: string) {
+    HStack(spacing: 12) {
+        Text(title).grow()
         content
-        slot footer
+        slot trailing { Text("›") }
     }.padding(12)
 }
 
-VStack(spacing: 12) {
-    Section(title: "Private chats") {
-        Text("Mom")
-        slot footer { Text("1 exception") }
+component Page {
+    Line(title: "Language") { Text("English") }
+    Line(title: "Ann") {
+        Text("Online")
+        trailing: { Text("3").bold() }
     }
-    Section(title: "Groups") {
-        slot header { Text("Groups and channels").bold() }
-        Text("No exceptions")
-        slot footer { Text("") }
-    }
-    Spacer()
 }
 ```
 
-The call gives a slot with `slot name { … }` among its views. The other views are the content.
+The caller fills a slot with its name and a colon. Everything else in the block is the `content`.
 
-A slot can pass values to the views the call gives. The component writes `slot row(o) { fallback }`, and the call names them, `slot row(name) { … }`:
+**A slot can hand something over**, as a list does with its rows:
 
+<!--
+shows 1. Bread
+shows 2. Salt
+-->
 ```loom
-component Picker(options) {
-    VStack(alignment: .leading) {
-        for o in slice(options, 0, 10) key o {
-            slot row(o) { Text(o) }
-        }
+component Numbered(items: [string]) {
+    for item, i in items key item {
+        slot row(item, i + 1)
     }
 }
 
-VStack(spacing: 12) {
-    Picker(options: ["Mom", "Dana"])
-    Picker(options: ["Mom", "Dana"]) {
-        slot row(name) { Text(name.upper).bold() }
+component Page {
+    Numbered(items: ["Bread", "Salt"]) {
+        row: { item, number => Text("\(number). \(item)") }
     }
 }
 ```
 
-| Error | When |
+## Modifiers on a component
+
+**A modifier on a component goes to the view at its root.** It wins over the component's own:
+
+<!--
+frame Wide: 24 24 _ _
+-->
+```loom
+component Card {
+    VStack { content }.padding(12).background(.card).cornerRadius(8)
+}
+
+component Page {
+    Card { Text("Wide") }.padding(24).fillWidth()
+}
+```
+
+Here the padding is 24, and the background and the corners are the card's own.
+
+- If the root is an `if` or a `switch`, the modifier goes to the view that is shown.
+- A component with several views at its root takes no modifier, since none of them is the one. Put them into a stack.
+
+## What a block of views holds
+
+| Written | |
 | --- | --- |
-| `missing slot footer` | The call doesn't give a slot that has no fallback |
-| `unknown slot x for Section` | The call gives a slot the component doesn't declare |
-| `slot` outside a component | A page's own view block can't declare one |
+| `Name(…) { … }.modifier(…)` | A view |
+| `if c { … } else if d { … } else { … }` | Views under a condition. `if let` too. |
+| `switch value { case .a: … else: … }` | The views of [one case](values.md#enums) |
+| `for item in list key item.id { … }` | Views for each item |
+| `for item, i in list key item.id { … }` | The same, with the item's place, from 0 |
+| `let name = value` | A value for the views that follow |
+| `content`, `slot name` | What the caller gives, in a component |
 
-## Bindings
-
-A component's parameter given a `$` binding is that state, inside the component: the component's controls can bind it, and its actions can change it. It is written without `$` in the body, and a component can pass it on to another component the same way.
-
+<!--
+shows 1. Ann (new)
+shows 2. Ben
+-->
 ```loom
-state count = 0
+type Chat { id: int, title: string, unread: int }
 
-component Stepper(value) {
-    HStack(spacing: 8) {
-        Button("-") { value -= 1 }
-        Text("\(value)")
-        Button("+") { value += 1 }
-    }
-}
+let chats = [Chat(id: 7, title: "Ann", unread: 2), Chat(id: 9, title: "Ben", unread: 0)]
 
-component LabelledStepper(label, value) {
-    HStack {
-        Text(label)
-        Spacer()
-        Stepper(value: value)
-    }
-}
-
-VStack(spacing: 12) {
-    Stepper(value: $count)
-    LabelledStepper(label: "Count", value: $count)
-    Spacer()
-}.padding(16)
-```
-
-A binding can also be a part of a state: an item, `$flags[i]`, a field, `$settings.sound`, or a field of an item, `$rows[i].on`. The component's actions change that part with `=`, a compound assignment such as `+=`, or `toggle()`, and the rest of the state stays as it was. The index is worked out where the component is used, so a `for` can give each row its own item. Any other change, such as `append`, is an error, and so is a control in the component that binds it: `a control binds a whole state, not a part of flags`.
-
-```loom
-state open = [false, false]
-
-component Folder(title, open) {
-    VStack(alignment: .leading) {
-        Text(title).onTap { open.toggle() }
-        if open { Text("Inside") }
-    }
-}
-
-VStack(spacing: 12) {
-    for name, i in ["Inbox", "Sent"] key i {
-        Folder(title: name, open: $open[i])
-    }
-}.padding(16)
-```
-
-A parameter given a plain value can be read, not changed: `value was given a value, and only a $state can be changed`, also when the page has a state of the same name. A control in the component can't bind it either. To change an item of a list from a component, pass `$items[i]`, or pass the item and an id and `emit` an event the page handles: [editing an item of a list](state.md#editing-an-item-of-a-list).
-
-## Modules
-
-A module is a `.loom` file of declarations that pages and other modules import.
-
-<!-- fragment -->
-```loom
-import format
-
-type Contact { id: int, name: string, size: int }
-enum Mood { calm, busy }
-
-let rowPadding = 12
-
-func sizeLabel(bytes) = format.fileSize(bytes)
-
-component ContactRow(contact: Contact) {
-    HStack {
-        Text(contact.name)
-        Spacer()
-        Text(sizeLabel(contact.size))
-    }.padding(rowPadding)
+for chat, i in chats key chat.id {
+    let mark = chat.unread > 0 ? " (new)" : ""
+    Text("\(i + 1). \(chat.title)\(mark)")
 }
 ```
 
-Saved as `parts/rows.loom`, it is imported with a name, and what it declares is used under that name:
-
-<!-- fragment -->
-```loom
-import rows from "./parts/rows.loom"
-
-state people: [rows.Contact] = [["id": 1, "name": "Ann", "size": 2048]]
-state mood: rows.Mood = .calm
-
-VStack {
-    for p in slice(people, 0, 50) key p.id {
-        rows.ContactRow(contact: p)
-    }
-    Text(mood == .calm ? "Calm" : "Busy").padding(rows.rowPadding)
-    Spacer()
-}
-```
-
-`import "./parts/rows.loom"`, with no name, puts what the module declares among the page's own names: `ContactRow(contact: p)`, `[Contact]`.
-
-What a module may declare:
-
-| Declaration | In a module |
-| --- | --- |
-| `type`, `enum` | Yes |
-| `component` | Yes |
-| `func` with an expression body, or `let`s and a `return` | Yes |
-| `let name = value` | Yes. In a module it is a constant, not a state. |
-| `import` | Yes: libraries and other modules |
-| `state`, `var`, `on`, `title`, `meta`, root views | No: `modules may declare types, enums, components, functions and let constants` |
-
-- **A module imports the libraries it uses itself.** The page that imports it doesn't need to: ``add `import format` to use format.fileSize`` is reported in the module.
-- **`export`** may go before a declaration, and changes nothing: everything a module declares can be imported.
-- **A name declared twice**, by two modules imported without a name, or by such a module and the page, doesn't compile: `duplicate imported declaration`. A module's name can't be a library's name either.
-- **A cycle** of modules that import each other doesn't compile: `module import cycle`, with the files in order.
-
-### Paths and the root folder
-
-A path starts with `./` or `../`, ends in `.loom`, uses `/` and no `\`, and has at most 512 characters. It is read from the folder of the file that imports it.
-
-A path may not leave the root folder: `the module path leaves the source folder`. The root is the page's own folder, unless `loom-compile --root folder` names another one that holds the page. An app that compiles pages itself finds modules with the `module` callback of `loom_page_compile`, which decides where a path leads: [embedding from C](../../how-to/embed-from-c.md).
-
-| Limit | |
-| --- | --- |
-| A module file | 1 MiB |
-| Modules in one page | 64 |
-| `import`s in all of them | 256 |
-| Modules importing modules | 32 deep |
-| All the source of a page with its modules | 4 MiB |
-
-## The app's prelude
-
-A prelude is a `.loom` file that the app gives with every page: `loom-compile --prelude prelude.loom`, or `prelude` in `loom_page_compile`. Every page and every module sees what it declares, with no `import`. It is where the app keeps the components and constants of its design.
-
-<!-- fragment -->
-```loom
-let pageInset = 16
-
-component SectionHeader(title: string) {
-    Text(title.upper).font(.caption).foreground(.secondary).padding(pageInset)
-}
-```
-
-<!-- fragment -->
-```loom
-VStack(alignment: .leading) {
-    SectionHeader(title: "Notifications")
-    Text("Private chats").padding(pageInset)
-}
-```
-
-- **A prelude gives components and `let` constants**, and nothing else: its `state`, `func`, `on` and views are ignored, with no error.
-- **The page's own names win**: a page that declares its own `SectionHeader` uses it.
-- **A page compiled without the prelude** fails on the names it takes from it: `unknown view SectionHeader`.
-
-How the app adds its prelude when it builds: [loom-compile](../loom-compile.md).
-
-## Libraries
-
-A library is a set of functions, and sometimes modifiers, that a page calls by the library's name. A page imports each library it uses: `import format`. A call without the import doesn't compile: ``add `import chats` to use chats.title``.
-
-Loom's own libraries are `format`, `text`, `time`, `motion`, `scroll` and `ui`, listed in [functions](functions.md). The app adds its own, each described by a JSON manifest that it gives the compiler: `loom-compile --library chats.json`. The format is in [library manifests](../library-manifest.md), and how the app answers the calls is in [functions and views of the app's own](../../how-to/app-functions-and-views.md).
-
-A function of a library has one of four kinds, and each goes in its own place:
-
-| Kind | Called | Example |
-| --- | --- | --- |
-| `pure` | In an expression. It gives a value now, and is asked again when its arguments change. | `Text(chats.title(chatId))` |
-| `action` | As a statement in an action. It gives nothing back. | `Button("Open") { chats.open(chatId) }` |
-| `source` | After `from`, to keep a state up to date: [sources](state.md#sources) | `state unread = 0 from chats.unread(chatId)` |
-| `async` | With `await` in an action: [await](expressions.md#await) | `let found = await chats.search("Ann")` |
-
-With the manifest of the library manifests page, `chats`, this page compiles:
-
-<!-- fragment -->
-```loom
-import chats
-
-state chatId = 1
-state unread = 0 from chats.unread(chatId)
-state status = ""
-
-on load() {
-    try {
-        let found = await chats.search("Ann")
-        status = "\(count(found)) found"
-    } catch err {
-        status = "Failed: \(err)"
-    }
-}
-
-VStack(spacing: 8) {
-    Text(chats.title(chatId))
-    Text("\(unread) unread")
-    Button("Open") { chats.open(chatId) }.sheen(.accent)
-    Button("Search") { emit("load") }
-    Text(status)
-}
-```
-
-Each call is checked against the manifest:
-
-| Error | When |
-| --- | --- |
-| `chats.title(id) takes 1 arguments` | A call with too few or too many arguments. Parameters the manifest marks optional may be left out. |
-| `chats.title returns a value; use it in an expression` | A `pure` function called as a statement |
-| `chats.open is an action; call it in an action block` | An `action` function called in an expression |
-| ``chats.title is not a source; only sources go after `from` `` | Anything but a `source` after `from` |
-| ``chats.search is async; call it with `await` `` | An `async` function called without `await` |
-
-### Modifiers of the app's own
-
-A manifest can declare modifiers, such as `.sheen(color?)` above. A page that imports the library uses them on any view, after or among the language's own. Without the import, `.sheen` is `unknown modifier .sheen`; with the wrong number of arguments, the error shows the modifier's parameters.
-
-The engine doesn't act on them. It hands each view's modifiers of the app's own to the app, with their arguments worked out, and again when the states they read change. A theme name such as `.accent` reaches the app as the text `"accent"`. What a modifier does is the app's: [functions and views of the app's own](../../how-to/app-functions-and-views.md).
-
-A manifest can't declare a modifier of the language: one named `padding` is refused when the compiler reads it.
-
-### Names
-
-- **A library of the app's with the name of one of Loom's replaces it.** The exception is `ui`: the app can add functions to it, but `ui.pass`, `ui.focus` and `ui.returnFocus` stay the engine's.
-- **A library and a module can't share an import name.**
+**The `key` tells the items apart.** When the list changes, a row with the same key stays the same row: it moves, and doesn't start again. A list of numbers or texts needs no key, since each item is its own.

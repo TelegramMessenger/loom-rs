@@ -1,33 +1,60 @@
-title "Notifications"
+enum Theme { light, dark, system }
 
-state sounds = true
-state preview = true
-state volume = 0.6
-state badge = 0
-
-func row(on) = on ? .text : .disabled
-
-ScrollView {
-    VStack(alignment: .leading, spacing: 0) {
-        Text(l10n("InAppNotifications")).font(.subtitle).padding(bottom: 8)
-        VStack(spacing: 2) {
-            HStack(spacing: 12) {
-                CheckBox(isOn: $sounds)
-                Text(l10n("InAppSounds"))
-                Spacer()
-            }.padding(h: 16, v: 12).background(.card).cornerRadius(4)
-            HStack(spacing: 12) {
-                CheckBox(isOn: $preview).disabled(!sounds)
-                Text(l10n("InAppPreview")).color(row(sounds))
-                Spacer()
-            }.padding(h: 16, v: 12).background(.card).cornerRadius(4)
-            HStack(spacing: 12) {
-                Text(l10n("Volume")).color(row(sounds))
-                Slider(value: $volume).disabled(!sounds)
-            }.padding(h: 16, v: 12).background(.card).cornerRadius(4)
+component Section(title: string, note: string = "") {
+    VStack(spacing: 4, alignment: .stretch) {
+        Text(title).font(.caption).foreground(.secondary).accessibility(role: .heading)
+        VStack(alignment: .stretch) {
+            content
         }
-        Text(l10n("BadgeNumber")).font(.subtitle).padding(top: 24, bottom: 8)
-        Segments(titles: [l10n("BadgeAll"), l10n("BadgeUnmuted"), l10n("BadgeOff")], binding: $badge)
-        Text(l10n("BadgeNumberInfo")).font(.caption).color(.secondary).padding(top: 8)
-    }.padding(h: 24, v: 16).maxWidth(640)
+        .background(.card)
+        .cornerRadius(8)
+        if !note.isEmpty() {
+            Text(note).font(.caption).foreground(.secondary)
+        }
+    }
+}
+
+component SwitchRow(title: string, isOn: bool, isEnabled: bool = true) {
+    event turn(isOn: bool)
+
+    HStack(spacing: 12) {
+        Text(title).grow()
+        Toggle(isOn).onChange { now => emit turn(now) }.accessibility(title)
+    }
+    .padding(h: 16, v: 12)
+    .opacity(isEnabled ? 1 : 0.5)
+    .disabled(!isEnabled)
+}
+
+component SettingsPage(sounds: bool, vibration: bool, theme: Theme, textSize: number) {
+    event setSounds(isOn: bool)
+    event setVibration(isOn: bool)
+    event setTheme(theme: Theme)
+    event setTextSize(size: number)
+
+    ScrollView {
+        VStack(spacing: 24, alignment: .stretch) {
+            Section("Notifications", note: "Without sounds, there is no vibration either.") {
+                SwitchRow("Sounds", isOn: sounds).onTurn { now => emit setSounds(now) }
+                Divider()
+                SwitchRow("Vibration", isOn: vibration, isEnabled: sounds).onTurn { now => emit setVibration(now) }
+            }
+            Section("Look") {
+                VStack(spacing: 12, alignment: .stretch) {
+                    Segments(theme) {
+                        Option(.light) { Text("Light") }
+                        Option(.dark) { Text("Dark") }
+                        Option(.system) { Text("As the system") }
+                    }
+                    .onChange { now => emit setTheme(now) }
+                    Slider(textSize, min: 12, max: 24, step: 1)
+                        .onChange { now => emit setTextSize(now) }
+                        .accessibility("Text size", value: "\(round(textSize)) points")
+                    Text("This is how large the text is").font(textSize)
+                }
+                .padding(16)
+            }
+        }
+        .padding(16)
+    }
 }

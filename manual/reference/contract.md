@@ -1,109 +1,127 @@
-<!-- verified=68e82b7 sources=compiler/src/contract.rs command/src/main.rs windows/generator/Contract.cs -->
 # The contract
 
-A page's contract says what the page needs from its app: the states the app sets, the events it hears, the handlers it can call, the strings, and the app's functions that the page calls. `loom-compile --contract` writes it as JSON, beside the compiled page, so that an app's build can generate code from it and check the app against the page. The C# generator reads it this way; see [embedding from C#](../how-to/embed-from-csharp.md).
-
-## An example
+The contract of a page says what the page and its app need from each other: the parameters, the events, the functions, the texts and all types. `loom-compile --contract` writes it as JSON beside the compiled page. The build of an app can then write code from it, and check that the app has everything. The [C# generator](../how-to/embed-from-csharp.md#4-write-the-class) works this way.
 
 This page:
 
-<!-- fragment -->
+<!--
+given id 7
+given accounts [{"id": 1, "name": "Ann"}]
+delivers 3
+shows 3 unread
+shows Ann
+tap Ann
+tells emit open[1]
+-->
 ```loom
-import chats
-
-title "Settings"
-
 type Account { id: int, name: string }
 
-state accounts: [Account] = []
-state chatId = 0
-state sounds = true
-state unread = 0 from chats.unread(chatId)
+extern library chats {
+    source unread(id: int) -> int
+}
 
-on refresh(count) { unread = count }
+component Settings(id: int, accounts: [Account], $sounds: bool) {
+    event open(id: int)
+    state unread = 0 from chats.unread(id)
 
-VStack(spacing: 8) {
-    Text(chats.title(chatId))
-    Text(l10n("UnreadCount", unread))
-    Toggle(isOn: $sounds)
-    for account in slice(accounts, 0, 10) key account.id {
-        Text(account.name).onTap { emit("open", account.id) }
+    public func refresh(count: int) { unread = count }
+
+    VStack(spacing: 8) {
+        Text(l10n("Chats", count: 2))
+        Text("\(unread) unread")
+        Toggle($sounds)
+        for account in accounts key account.id {
+            Text(account.name).onTap { emit open(account.id) }
+        }
     }
 }
 ```
 
-compiled with `loom-compile --library chats.json --contract settings.loom`, where `chats.json` declares `chats.title` and the source `chats.unread`, has this contract:
+has this contract:
 
 ```json
 {
-  "version": 1,
-  "page": "C:\\pages\\settings.loom",
-  "title": "Settings",
-  "states": [
-    {"changedByPage":false,"column":7,"line":7,"name":"accounts","type":{"list":"Account"}},
-    {"changedByPage":false,"column":7,"line":8,"name":"chatId","type":"int"},
-    {"changedByPage":true,"column":7,"line":9,"name":"sounds","type":"bool"},
-    {"changedByPage":true,"column":7,"line":10,"name":"unread","type":"int"}
-  ],
-  "types": [
-    {"column":6,"fields":[{"name":"id","type":"int"},{"name":"name","type":"string"}],"line":5,"name":"Account"}
+  "version": 2,
+  "component": "Settings",
+  "parameters": [
+    {"name":"id","type":"int"},
+    {"name":"accounts","type":{"list":{"declared":"Account","file":"C:\\pages\\Settings.loom"}}},
+    {"binding":true,"name":"sounds","type":"bool"}
   ],
   "events": [
-    {"arguments":["int"],"column":41,"line":19,"name":"open"}
+    {"column":5,"file":"C:\\pages\\Settings.loom","line":8,"name":"open","parameters":[{"name":"id","type":"int"}]}
   ],
   "handlers": [
-    {"column":4,"line":12,"name":"refresh","parameters":["count"],"types":["int"]}
+    {"column":5,"file":"C:\\pages\\Settings.loom","line":11,"name":"refresh","parameters":[{"name":"count","type":"int"}]}
   ],
-  "strings": [
-    {"arguments":1,"column":10,"key":"UnreadCount","line":16}
+  "types": [
+    {"column":1,"fields":[{"name":"id","type":"int"},{"name":"name","type":"string"}],"file":"C:\\pages\\Settings.loom","line":1,"name":"Account"}
   ],
   "functions": [
-    {"arguments":["int"],"column":10,"kind":"pure","line":15,"name":"chats.title"},
-    {"arguments":["int"],"column":23,"kind":"source","line":10,"name":"chats.unread","state":"unread"}
+    {"column":5,"file":"C:\\pages\\Settings.loom","kind":"source","library":"chats","line":4,"name":"unread","parameters":[{"name":"id","type":"int"}],"path":"chats.unread","result":"int"}
   ],
-  "libraries": [
-    "chats"
+  "texts": [
+    {"column":14,"file":"C:\\pages\\Settings.loom","key":"Chats","line":14,"plural":true,"values":0}
   ],
-  "modules": []
+  "files": [
+    "C:\\pages\\Settings.loom"
+  ]
 }
 ```
 
-## Fields
+## What is in it
 
 | Field | What it has |
 | --- | --- |
-| `version` | The contract's format: 1. |
-| `page` | The page's full path. |
-| `title` | The page's `title`, if it has one. |
-| `states` | Every state: its `name`, its `type`, and `changedByPage`, which is true when the page itself can change it, with an action, a `$binding` or a source. |
-| `types` | The page's `type` records with their `fields`, and its `enum`s with their `cases`. |
-| `events` | Each name the page emits with `emit`, with the types of its `arguments`. A name emitted with another number of arguments is listed again. |
-| `handlers` | Each `on name(…)`, with the names of its `parameters` and their `types`. |
-| `strings` | Each key given to `l10n`, `tr` or `plural`, with the number of its `arguments`. A key that is only known while the page runs, such as `l10n(name)`, isn't listed. |
-| `functions` | Each function of the app's libraries that the page calls: its `name`, its `kind` as the [manifest](library-manifest.md) has it, and the types of its `arguments`. A source also has the `state` it fills. A function called with another number of arguments is listed again. |
-| `libraries` | The app's libraries that the page or its modules import. |
-| `modules` | The `path` of each module the page itself imports. |
+| `version` | 2. It grows when the format changes. |
+| `component` | The name of the component that is the page |
+| `parameters` | What the app sets, [each with its type](#a-parameter) |
+| `events` | What the page tells the app: each event by `name`, with its `parameters` |
+| `handlers` | What the app can call: each `public func`, with its `parameters` |
+| `types` | Each `type` with its `fields`, and each `enum` with its `cases`, of the page and all files that it sees. Behind them come the types of the language that are used here, such as `Edge`. |
+| `functions` | [What the page declares with `extern`](#a-function) |
+| `texts` | Each key that is written out in `l10n`, with how many `values` it gets, a `count:` not counted. `plural` is `true` if there is one. |
+| `files` | The page, and after it every other file that it was made from. A build compiles again when one of them changes. |
 
-Everything has the `line` and `column` where it is in the page, so that a tool can point at it. What comes from the prelude has the line and column of the page's component that uses it.
+What stands in a file has its `file`, `line` and `column`, so that a build can point at it. Types of the language have none.
 
-Loom's own libraries, such as `format` and `scroll`, are in neither `functions` nor `libraries`. An app's own library named `ui` is, with only the functions that aren't Loom's.
+**A key that comes from data** isn't in `texts`: `l10n(name)`.
+
+## A parameter
+
+Parameters of the page, of events and of functions, and the fields of a type, all look the same:
+
+| Field | What it has |
+| --- | --- |
+| `name`, `type` | Its name, and [its type](#types) |
+| `binding` | `true` for a `$` parameter, which the page can change too |
+| `needed` | `false` if it has a default. Then it can be left out. |
+| `default` | The default, if it is a fixed value. One that is worked out while the page runs isn't here, and `needed` is `false` all the same. |
+
+`binding` and `needed` are only there with the values above.
+
+A default is written as JSON. A color is a text, `"#2080f0ff"`, or `{"app": "accent"}` for a name of the app's. A case is `{"case": "small"}`, with `holds` beside it if it holds a value.
+
+## A function
+
+| Field | What it has |
+| --- | --- |
+| `kind` | `func`, `source`, `async`, `action` or `modifier` |
+| `name` | The name in the page |
+| `library` | The `extern library` that it stands in, if any |
+| `path` | The name by which the engine asks the app: `chats.unread` in a library. Outside of one, it has the path of the file from the folder of all pages: `parts/bubble.loom.unread`. |
+| `parameters`, `result` | What it takes and what it gives |
+| `used` | `false` if it's declared, and nothing in the page uses it. The app needn't have it for this page. |
 
 ## Types
 
-A type is one of:
+| In the page | In the contract |
+| --- | --- |
+| `int`, `string`, `color` and the others | The name: `"int"` |
+| A `type` or an `enum` | `{"declared": "Account", "file": "…"}`. Two files can each have a type of one name. |
+| `[T]` | `{"list": T}` |
+| `[string: T]` | `{"dictionary": T}` |
+| `T?` | `{"optional": T}` |
+| One of several, in a type of the language | `{"any": [T, T]}` |
 
-- a name: `"int"`, `"double"`, `"number"`, `"string"`, `"bool"`, a type of the page such as `"Account"`, `"record"` for a record without a type, or `"unknown"`;
-- `{"list": type}`, `{"optional": type}` or `{"dictionary": type}`.
-
-Where a state has no declared type, its first value says it: `state chatId = 0` is an `int`, and `state accounts = []` is a list of `unknown`. A handler's parameters have no types in Loom, so each gets the type of the state it is assigned or appended to, as `count` above gets `unread`'s, or `"unknown"`. An event's arguments have the types of what is sent: `contains`, `isEmpty`, `startsWith`, `endsWith` and `regexMatches` give a `bool`, the `modifiers` of `onTap`, `onMenu` and `onScroll` are a list of `string`, and the `x`, `y`, `rootX` and `rootY` of `onTap` and `onMenu` are a `double`.
-
-**Declare what the app gives.** Without a type, a state whose value is a record is a `record`, and what is read from it is `unknown`:
-
-<!-- fragment -->
-```loom
-type Emoji { id: int, icon: string }
-type Emojis { rows: [Emoji], empty: bool }
-state data: Emojis = ["rows": [], "empty": true] from emojiList.rows(8)
-```
-
-With the type, the contract has every field, the events that send a row's values have their types, and a misspelled field doesn't compile.
+[Give the page its data](../how-to/embed-from-c.md#8-give-the-page-its-data) says how a value of each type looks to the engine.

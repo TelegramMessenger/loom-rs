@@ -47,8 +47,6 @@ cargo run --release -p loom-compile -- --prelude app.loom Shopping.loom
 | `--root pages` | The folder of all pages. A page that imports from `../` needs it. |
 | `-o Shopping.loomp` | Where the result goes. Without it, beside the page. |
 
-**The first line of each file is `// converted`**, also of `app.loom`. The samples here leave it out, and the [examples](../../examples/README.md) have it.
-
 A mistake comes with its file, line and column, and with what to write instead.
 
 **To look at a page** on Windows, open it in the test window:

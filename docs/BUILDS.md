@@ -29,9 +29,9 @@ loom-compile [--prelude prelude.loom] [--root folder] [--component Name] [--dump
 
 Without `-o`, each page is written next to its source as `.loomp`. A page may import modules from its own folder, or from `--root` and below. `--dump` prints the compiled page as text. An error names the file, line and column, and shows the line with a caret under the column; the command then exits with 1, or with 2 for a wrong command line. `--out` writes the pages into a folder of their own, laid out as they are below `--root`.
 
-The options, the errors and the exit codes are in [the manual's page on `loom-compile`](../manual-next/reference/loom-compile.md).
+The options, the errors and the exit codes are in [the manual's page on `loom-compile`](../manual/reference/loom-compile.md).
 
-`--contract` also writes `page.contract`, which says what the page needs from its app, so that an app's build can make code from it. What is in it is in [the manual's page on the contract](../manual-next/reference/contract.md).
+`--contract` also writes `page.contract`, which says what the page needs from its app, so that an app's build can make code from it. What is in it is in [the manual's page on the contract](../manual/reference/contract.md).
 
 ## What every change is checked on
 

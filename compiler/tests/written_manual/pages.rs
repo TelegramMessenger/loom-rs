@@ -9,7 +9,7 @@ pub fn turn() -> MutexGuard<'static, ()> {
 }
 
 pub fn manual() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../manual-next")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../manual")
 }
 
 pub struct Page {

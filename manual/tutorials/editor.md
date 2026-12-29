@@ -1,11 +1,10 @@
-<!-- verified=68e82b7 sources=editor/package.ps1 editor/vscode editor/server/src/main.rs editor/server/src/project.rs -->
 # Set up your editor
 
-In this tutorial you install Loom's extension for VS Code, open the page of [your first page](../../manual-next/tutorials/first-page.md), and see what the editor does with them: colors, mistakes while you type, completion, and the definition of a name. It takes ten minutes. At the end there is a shorter way for Visual Studio, which gets the colors only.
+In this tutorial you install Loom's extension for VS Code, open the page of [your first page](first-page.md), and see what the editor does with it: colors, mistakes while you type, completion, and the definition of a name. It takes ten minutes. At the end there is a shorter way for Visual Studio, which gets the colors only.
 
 ## What you need
 
-- The repository, built once as in [your first page](../../manual-next/tutorials/first-page.md).
+- The repository, built once as in [your first page](first-page.md).
 - **VS Code**, with its `code` command on the path.
 - Windows on x64. The package that the script makes is for it; on another system, see [other editors](#other-editors).
 
@@ -55,7 +54,7 @@ Hover over a name to see what it is: the type of a state, the arguments of a com
 An app also has strings, whose keys the editor completes inside `l10n("…")`. The `loom.json` beside the pages, or in a folder above them, names both files:
 
 ```json
-{ "prelude": "ui.prelude.loom", "strings": "strings.xml" }
+{ "prelude": "app.loom", "strings": "strings.xml" }
 ```
 
 [`loom.json`](../reference/loom-json.md) has every field. In a C# project the server reads the same settings from the `.csproj`, so there is nothing to add.

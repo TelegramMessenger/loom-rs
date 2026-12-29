@@ -1,6 +1,6 @@
 # The C# of a page
 
-`windows/generator` writes half of a page's class, from the page's contract and the app's view model. It reads version 2 of the contract, which a page gets if its first line is `// converted`. For any other page the build stops with `LOOM0013`. The tests in `tests/generator` have an example of everything here.
+`windows/generator` writes half of a page's class, from the page's contract and the app's view model. It reads version 2 of the contract, which `loom-compile` writes. For any other version the build stops with `LOOM0013`. The tests in `tests/generator` have an example of everything here.
 
 The app's half names the page's file, which lies beside it:
 

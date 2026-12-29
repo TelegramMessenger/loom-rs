@@ -1,32 +1,47 @@
-title "NewGroup"
+extern async func isFree(name: string) -> bool
 
-state name = ""
-state about = ""
-state saving = false
-state error = ""
+component FormPage {
+    event create(name: string, about: string)
 
-func valid() = count(trim(name)) >= 1 && count(about) <= 255
+    state name = ""
+    state about = ""
+    state problem = ""
+    state isChecking = false
 
-on saved(ok, message) {
-    saving = false
-    error = ok ? "" : message
+    let isReady = name.trim().count() >= 5 && !isChecking
+
+    func check() {
+        isChecking = true
+        problem = ""
+        try {
+            let isOurs = await(timeout: 10) isFree(name.trim())
+            if isOurs {
+                emit create(name.trim(), about.trim())
+            } else {
+                problem = "Somebody has this name already."
+            }
+        } catch reason {
+            problem = "This couldn't be checked. Try again."
+        }
+        isChecking = false
+    }
+
+    VStack(spacing: 12, alignment: .stretch) {
+        Text("New group").font(.heading).accessibility(role: .heading)
+        TextField($name, placeholder: "Name")
+            .limit(32)
+            .onChange { now => problem = "" }
+            .onSubmit { if isReady { check() } }
+        if !problem.isEmpty() {
+            Text(problem).foreground(.warning).transition(.fade)
+        }
+        TextField($about, placeholder: "What is it about?").limit(200).lineLimit(5)
+        Text("\(200 - about.count()) left").font(.caption, digits: .equal).foreground(.secondary)
+        HStack(spacing: 8) {
+            Spacer()
+            if isChecking { Spinner().frame(width: 20, height: 20) }
+            Button("Create").disabled(!isReady).onTap { check() }
+        }
+    }
+    .padding(16)
 }
-
-VStack(alignment: .leading, spacing: 12) {
-    Text(l10n("GroupName")).font(.caption).color(.secondary)
-    TextField(l10n("EnterGroupNamePlaceholder"), text: $name).onChange { error = "" }
-    Text(l10n("DescriptionPlaceholder")).font(.caption).color(.secondary)
-    TextField(l10n("DescriptionOptionalPlaceholder"), text: $about).lineLimit(4)
-    Text("\(count(about))/255").font(.caption).color(count(about) > 255 ? .danger : .secondary)
-    if error != "" {
-        Text(error).color(.danger).transition(.fade)
-    }
-    HStack(spacing: 8) {
-        Spacer()
-        Button(l10n("Cancel")) { emit("cancel") }
-        Button(l10n("Create")) {
-            saving = true
-            emit("create", trim(name), about)
-        }.disabled(!valid() || saving)
-    }
-}.padding(24).maxWidth(480)

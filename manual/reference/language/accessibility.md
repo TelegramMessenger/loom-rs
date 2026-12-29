@@ -1,248 +1,117 @@
-<!-- verified=68e82b7 sources=page/src/view/spoken.rs page/src/view/act.rs page/src/view/focus.rs page/src/drawing.rs compiler/src/codegen/modifiers.rs compiler/src/codegen/views.rs include/loom.h docs/FEATURES.md -->
-# Accessibility
+# Screen readers
 
-What a screen reader gets from a page, what it says by default, and the modifiers that change it: `accessibility`, its parts, the actions and `onAccessibilityPress`. Read it to check what a page sounds like, and before giving a view a label or a role.
+A screen reader tells people who can't see the page what is on it. Most views need nothing for that:
 
-## What a screen reader gets
+- A text is read as it is.
+- A button, and any view with `.onTap`, is a button. The first text inside is its name, and the others are read after it.
+- A control says what it is and what its value is. A text field also says its placeholder.
+- A list says how many rows it has, and a row which one it is.
+- A picture says nothing.
 
-While a screen reader is on, the app tells the engine, and each update carries a list of what to say, in reading order. Each entry is an item, or a part of one such as a link in a text or a title of segments, with:
+So what is left are controls without a [label](controls.md#on-or-off) of their own, and buttons with only a picture.
 
-| Field | What it is |
-| --- | --- |
-| Role | What it is: a group, a text, a heading, an image, a link, a button, a check box, a radio button, a switch, a slider, a progress bar, a tab, a list, a row, a field, or content the app describes. |
-| Name | What it is called. |
-| Value | Its value as text, and for a slider or a progress bar a number with its range and step. |
-| Help | A hint about what it does. |
-| State | Whether it can be pressed, has a menu, is on, is selected, takes the keyboard, or is disabled. |
-| Place | For a row of a list: which one of its section, and of how many. |
-| Actions | Other things it does, by name. |
-
-Entries nest: the children of a list, a row or a group come after it, inside it. The app hands the list to the platform's screen reader, and is told which entries changed, so the screen reader can say a change.
-
-The screen reader can do four things to an entry:
-
-| Action | What it does |
-| --- | --- |
-| Press | What a click or Return does: runs `.onTap`, turns a switch or a check box over, opens a link, chooses a title of segments. |
-| Menu | Runs `.onMenu`. |
-| Show | Scrolls every list around the entry until it is in view, with 8 points to spare. |
-| Another action | Runs one of the entry's actions by name. |
-
-A slider is set by the screen reader to a new value, as the user would set it, and runs `.onChange` ([controls](controls.md)).
-
-## What is said by default
-
-Most pages need no accessibility modifiers. The engine works out what to say from the views:
-
-| View | Said as |
-| --- | --- |
-| `Text` | A text, with its words as its name. An empty text says nothing. |
-| A view with `.onTap`, and a `Button` | A button. The texts inside it are said once, as the button's: the first is its name, the rest, joined with commas, its value. |
-| A view with only `.onLongPress` | A button that can be pressed: the press runs `.onLongPress`. |
-| A view with `.onMenu` | It has a menu. |
-| `Image` | Nothing, unless it has a label. In a button or a row, its label is one of the texts. |
-| `Toggle` | A switch. |
-| `CheckBox`, `RadioButton` | A check box, a radio button. Radio buttons in the same stack say their place too: "2 of 3". |
-| `Slider` | A slider, with its value, range and step. A slider with no step moves by a twentieth of its range. |
-| `Progress` | A progress bar, with its value and range. |
-| `Spinner` | A progress bar with no value. |
-| `Segments` | A group whose value is the title chosen, with each title a radio button inside it. Inside a view with the role `tabGroup`, each title is a tab. |
-| `ComboBox` | A combo box whose value is the title chosen. A press opens it. |
-| `TextField`, `SearchField` | A field, whose name is its placeholder and whose value is its text. A secure field doesn't say its text. |
-| `List`, `HList` | A list. |
-| A row of a list | A row, with its texts as for a button, and its place: "2 of 50". |
-| A section header or a sticky row | A heading. |
-| `ScrollView` | Nothing of its own, unless it has a label and its content doesn't fit. A scroll view that holds only a list gives the list its label and help. |
-| `Media` | Content the app describes, with its label and value. |
-| `VStack`, `HStack`, `ZStack` and other stacks | Nothing of their own: their children are said in their place. |
-| A disabled view | It says it is disabled, and can't be pressed. |
-
-More rules:
-
-- A chevron at either end of a button's or a row's text, `>`, `›`, `→` or `❯`, isn't said. `Button("Next →")` is the button "Next".
-- Inside a tappable row, a button, a field, a link or a slider is said inside the row, and can be pressed or set on its own.
-- Inside a tappable row, a switch, a check box or a radio button is the row's state: the row is said as a switch, a check box or a radio button, with the row's text as its name.
-- A row of a loop with `.onMove` that is not in a list, such as an `HStack` in a `VStack`, is said as one group while it can be moved, with its texts as for a button.
-- A row that takes the keyboard only because it can be moved can be pressed when a click on it runs an `.onTap` around it: the press runs that ([lists](lists.md)).
-- A text with links is a text with each link inside it. A link of several spans is one link.
-- A view that is `.hidden`, or left out by `if` or by a `ViewThatFits`, says nothing.
-
-```loom
-state alerts = true
-state volume = 40.0
-state log: [string] = []
-
-VStack(spacing: 12, alignment: .leading) {
-    Text("Settings").font(.title).accessibility(role: "heading")
-    HStack {
-        Text("Alerts")
-        Spacer()
-        Toggle(isOn: $alerts)
-    }.onTap { alerts.toggle() }
-    HStack {
-        Text("Language")
-        Spacer()
-        Text("English")
-        Text("›")
-    }.onTap { log.append("language") }
-    Slider(value: $volume, min: 0, max: 100, step: 5).accessibility("Volume", value: "\(round(volume)) percent")
-    Button {
-        Image("trash")
-    }.onTap { log.append("delete") }.accessibilityLabel("Delete")
-}.padding(16)
-```
-
-A screen reader says this page as:
+### `.accessibility`
 
 ```text
-Heading "Settings"
-Switch "Alerts", on
-Button "Language", value "English"
-Slider "Volume", value "40 percent"
-Button "Delete"
+.accessibility(string?, role?: Role, value?: string, hint?: string, selected?: bool, hidden?: bool)
 ```
 
-## Reading order
+Says what the view can't say by itself. The first argument is its name. A stack that nobody can tap needs `role: .group` with it.
 
-The order is the order the views are written in the page, each view before what is inside it. In a `ZStack`, later children are read after earlier ones, so an overlay written last is read last. Tab goes through the views that take the keyboard in the same order ([input](input.md)).
-
-A list's rows are in the list's order. Each row says its place among the rows of its section, including rows that aren't built because they are off screen; a row inside another row says no place. [Lists](#lists) says what a section is.
-
-A radio button outside a list says its place among those of its group, disabled ones included. [Input](input.md#focus-and-tab) says what a group is. One alone says none.
-
-## The modifiers
-
-| Modifier | What it does |
-| --- | --- |
-| `.accessibility(label, role:, value:, help:, selected:)` | Any of the five at once. Each part is also a modifier of its own. |
-| `.accessibilityLabel(text)` | The name. On a button or a row, it replaces the words of the texts inside, which aren't said. `.label(text)` is the same. |
-| `.accessibilityRole(name)` | What it is said as, from the table below. |
-| `.accessibilityValue(value)` | Its value: text, a number, or `true` and `false` for a check box or a switch. |
-| `.accessibilityHelp(text)` | A hint about what it does. `.help(text)` is a different modifier: it sets the tooltip ([input](input.md)). |
-| `.accessibilitySelected(condition)` | Says that it is selected, or not. |
-| `.accessibilityAction(names) { … }` | Other things it does, by name. |
-| `.onAccessibilityAction { … }` | The block for the names of `.accessibilityAction`, when they are given apart. |
-| `.onAccessibilityPress { … }` | What a screen reader's press does, instead of the view's tap. |
-
-A label on a view that isn't said by itself, such as a plain `VStack`, isn't said: the views inside are said instead. To have such a view said as one thing, give it a role too.
-
+<!--
+hears Volume: 40 percent
+hears Close
+change 0 55
+hears Volume: 55 percent
+-->
 ```loom
-VStack(spacing: 12, alignment: .leading) {
-    HStack {
-        Text("Battery")
-        Text("82%")
-    }.accessibility("Battery", role: "group", value: "82 percent, charging")
-    Text("Left").accessibility("Battery left", role: "staticTextValue")
-    Text("Images and files are saved for 30 days").accessibility(help: "Change it in Storage")
-}.padding(16)
+state volume = 40.0
+state isOpen = false
+
+Text("Sound").font(.heading).accessibility(role: .heading)
+Slider($volume, max: 100).accessibility("Volume", value: "\(round(volume)) percent")
+Button {
+    Image(.close).frame(width: 16, height: 16)
+}
+.accessibility("Close", hint: "Your draft is kept")
+.onTap { isOpen = false }
 ```
 
-### Roles
+- `value:` is what it stands at now, and `hint:` what it does.
+- `selected:` tells which one of several is chosen. With `role: .checkBox` or `role: .switch` it says whether that is checked, as in the second sample.
+- `hidden: true` leaves out the view and everything in it, as for what only decorates.
+- `role:` is what it is taken for. Several texts with one role, such as `.group`, are read as one.
+- On a control with a label, `role:` and `value:` [don't work](../../instead.md#controls), and neither does `value:` beside `selected:` on a check box, a switch or a radio button.
 
-| Role | Said as |
-| --- | --- |
-| `button`, `menuItem` | A button. A role doesn't make a view pressable: give it `.onTap` too. |
-| `buttonWithChildren` | A button whose views inside are said inside it, each on its own. |
-| `checkBox`, `switch`, `radioButton` | A check box, a switch or a radio button. Its value, `true` or `false`, says whether it is on. The value `"mixed"` says on, with ", mixed" after its name. A `CheckBox(mixed: true)` is said as mixed, neither on nor off. |
-| `heading` | A heading. |
-| `link` | A link. |
-| `image` | An image. |
-| `slider` | A slider. |
-| `progressIndicator`, `levelIndicator` | A progress bar. |
-| `staticText`, `text` | A text. |
-| `staticTextValue` | A text whose label is its name and whose own words are its value. |
-| `group` | One thing: with a label, the label alone; without, the texts inside, the first as the name. |
-| `groupWithChildren` | A group whose views inside are said inside it, each on its own. |
-| `tabGroup` | A group whose `Segments` inside have tabs for titles. |
-| `none` | Nothing: neither the view nor anything inside it is said, and nothing inside it takes the keyboard. |
+A row that works as a check box says so with its role:
 
-A role that isn't one of these doesn't compile when it is written as a constant. A role worked out while the page runs, such as `open ? "none" : ""`, is used when it is one of these, and ignored otherwise, so the view keeps the role it would have had. A page uses that to quiet what is behind a dialog while the dialog is open ([layout](layout.md)).
-
+<!--
+hears Dark mode: not checked
+readerTaps Dark mode
+hears Dark mode: checked
+-->
 ```loom
-state tab = 0
+state isDark = false
 
-VStack(spacing: 12) {
-    VStack {
-        Segments(titles: ["Chats", "Calls"], binding: $tab).id("tabs")
-    }.accessibility("Sections", role: "tabGroup")
-    Text(tab == 0 ? "No chats yet" : "No calls yet")
-}.padding(16)
+HStack(spacing: 8) {
+    Rectangle().fill(isDark ? .accent : .card).frame(width: 16, height: 16)
+    Text("Dark mode")
+}
+.accessibility("Dark mode", role: .checkBox, selected: isDark)
+.onTap { isDark = !isDark }
 ```
 
-### Actions
+A `Toggle`, a `CheckBox` and a `RadioButton` say it by themselves, so `selected:` on one of them is a mistake:
 
-`.accessibilityAction(names) { … }` gives a view other things to do, which a screen reader offers in a menu of its own. `names` is a string or a list of strings. When the user chooses one, the block runs with `action`, the index of the name in the list. An empty name isn't offered, and the names after it keep their indexes, so a list can leave out what doesn't apply.
+```loom error
+state isDark = false
 
-```loom
-state muted = false
-state log: [string] = []
-
-HStack {
-    Text("Ada")
-    Text("online")
-}.padding(12).onTap { log.append("open") }
-    .accessibilityAction(["Archive", muted ? "Unmute" : "Mute", ""]) {
-        if action == 0 {
-            log.append("archive")
-        } else {
-            muted.toggle()
-        }
-    }
+Toggle($isDark).accessibility("Dark mode", selected: isDark)
 ```
 
-The names can be given apart from the block: `.accessibilityAction(["Archive", "Mute"]).onAccessibilityAction { … }`.
-
-A row's swipe actions, from `.reveal`, are offered after the named ones ([lists](lists.md)). A disabled view offers none.
-
-A row of a loop with `.onMove` offers "Move up" and "Move down" after those, or "Move earlier" and "Move later" where the rows go across, each only when the row can go there. The app gives these texts in the user's language ([strings](../../how-to/theme-fonts-and-strings.md)).
-
-### `onAccessibilityPress`
-
-`.onAccessibilityPress { … }` runs when a screen reader presses the view, in place of its `.onTap`. A view with only `.onAccessibilityPress` is a button to a screen reader, and to nothing else. On a bound switch or check box, the press still turns it over and runs `.onChange` first, then the block.
-
-Use it where a tap needs a pointer, such as a view that does something at the point of a tap, and the screen reader should do one thing.
-
-```loom
-state rating = 0
-
-HStack(spacing: 4) {
-    for n in [1, 2, 3, 4, 5] key n {
-        Image(n <= rating ? "star.fill" : "star").frame(width: 24, height: 24)
-    }
-}.padding(16).onTap { rating = clamp(ceil((x - 16) / 28), 1, 5) }
-    .onAccessibilityPress { rating = rating % 5 + 1 }
-    .accessibility("Rating", role: "slider", value: "\(rating) of 5")
+```text
+`selected:` can't stand on a `Toggle`, which says by itself whether it's on. Leave it out
 ```
 
-## Lists
+### `.onAccessibilityAction`
 
-- A `List` is a list, and its label and help come from `.accessibility` on it, or on the `ScrollView` around it.
-- Each row is said as a row with its place, "3 of 120", counting every row of its section, built or not.
-- A heading among the rows of a `for` starts a new section: a `.section` or `.sticky` row, or one with the role `heading`. It isn't counted. A list without headings is one section.
-- A list with a `for` over a [long list from the app](lists.md#long-lists-from-the-app) whose rows can be headings is one section too, and its headings are counted: the engine reads only some of those rows.
-- A row with `.onTap` can be pressed; its texts are its name and value, as for a button.
-- A section header and a sticky row are headings, without a place.
-- Moving the screen reader to a row that isn't on screen scrolls the list to it.
+```text
+.onAccessibilityAction([string]) { i => … }
+```
 
+More things that can be done with the view, for those who can't swipe or right-click. The block gets the place of the chosen one in the list, from 0.
+
+<!--
+readerPicks Ann: 1
+tells emit mute[]
+-->
 ```loom
-state chats = [["id": 1, "name": "Ada", "text": "See you"], ["id": 2, "name": "Bob", "text": "Thanks"]]
-state log: [string] = []
+event archive()
+event mute()
 
-ScrollView {
-    List {
-        for chat in chats key chat.id {
-            HStack {
-                Text(chat.name)
-                Text(chat.text)
-                Button("Call") { log.append("call") }.id("call-\(chat.id)")
-            }.padding(12).onTap { log.append("open") }
-        }
-    }.accessibility("Chats")
+Text("Ann").onAccessibilityAction(["Archive", "Mute"]) { index =>
+    if index == 0 { emit archive() } else { emit mute() }
 }
 ```
 
-Here each row is the row "Ada", value "See you", 1 of 2, with the button "Call" inside it.
+### `.onAccessibilityPress`
 
-## Not yet
+```text
+.onAccessibilityPress { … }
+```
 
-`accessibilityUnclippedFrame`, and `accessibilityAdjustable`, with which a screen reader could raise and lower the value of any view as it does a slider's, are not yet. A page that uses them doesn't compile, and the error says that they aren't supported yet.
+What a screen reader does instead of the tap, where the tap needs a place that only the eye finds. On a control with a label it [doesn't work](../../instead.md#controls).
+
+<!--
+tapAt 30 10
+shows 2 of 5 stars
+readerTaps 2 of 5 stars
+shows 3 of 5 stars
+-->
+```loom
+state stars = 0
+
+Text("\(stars) of 5 stars")
+    .onTap { e => stars = clamp(ceil(e.x / 20), 1, 5) }
+    .onAccessibilityPress { stars = stars == 5 ? 1 : stars + 1 }
+```

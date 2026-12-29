@@ -1,7 +1,8 @@
-<!-- verified=68e82b7 sources=windows/package.ps1 windows/generator windows/presenter/app/Loom windows/presenter/app/LoomApp.csproj windows/presenter/app/Views windows/presenter/app/MainWindow.cs windows/presenter/loom_presenter.h -->
 # Put a page in a XAML app from C#
 
-This guide puts a Loom page into a WinUI 3 app written in C#. The page's C# class is generated from the page and an ordinary view model, and a XAML element, the presenter, draws it. You write the page and a one-line class. The test app in [`windows/presenter/app`](../../windows/presenter/app) does everything below.
+You put a Loom page into a WinUI 3 app written in C#. You write the page, an ordinary view model, and a class of one line. The build writes the rest of the class, and a XAML element, the presenter, draws the page. The test app in [`windows/presenter/app`](../../windows/presenter/app) does most of what is below.
+
+If you have never written a page, start with [your first page](../tutorials/first-page.md).
 
 ## How it fits together
 
@@ -9,88 +10,84 @@ This guide puts a Loom page into a WinUI 3 app written in C#. The page's C# clas
 | --- | --- | --- |
 | `Settings.loom` | The page | You |
 | `Settings.loom.cs` | The page's class, a `partial class` with an attribute | You, usually one line |
-| The rest of the class | Properties, events and handlers that connect the page to the view model | The build, from the page's [contract](../reference/contract.md) |
-| `LoomPresenter` | The XAML element that shows a page: it updates, draws, measures text and handles input, in C++ | Loom |
+| The rest of the class | What connects the page's parameters and events to the view model | The build |
+| `LoomPresenter` | The XAML element that shows a page. It draws, measures text and handles input. | Loom |
 
-Nothing runs in C# on each frame. C# runs only when the page needs the app: for a value, a string, a formatted number or date, one of the app's functions, rows of a long list, or a click. Every call between C# and the engine is a plain C call, with no WinRT objects and nothing allocated.
+No C# runs on each frame. It runs when the page needs the app: for a value, a text, a formatted number, one of the app's functions, rows of a long list, or a click.
 
 ## 1. Make Loom's folder
 
-From the top of Loom's repository, with the Rust target `aarch64-pc-windows-msvc` installed and these packages in the NuGet cache: `Microsoft.WindowsAppSDK.InteractiveExperiences`, `Microsoft.WindowsAppSDK.WinUI` and `Microsoft.WindowsAppSDK.Foundation`, each 2.7.0, and `Microsoft.Web.WebView2` 1.0.4129.50:
+You need Rust with the target `aarch64-pc-windows-msvc`, and these packages in the NuGet cache: `Microsoft.WindowsAppSDK.InteractiveExperiences`, `Microsoft.WindowsAppSDK.WinUI` and `Microsoft.WindowsAppSDK.Foundation`, each 2.7.0, and `Microsoft.Web.WebView2` 1.0.4129.50. Then, from the top of Loom's repository:
 
 ```powershell
 pwsh windows/package.ps1 -Destination C:\deps\loom
 ```
 
-The folder has everything an app's build needs:
+The folder has everything that the app's build needs:
 
 | Path | What it is |
 | --- | --- |
-| `x64-windows`, `arm64-windows` | `loom_presenter.dll` and its symbols, for WinUI 3 |
-| `x64-windows\debug`, `arm64-windows\debug` | The same with the compiler inside, so that a Debug build reloads pages as they are edited |
+| `x64-windows`, `arm64-windows` | `loom_presenter.dll` and its symbols |
+| `x64-windows\debug`, `arm64-windows\debug` | The same with the compiler inside, for Debug builds |
 | `loom-compile.exe`, `Loom.Generator.dll` | What runs while the app builds |
-| `Loom.targets`, `runtime` | What the app's project imports, and the C# classes it compiles |
-| `VERSION` | The commit the folder was made from, and whether it had other changes |
+| `Loom.targets`, `runtime` | What the project imports, and the C# classes that it compiles |
+| `VERSION` | The commit that the folder was made from, and whether there were other changes |
 
-The DLLs need nothing but Windows: the C++ runtime is inside them. The script empties a folder it made before, and refuses any other folder that has files in it.
+The DLLs need nothing but Windows. The script empties a folder that it made before, and refuses any other folder with files in it.
 
-To try a change in one flavour, `-Only` rebuilds the presenters it names and keeps the others from the folder's last package:
-
-```powershell
-pwsh windows/package.ps1 -Destination C:\deps\loom -Only x64-windows\debug
-```
-
-Each presenter it keeps gets a `STALE` file with the commit it came from, and `VERSION` names the ones it rebuilt. A build whose presenter has a `STALE` file fails, so a folder made this way only serves the flavours it rebuilt. A package without `-Only` takes the `STALE` files away.
+`-Only x64-windows\debug` makes only that presenter again and keeps the others. Each one that it keeps gets a file `STALE`, and an app that takes such a presenter doesn't build. A run without `-Only` makes them all again.
 
 ## 2. Add it to the project
 
 ```xml
 <PropertyGroup>
   <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-  <LoomPrelude>Pages\app.prelude.loom</LoomPrelude>
+  <LoomPrelude>Views\app.loom</LoomPrelude>
   <LoomStrings>Strings\en\Resources.xml</LoomStrings>
 </PropertyGroup>
 <ItemGroup>
   <LoomPage Include="Views\Settings.loom" />
-  <LoomLibrary Include="Libraries\chats.json" />
   <None Include="C:\deps\loom\x64-windows\loom_presenter.dll" Link="loom_presenter.dll" CopyToOutputDirectory="PreserveNewest" />
 </ItemGroup>
 <Import Project="C:\deps\loom\Loom.targets" />
 ```
 
-- **`LoomPage`**: each page. Its compiled `.loomp` is copied to the output, under the same path.
-- **`LoomPrelude`**: the app's components, which every page can use. Optional.
-- **`LoomStrings`**: the app's strings, so that the build checks each key a page uses. Optional.
-- **`LoomLibrary`**: each [library manifest](../reference/library-manifest.md) of the app's own functions, which pages `import`. It goes to `loom-compile --library`, and a Debug build copies it to the output to compile pages with. Optional.
-- **`LoomRoot`**: the folder that pages and their modules are under. The project's folder if not set.
-- **The DLL**: copy the one for the app's processor. Take the one from `debug` for a Debug build to have pages reload.
+- **`LoomPage`** is each page. The compiled page goes to the output, under the same path, as a `.loomp`.
+- **`LoomPrelude`** is the app's shared file, which every page sees without an import. It holds the names of the app's [colors, fonts and materials](#colors-fonts-and-materials), and components that all pages use. Optional.
+- **`LoomStrings`** is the app's [texts](#texts-in-the-users-language). With it, the build checks each key that a page uses. Optional.
+- **`LoomRoot`** is the folder that pages and their imports are under. Without it, that is the project's folder.
+- **`LoomModule`** is each file that pages import. With it, a change to that file compiles the pages again.
+- **The DLL** is the one for the app's processor. A Debug build needs the one from the `debug` folder, because it [compiles the pages itself](#while-you-develop).
 
-`Loom.targets` runs `loom-compile` on the pages that changed before C# compiles, adds the generator, and adds the C# runtime from `runtime`. Visual Studio runs the same step in the background when a page is saved, so the generated names are there before a build. A mistake in a page fails the build and is listed in the error list, at its line.
-
-Loom doesn't support UWP any more. An app on UWP can stay on the last commit that has `windows/presenter/app-uwp`, and take nothing newer.
+`Loom.targets` compiles the pages that changed before C# is compiled. Visual Studio does the same in the background when you save a page, so the names from the page are there before a build. A mistake in a page fails the build and is in the error list, at its line.
 
 ## 3. Write the page
 
-`Views\Settings.loom`:
+What the app keeps is a [parameter](../reference/language/components.md#parameters) of the page. A `$` says that the page changes it. What the app should do is an [event](../reference/language/actions.md#events-of-the-page). `Views\Settings.loom`:
 
+<!--
+given sounds true
+given preview false
+given volume 0.5
+shows In-app sounds
+tap Reset
+tells emit reset[]
+-->
 ```loom
-title "Settings"
+component Settings($sounds: bool, $preview: bool, $volume: number) {
+    event reset()
 
-state sounds = true
-state preview = true
-state volume = 0.5
-
-VStack(alignment: .leading, spacing: 12) {
-    HStack(spacing: 8) { CheckBox(isOn: $sounds); Text(l10n("InAppSounds")) }
-    HStack(spacing: 8) { CheckBox(isOn: $preview); Text(l10n("InAppPreview")) }
-    Slider(value: $volume, min: 0, max: 1).disabled(!sounds)
-    Button(l10n("ResetAll")) { emit("reset") }
-}.padding(16)
+    VStack(spacing: 12, alignment: .leading) {
+        CheckBox($sounds) { Text("In-app sounds") }
+        CheckBox($preview) { Text("In-app preview") }
+        Slider($volume).disabled(!sounds)
+        Button("Reset").onTap { emit reset() }
+    }
+    .padding(16)
+}
 ```
 
 ## 4. Write the class
-
-The generator takes pages of the new language only, whose first line is `// converted`. The pages in this guide are still in the old one: a state that C# gives is a parameter there, as in `component Settings($sounds: bool)`, and an event is declared, as in `event open(id: int)`. [The C# of a page](../../docs/CSHARP.md) says how each type crosses.
 
 `Views\Settings.loom.cs`:
 
@@ -99,386 +96,367 @@ The generator takes pages of the new language only, whose first line is `// conv
 public sealed partial class SettingsLoom : LoomView<SettingsViewModel>;
 ```
 
-That is all of it. The generator writes the other half of the class from the page, the view model and this class, by name: `sounds` in the page is `Sounds` in C#. It looks in the class first, then in the view model.
+That is all of it. The build finds what the page needs by its name: `sounds` in the page is `Sounds` in C#. It looks in this class first, then in the view model.
 
-| In the page | What C# needs | What happens |
-| --- | --- | --- |
-| `state sounds = true` | A property `Sounds` | It is given when the page opens, and again when `PropertyChanged` names it |
-| The same, changed by the page, as `$sounds` does | A property with a setter | It is set when the page changes it |
-| A state the page changes, with no property in C# | Nothing | It is the page's own |
-| `state accounts: [Account] = []` | An array or a list | Each item is written into the engine's memory, field by field |
-| `state chats: [Chat] = []` | A list that reports its changes, such as `ObservableCollection` | A long list: the engine reads the rows it needs, and the changes are passed on |
-| A field of `type Account` | A property of the item, or a method of the page's class that takes the item | |
-| `enum Kind { plain, secret }` | An `enum` with the same cases | Both ways |
-| `string?`, `int?` | A nullable type | `null` both ways: see [what can be null](#what-can-be-null) |
-| `emit("reset")` | A method `Reset()` | It is called |
-| `on refresh(count)` | | A method `Refresh(count)` that C# calls to run it |
+```csharp
+public sealed class SettingsViewModel : INotifyPropertyChanged
+{
+    private bool _sounds = true;
 
-The view model is an ordinary one, with `INotifyPropertyChanged`. `PropertyChanged` must come on the UI thread, as for XAML. A whole number fits any integer type, and a `double` state takes an integer.
+    public event PropertyChangedEventHandler? PropertyChanged;
 
-The class subscribes to the view model and to long lists when the page opens, and unsubscribes when it closes. For anything else, override `OnOpened`, `OnClosing` and `OnEvent`.
+    public bool Sounds
+    {
+        get => _sounds;
+        set
+        {
+            _sounds = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Sounds)));
+        }
+    }
 
-`Bounds("menu"u8, out var bounds)` gives where the view with `.id("menu")` is in the presenter's element now, scrolling and animations included, for a flyout to open beside it; it is `false` when no such view is shown.
+    public bool Preview { get; set; }
 
-A class can be its own view model: derive it from `LoomView`, with no type, and the generator looks only in the class. Nothing is subscribed to then, so call `Update("Sounds")` when `Sounds` changes.
+    public double Volume { get; set; } = 0.5;
 
-### What can be null
-
-The generated half is written with `#nullable enable`, whatever the project says, and its types say what the page can give. A class compiled with nullable off sees them as before, and nothing changes for it.
-
-- **An optional value can be null.** A state, an event's argument or a row's field that the page declares `string?`, `int?` or `Chat?` takes a nullable type in C#, and `null` is none, both ways.
-- **A value that isn't optional is not nullable, but the class may still give null.** A `string` is then given as `""`, and a record or a list as none. Nothing warns about it.
-- **A row's string field that isn't optional is `string`.** A row that `Write` leaves alone holds null there, and the page gets `""`.
-
-The generator tells a class with nullable on where it takes a value that can be absent into a member that can't hold null. For this page:
-
-```loom
-state name: string? = nil
-
-VStack(spacing: 8) {
-    TextField(text: $name)
-    Button(l10n("Clear")) { name = nil }
-    Button(l10n("Done")) { emit("rename", name) }
+    public void Reset() => Sounds = true;
 }
 ```
 
-a view model with `public string Name { get; set; }` and `void Rename(string name)` gets two warnings, one at the property and one at the parameter:
+| In the page | What C# needs | What happens |
+| --- | --- | --- |
+| A parameter `sounds: bool` | A property `Sounds` | The page gets it when it opens, and again when `PropertyChanged` names it |
+| A parameter `$sounds: bool` | A property with a setter | It is also set when the page changes it |
+| A parameter `accounts: [Account]` | An array or a list | The page gets a copy of its items |
+| The same | A list that reports its changes, such as an `ObservableCollection` | It is a [long list](#a-long-list): the page reads only the rows that it needs |
+| A field of `type Account` | A property of the item, or a method of the page's class that takes the item | |
+| `event reset()` | A method `Reset()` | It is called |
+| `public func search()` | Nothing | The class gets a method `Search()`, and calling it runs the function |
+| `state` | Nothing | It is the page's own |
 
+[The C# of a page](../../docs/CSHARP.md#how-types-cross) says which type in C# each type of a page has.
+
+- `PropertyChanged` has to come on the UI thread, as for XAML.
+- The class listens to the view model while the page is open.
+- For anything else, override `OnOpened`, `OnClosing` and `OnEvent`.
+- **A class can be its own view model.** Derive it from `LoomView`, without a type. Nothing is listened to then, so call `Update("Sounds")` when `Sounds` changes.
+- **Where a view is:** `Bounds("menu"u8, out var bounds)` gives the place of the view with `.id("menu")` in the presenter's element, with scrolling and animations. That is for a flyout beside it. It gives `false` when no such view is shown.
+
+### What can be null
+
+`string?`, `int?` and other optional types of a page are nullable in C#, and `null` is `nil`. For this page:
+
+<!--
+given name "Ann"
+shows Ann
+tap Done
+tells emit rename["Ann"]
+-->
+```loom
+component Rename($name: string?) {
+    event rename(name: string?)
+
+    VStack(spacing: 8) {
+        Text(name ?? "No name")
+        Button("Clear").onTap { name = nil }
+        Button("Done").onTap { emit rename(name) }
+    }
+}
 ```
+
+a view model with a `string Name` and a `void Rename(string name)` gets two warnings:
+
+```text
 LOOM0017: 'RenameViewModel.Name' can be absent: make it 'string?'
 LOOM0017: 'RenameViewModel.Rename(name)' can be absent: make it 'string?'
 ```
 
-Make both `string?`:
-
-```csharp
-public sealed class RenameViewModel
-{
-    public string? Name { get; set; }
-
-    public void Rename(string? name) { … }
-}
-```
-
-A property with `[AllowNull]`, which turns null into a value of its own, gets no warning, and nor does a member compiled with nullable off. `LOOM0017` is a warning, as C#'s own nullable warnings are, so it fails the build only where warnings are errors.
+- Only a class that is compiled with nullable on gets them. A property with `[AllowNull]` gets none.
+- If the app gives `null` for a `string` that isn't optional, the page gets `""`. Nothing warns about that.
 
 ## 5. Show it
 
 ```csharp
 var window = new LoomWindow();
+window.Theme(dark: false, colors, fonts);
+
 var presenter = new LoomPresenter(window);
 root.Children.Add(presenter.Element);
-presenter.Theme(dark: false, colors, fonts);
 presenter.Open(new SettingsLoom(viewModel));
 ```
 
-- Make one `LoomWindow` for each window of the app, and give it to every presenter in that window. The pages of a window are updated together, once a frame, and share what one page alone would have for itself. `Dispose` it when the window closes: its presenters go on, but no more can be made for it.
-- `new LoomPresenter()` makes a `LoomWindow` of its own, for an app that shows a single page.
-- `presenter.Element` is the XAML `Panel` to put in the tree.
-- `Theme` gives the colors and fonts by name; give it again when the user changes the theme. See [theme, fonts and strings](theme-fonts-and-strings.md).
-- `Open` shows a page. A presenter shows one page at a time, and `Open` closes the one before, also from inside a click on it.
-- The presenter can take the keyboard focus once it is loaded: on `presenter.Element.Loaded`, find what to focus with `FocusManager.FindFirstFocusableElement(presenter.Element)`, and call `Focus` on it. The page's first events can come during that call or right after it.
-- `Close` closes the page, and `Dispose` the presenter. Dispose it: its handle keeps it alive until then.
+- **Make one `LoomWindow` for each window of the app**, and give it to every presenter in that window. Its pages are updated together, once a frame. Dispose it when the window closes.
+- `new LoomPresenter()` makes a `LoomWindow` of its own. That is for an app with a single page.
+- `presenter.Element` is the XAML `Panel` to put into the tree. In a `StackPanel` or a `ScrollViewer` it is as high as the page's content. With a fixed size, the page takes all of it.
+- `Open` shows a page and closes the one before, also from inside a click on it. `Close` closes it. **Close or dispose every presenter**: an open page stays in memory until then.
+- For the keyboard focus, wait for `presenter.Element.Loaded`. Then find what to focus with `FocusManager.FindFirstFocusableElement(presenter.Element)`, and call `Focus` on it.
+- `ScrollPosition` and `ScrollTo` read and set how far the page's first list is scrolled. Call `ScrollTo` after `Open`. `Scroll` is a property set whose `Translation` follows the list on the compositor, as `GetScrollViewerManipulationPropertySet` does for a `ScrollViewer`.
 
-A page in a `StackPanel` or a `ScrollViewer` takes the height of its content. With a fixed size, it takes all of it.
+## Colors, fonts and materials
 
-`ScrollPosition` and `ScrollTo` read and set where the page's first list is scrolled to, and `Scroll` is a property set whose `Translation` follows it on the compositor, as `GetScrollViewerManipulationPropertySet` does for a `ScrollViewer`. Call `ScrollTo` after `Open`.
+The shared file names what the app has, so that a misspelled name in a page is a mistake. It can also hold components for all pages:
 
-## Mistakes the generator finds
+<!--
+given title "Settings"
+shows Settings
+-->
+```loom
+extern color text, secondary, accent, card
+extern font body, caption
+extern material header
 
-All but `LOOM0017` are errors, which fail the build, at the line in the page. `LOOM0017` is a warning, at the C# member, or at the line in the page for a member of another assembly:
+component Header(title: string) {
+    Text(title).padding(12).background(.material(.header, else: .card))
+}
+```
 
-| Code | Why |
-| --- | --- |
-| `LOOM0001` | C# has no property for a state that the page never changes. |
-| `LOOM0002` | C# has no method for an event the page emits. |
-| `LOOM0003` | An item has no property for a field of its type. |
-| `LOOM0004`, `LOOM0005` | A type doesn't fit: of a property, or of what an event sends. |
-| `LOOM0008`, `LOOM0009` | The page changes a state that C# can't take: the property has no setter, or it is a list or a record. |
-| `LOOM0010` | A string key that isn't in `LoomStrings`. |
-| `LOOM0011`, `LOOM0012` | The attribute names no page, or the class isn't a `partial` `LoomView` or `LoomView<T>`. |
-| `LOOM0013` | The contract can't be read: the generator and `loom-compile` come from different versions. |
-| `LOOM0014` | An `enum` has other cases in the page than in C#. |
-| `LOOM0015` | A `Write` method for a row has the wrong shape: it has to be `void Write(T item, ref ChatRow row)`. |
-| `LOOM0016` | A row that `Write` fills has a field it can't hold: a record or a list. |
-| `LOOM0017` | A warning: a value the page can give as none goes into a member that can't hold null, such as a `string` that has to be a `string?`. See [what can be null](#what-can-be-null). |
+The app gives each name its look:
 
-## Strings
+```csharp
+LoomThemeColor[] colors =
+[
+    ("text", dark ? 0xffffffff : 0xff111111),
+    ("secondary", dark ? 0xff9d9d9d : 0xff666666),
+    ("accent", 0xff2080f0),
+    ("card", dark ? 0xff2c2c2c : 0xfffcfcfc),
+    new("header", 0xfff9f9f9, material: new LoomMaterial(0xfffcfcfc, tintOpacity: 0, luminosityOpacity: 1)),
+];
 
-`LoomView.Localize` is a function from a key, and a count for a plural, to the string. Set it once, before the first page:
+LoomTextStyle[] fonts =
+[
+    new("body", "Segoe UI Variable Text", 14),
+    new("caption", "Segoe UI Variable Small", 12),
+];
+```
+
+Nothing compares the two lists, so change both together.
+
+**Colors**
+
+- They are `0xAARRGGBB`.
+- **`text` is required**: a text without a color of its own takes it. A theme without it is refused.
+- `background` is the color behind the page. A row that is dragged is drawn on it.
+- A background whose name the theme doesn't have isn't drawn, and a text with such a name takes `text`.
+- `LoomThemeColor.From(name, brush)` reads a XAML brush: a solid color, a linear gradient from one edge to the other, or an `AcrylicBrush`. A gradient shows only in borders, and everything else with the name takes the plain color.
+
+**Fonts**
+
+- A text without a font takes `body`, and so does one whose font the theme doesn't have.
+- A `LoomTextStyle` has a name, a family, a size, a weight from 100 to 900, and a line height. Without a line height, the font's own counts.
+- A family can be a list: `"Loom Icons, Segoe UI"`.
+- `LoomPages.UseFonts(files)` adds font files of the app's own. Call it before the first page opens.
+
+**Materials**
+
+- `new LoomMaterial(tint, tintOpacity, luminosityOpacity)` is XAML's in-app acrylic.
+- `LoomMaterial.Blur(tint, saturation)` blurs what is behind the view and lays the tint over it. The saturation goes from 0 for gray to 2, and 1 leaves the colors as they are.
+- The page says which color to draw [while there is no material](../reference/language/drawing.md#paints), after `else:`.
+
+**When the theme changes**, call `Theme` again. A presenter has a `Theme` too: what it names wins for that page, and the other names are the window's. `dark` and `rightToLeft` are always the page's own then.
+
+## Texts in the user's language
+
+A page asks for a text by its key, with [`l10n`](../reference/language/app.md#texts-in-the-users-language). `LoomView.Localize` answers. Set it once, before the first page opens:
 
 ```csharp
 LoomView.Localize = (key, count) => count is long n ? Strings.GetPlural(key, n) : Strings.Get(key);
 ```
 
+| In the page | `key` | `count` |
+| --- | --- | --- |
+| `l10n("Send")` | `Send` | `null` |
+| `l10n("Files", count: 3)` | `Files_other` | 3 |
+| `l10n("Files", 3)` | `Files` | 3 |
+
+- **With `count:`, the key ends in `_other`.** Take that off, and choose the form for the number yourself.
+- **Only a single whole number reaches `Localize`.** A name doesn't, and neither does a number beside another value. So put a name in on the page: `l10n("Hello").replace("%1$s", name)`.
+- For `null`, the page shows the key.
+- Each text is asked for once. When the user changes the language, call `LocaleChanged()` on one open page. All pages of the thread then ask again.
+
+`LoomStrings` is an XML file with a `<string name="Send">` for each key. The build then checks every key that a page writes out: `LOOM0010` is one that isn't in the file. For a key with `count:`, either `Files` or `Files_other` will do.
+
 ## Icons
 
-`LoomView.Glyph` gives the glyph of the app's icon font that an `Image` of that name draws, or null for a name that isn't an icon. Set it once, before the first page:
+`LoomView.Glyph` says which letter of an icon font an `Image` draws. Set it once, before the first page opens:
 
 ```csharp
 LoomView.Glyph = name => Icons.Glyph(name) is string text ? new LoomGlyph(text, "Segoe Fluent Icons", 24) : null;
 ```
 
-## Fonts and files
-
-`LoomPages.Folder` is the folder where the compiled pages are, the app's own folder unless it is set. `LoomPages.UseFonts(files)` gives the presenter font files of the app's own, by path. Set both before the first page opens.
-
-When pictures, icons or font files change under the same names, call `LoomView.AssetsChanged()`. All open pages then ask for their pictures again and draw their texts with the files that `UseFonts` got last.
+- `Image(.star)` asks for `star`. The page colors it with `.foreground`, and gives it another size with `.frame`.
+- **Only icons can be given from C# yet.** An `Image` whose name `Glyph` doesn't know draws nothing. For a photo, use a [`Surface`](#the-apps-own-controls-and-drawings).
+- When a name stands for another icon than before, or a font file has changed, call `LoomView.AssetsChanged()`. All open pages ask again.
 
 ## Numbers, dates and sizes
 
-The runtime answers `format.number`, `format.date` and the rest of the [`format` library](../reference/language/functions.md) itself, in the user's language and time zone. Each answer is asked once and kept, so a page that shows a formatted value on every update costs nothing in C#.
+The runtime answers the page's [`format` functions](../reference/language/functions.md#written-for-people) itself, in the user's language and time zone:
 
 | In the page | `LoomView.Formatter` | In English |
 | --- | --- | --- |
-| `format.number(1234.5678, 2)` | `Number(value, digits)`: at most 3 digits after the point unless the page says, rounding half to even | 1,234.57 |
-| `format.percent(0.256, 1)` | `Percent(fraction, digits)`: no digits unless the page says | 25.6% |
-| `format.currency(1999, "USD")` | `Currency(amount, code)`, the amount in the currency's smallest unit | $19.99 |
-| `format.date(seconds, "medium")` | `Date(seconds, style)`: short, medium, long, the time, a medium date and a short time, or that with "Today" or "Yesterday" | Jan 5, 2026 |
-| `format.relativeDate(seconds, now)` | `RelativeDate(seconds, reference)` | 2 hours ago |
+| `format.number(1234.5678, 2)` | `Number(value, digits)`, with at most 3 digits after the point unless the page says | 1,234.57 |
+| `format.percent(0.256, 1)` | `Percent(fraction, digits)`, with none unless the page says | 25.6% |
+| `format.currency(1999, "USD")` | `Currency(amount, code)` | $19.99 |
+| `format.date(day, .medium)` | `Date(seconds, style)` | Jan 5, 2026 |
+| `format.relativeDate(day, now)` | `RelativeDate(seconds, reference)` | 2 hours ago |
 | `format.fileSize(1500000)` | `FileSize(bytes)`, in powers of 1000 | 1.5 MB |
-| `format.duration(65, "clock")` | `Duration(seconds, style)`: two units, or a clock | 1m 5s, 1:05 |
-| `time.tzOffset()` | `UtcOffset(seconds)`, the offset at that time, or now, in seconds | 3600 |
+| `format.duration(65, .clock)` | `Duration(seconds, style)` | 1:05 |
 
-`LoomView.Culture` and `LoomView.TimeZone` are the language and the time zone, the user's own while they are null. After the user changes either, call `LocaleChanged()` on one open view: all pages of the thread ask again. The answers follow .NET's data for the culture, which writes dates and numbers the way Windows does.
-
-.NET has no words for some of it: a relative date and a duration's units are in English, and only English `"relative"` dates say "Today" or "Yesterday". An app with its own strings for them derives from `LoomFormatter` and overrides those:
+- `LoomView.Culture` and `LoomView.TimeZone` are the language and the time zone. While they are `null`, they are the user's own. Call `LocaleChanged()` on an open page after a change.
+- **A relative date and the units of a duration are in English**, since .NET has no words for them. Only English says "Today" and "Yesterday". An app with its own words overrides those methods:
 
 ```csharp
-sealed class Formats : LoomFormatter
+public sealed class Formats : LoomFormatter
 {
     public override string RelativeDate(double seconds, double reference) => Strings.RelativeDate(seconds - reference);
 }
+```
 
+```csharp
 LoomView.Formatter = new Formats();
 ```
 
-A method that returns null gives the page no answer, which is `nil`.
+## What the page knows of its surroundings
 
-## What pages know of their surroundings
-
-A page of the new language reads these as `env.`:
-
-| Value | Where it comes from |
+| [`env.`](../reference/language/app.md#what-the-system-says) | Where it comes from |
 | --- | --- |
 | `dark`, `rightToLeft` | `Theme(…)` of the presenter or the window |
 | `textScale`, `reducedMotion`, `highContrast` | The user's settings in Windows |
-| `powerSaving` | Energy saver in Windows, unless the app sets `LoomView.PowerSaving` to `true` or `false`; null follows Windows again |
+| `powerSaving` | Energy saver in Windows, unless the app sets `LoomView.PowerSaving` to `true` or `false` |
 | `active` | Whether the window is in front |
 | `scale` | The display that the window is on |
 
-A page can also declare values of the app's own, `environment bubbleRadius: number = 12`. `window.Values` gives them to all pages of a window:
+[Values of the app's own](../reference/language/app.md#values-that-the-app-sets) go to all pages of a window:
+
+<!--
+shows Hello
+-->
+```loom
+environment bubbleRadius: number = 12
+environment isCompact: bool = false
+
+component Bubble {
+    Text("Hello").padding(env.isCompact ? 4 : 8).background(.card).cornerRadius(env.bubbleRadius)
+}
+```
 
 ```csharp
 window.Values(("bubbleRadius", 16L), ("isCompact", true));
 ```
 
-Each call gives all of them: a name that it leaves out has the page's default again. Pages that are open follow, with no entrance or exit. The same values again cost nothing. When an open page declares a value of another type, such as a number where the app gives a text, the call throws, says which, and changes nothing. A page that opens after such a value doesn't open. Values that are given while a page waits for one of the app's functions arrive when it has its answer, and a wrong type isn't told then.
-
-## Items that fly from page to page
-
-An item with [`matchedGeometry`](../reference/language/animation.md#views-that-fly) flies from one page to another when both have the same `LoomWindow`. The app does nothing for it, but the two have to change together:
-
-- **Take the old page out and put the new one in, in one handler.** The new one needs its states and its size by then: set the states before the handler ends, and don't wait for something first. A page that comes a frame later just appears.
-- **Both can also stay.** Change their states in one handler.
-- **Neither page may be inside a `ScrollViewer` or a `ScrollView` of XAML.** A `ContentDialog` and a `Flyout` have one inside, so it holds there too. The item doesn't fly then and comes as any other. A page that scrolls by itself is fine.
-- **Round corners or a `Clip` above the new page would cut the item.** It flies only if the old page is inside them too.
-- During the flight, Loom raises the new page's branch over the old page's with `Canvas.ZIndex`, if it isn't above already.
+- Each call gives all of them. A name that it leaves out has the page's default again.
+- If an open page declares a value of another type, such as a number where the app gives a text, the call throws and changes nothing. A page that is opened later with such a value doesn't open.
 
 ## The app's own functions
 
-A page calls the app's functions through a library it imports. The manifest, given as a `LoomLibrary`, says what the page may call:
+A page declares [what it asks of the app](../reference/language/app.md#functions), in the page or in the shared file:
 
-```json
-{
-  "name": "chats",
-  "functions": [
-    { "name": "title", "parameters": ["id"] },
-    { "name": "open", "parameters": ["id"], "kind": "action" },
-    { "name": "unread", "parameters": ["id"], "kind": "source" },
-    { "name": "search", "parameters": ["text"], "kind": "async" }
-  ]
+<!--
+delivers 3
+shows 3 unread
+tap Search
+answers ["Tea"]
+shows 1 found
+-->
+```loom
+extern library chats {
+    func title(id: int) -> string
+    action open(id: int)
+    source unread(id: int) -> int
+    async func search(text: string) -> [string]
+}
+
+component ChatPage(id: int) {
+    state unread = 0 from chats.unread(id)
+    state found: [string] = []
+
+    VStack(spacing: 8) {
+        Text(chats.title(id)).onTap { chats.open(id) }
+        Text("\(unread) unread")
+        Button("Search").onTap { found = await chats.search("tea") }
+        Text("\(found.count()) found")
+    }
 }
 ```
 
-and `LoomLibraries` holds what C# does for each, by its full name. `LoomLibraries.Shared` is what every page has, unless its window was made with others, as `new LoomWindow(libraries)`. Implement all functions before the first page opens:
+The build writes an interface from that, `IChats`, in the app's root namespace. The app implements it:
 
 ```csharp
-var chats = LoomLibraries.Shared;
-
-chats.Implement("chats.title", arguments => store.Title(arguments[0].ToInt64()));
-
-chats.ImplementAction("chats.open", (arguments, call) => navigation.OpenChat(arguments[0].ToInt64()));
-
-chats.ImplementSource("chats.unread", (arguments, call, push) =>
+public sealed class Chats(ChatStore store) : IChats
 {
-    var chat = arguments[0].ToInt64();
-    push(store.Unread(chat));
-    return store.FollowUnread(chat, push);
-});
+    public string Title(long id) => store.Title(id);
 
-chats.ImplementAsync("chats.search", async (arguments, call) =>
-{
-    var text = arguments[0].ToText();
-    try
+    public void Open(long id) => store.Open(id);
+
+    public Action? Unread(long id, Action<long> push)
     {
-        var found = await store.SearchAsync(text);
-        call.Reply(LoomArgument.List(found.Select(x => (LoomArgument)x.Title).ToArray()));
+        push(store.Unread(id));
+        return store.FollowUnread(id, push);
     }
-    catch (Exception error)
-    {
-        call.Fail(error.Message);
-    }
-});
+
+    public Task<IReadOnlyList<string>> Search(string text, CancellationToken token) => store.SearchAsync(text, token);
+}
 ```
 
-| Kind | Method | When it runs | What it gives back |
-| --- | --- | --- | --- |
-| `pure` | `Implement(name, arguments => value)` | Whenever the page needs the value, inside an update | The value, at once. It must be quick and change nothing. |
-| `action` | `ImplementAction(name, (arguments, call) => …)` | After the page's action, in the order the page made its calls | Nothing |
-| `source` | `ImplementSource(name, (arguments, call, push) => cancel)` | When the page opens, and again when the arguments change | Values through `push`, and a cancel that runs when the page stops following it |
-| `async` | `ImplementAsync(name, (arguments, call) => …)` | When the page reaches `await` | `call.Reply(value)` or `call.Fail(error)`, now or later |
-
-The functions are fixed when the first page opens. `Implement` and the others throw after that. A page that calls a function that isn't there doesn't open: `Open` throws, and the message says which function, and whether it was implemented too late.
-
-`LoomArguments` reads the arguments as `LoomValue`s, and an argument past the end is none. They live only while the body runs: take what you need out of them, such as `ToText()`, before an `await`, and before the body closes the page or opens another in its place. `ToText()` is a `string?`: null when the argument isn't a string. A value back is a `LoomArgument`: a `bool`, `long`, `double` or `string` converts to one, and `LoomArgument.List(…)` and `LoomArgument.Record((name, value), …)` build the others.
-
-### Threads, and a page that closes
-
-`push`, `Reply`, `Fail` and `call.Send` may be called from any thread. What they give reaches the page on the UI thread, in the order they were called:
-
-- A `push` on the UI thread is delivered at once; from another thread, at the UI thread's next turn. A `push` during the source's own body is its first value.
-- `Reply` and `Fail` always reach the page at the UI thread's next turn, even when called from the body. The first of them wins, and the rest do nothing.
-- A `push` after the cancel, and an answer after the page stopped waiting, are dropped.
-- When the page stops waiting, because of its timeout, a reload or `time.cancelAwaits()`, `call.IsCancelled` turns true and the handlers given to `call.OnCancel` run, on the UI thread. A handler given after that runs at once.
-- Closing the page runs every source's cancel and cancels every call it was waiting for. Nothing given after that reaches it.
-
-`call.Send(name, values)` runs one of the page's handlers, `on name(…)`, the way a call from C# would: a long call can report how far it got. `call.View` is the view that made the call.
-
-An exception an `async` body throws before it returns fails the call with its message. An `async` lambda doesn't throw to its caller, so catch inside it, as above. In the other kinds an exception goes [to the app](#when-the-apps-code-throws), as in any callback.
-
-## When the app's code throws
-
-An exception in C# code that Loom calls goes to `LoomView.UnhandledException`, a static event for every page. Subscribe once, before the first page opens, from the app's class: a static event keeps what subscribes to it alive, so a page or a window that did would stay in memory.
+and gives it to all pages, before the first one opens:
 
 ```csharp
-LoomView.UnhandledException += (sender, args) =>
-{
-    Log.Error(args.Exception);
-    args.Handled = true;
-};
+LoomLibraries.Shared.Implement(new Chats(store));
 ```
 
-`sender` is the page's `LoomView`, or null for `Localize`, `Formatter` and `Glyph`, which the pages of all windows share. The event comes on the page's UI thread, after the code that threw has ended. If nobody sets `Handled`, or nobody subscribes, the exception goes on as if Loom hadn't caught it, and so does one that the handler itself throws. In an app built as NativeAOT that ends the app. On the ordinary .NET runtime, as in a Debug build, `AppDomain.UnhandledException` hears of it, but don't count on the app ending at once, or on it going on (tried with .NET 9 and 10). With `Handled` set nothing else hears of the exception, so the handler must write the report itself.
+| In the page | When C# runs | What it gives back |
+| --- | --- | --- |
+| `func` | Whenever the page needs the value, in the middle of an update | The value. It has to be quick and change nothing. |
+| `action` | After the page's action, in the order that the page made its calls | Nothing |
+| `source` | When the page opens, and again when an argument changes | Values, through `push`. What it returns runs when the page stops following it. |
+| `async func` | When the page reaches the `await` | A `Task` |
 
-The handler may close a page. The page is closed for the app at once, and the engine lets go of it when the update is over. The handler may also write to a page: that arrives after the update, in order. It can't open a page, because the engine may be in the middle of an update. `Open` throws then, and that is an exception of the handler's own. Post it instead:
+- Implementing something after the first page has opened throws. A page that calls a function that nobody implemented doesn't open: `Open` throws and names the function.
+- `new LoomWindow(libraries)` gives the pages of one window other functions than `LoomLibraries.Shared`.
+- An `extern` outside of a library goes into [an interface of its page](../../docs/CSHARP.md#the-apps-functions).
 
-```csharp
-LoomView.UnhandledException += (sender, args) =>
-{
-    Log.Error(args.Exception);
-    args.Handled = true;
-    queue.TryEnqueue(() => presenter.Open(new ErrorLoom(args.Exception.Message)));
-};
-```
+**Threads.** Everything starts on the UI thread. `push` may be called from any thread, and a `Task` may end on any. What they give reaches the page on the UI thread:
 
-`queue` is the page's `DispatcherQueue`. One update can report several exceptions, so an app that opens an error page does so for the first one only.
-
-With `Handled` set, the page goes on:
-
-| What threw | What the page has |
-| --- | --- |
-| The method of an event, or an `action` | The events after it still come |
-| The property of a row in a long list | That row is left out until it changes or is read again, and `PageFault` comes too. The others stay. |
-| A `pure` function | What asked for it stops, as after [a mistake of the page](#when-the-page-makes-a-mistake), and `PageFault` comes too |
-| A `source` | The same for the page, until the arguments change. A value that it pushed before it threw doesn't count. |
-| The cancel of a source | The source has ended |
-| `LoomView.Localize` | The key, until `LocaleChanged()` |
-| `LoomView.Formatter` | `nil`, until `LocaleChanged()`; 0 for `time.tzOffset()` |
-| `LoomView.Glyph` | No picture of that name, until the page opens again |
-| `ILoomContents.Make` | An empty place, until its name changes |
-| `ILoomContents.Change` | A content whose name changed is dropped and made again; another stays as it is |
-| `ILoomContents.Measure` | The size it has with no answer |
-
-When a row throws, Loom reads the rows it had asked for once more, one at a time, to find it. The event comes for each row that throws, and it can come twice for the same row and change.
-
-These exceptions don't come here:
-
-- **In an `async void` method**, before or after its first `await`, an exception goes where any such method's goes in a WinUI app. With CsWinRT 3 that is XAML's `Application.UnhandledException`. With CsWinRT 2 nothing hears of it and the app ends, so catch it inside the method (both tried with Windows App SDK 2.7).
-- **In C# code that Loom didn't call**, an exception goes to whoever called it. Setting a property whose `PropertyChanged` makes the page read a state is one example, and `Open` and `Close` are others. After an exception out of either, the page is closed.
-
-## When the page makes a mistake
-
-An index outside its list, a function that calls itself too deep, an expression or a loop that runs out of steps, and a size that isn't a number stop the smallest part of the page around them:
-
-| Where the mistake is | What stops |
-| --- | --- |
-| In an action | The rest of the action. What it changed before stays, and so does what the page shows. It runs again the next time. |
-| In a row, or in its key | That row is left out, and the others stay |
-| Anywhere else | The page shows nothing, and has the height 0 where its height is free. It is still open, and its states stay. |
-
-A row or a page comes back by itself when something that it reads changes. `LoomView.PageFault`, a static event for every page, says where the mistake is:
-
-```csharp
-LoomView.PageFault += (sender, args) => Log.Warning($"{args.File}:{args.Line} in {args.Component}: {args.Message}");
-```
-
-- `sender` is the page's `LoomView`, and `args.Page` is the name of the compiled page, such as `Faults.loomp`. `args.Component` is empty when the mistake isn't in a component.
-- `args.Kind` is `Index`, `Number`, `Recursion` or `Steps`. It is `App` for an exception in the app's own code, which `UnhandledException` has heard of too, and `Engine` for a mistake in Loom's engine.
-- `args.Stops` says what stopped: `Action`, the rest of an action; `Boundary`, a row or the page, until something that it reads changes; `Port`, the page for good; `Root`, every page of the window for good.
-- `args.Message` is the same text for every fault of its kind. `args.Details` is such as `index 7, 3 items`, or `index a text, 3 items` for an index that isn't a number, and for `App` the exception's message. It can quote what a user wrote, so it stays on the device: leave it out of a report that leaves it. `args.ToString()` leaves it out too.
-- For a loop, `args.Line` is that of the loop that last went round, which can have ended since.
-- A row or a page tells its first mistake once, and again if it has come back and stops again. With several mistakes it tells the next one when the first is repaired. An action tells each kind once for each line, until the page is reloaded or opened again.
-- The event comes in the middle of what the page is doing. As in [the other handler](#when-the-apps-code-throws), you may close a page in it, but not open one: post that.
-- An exception in the handler goes to `LoomView.UnhandledException` if anybody subscribes to that, and to the debugger's output otherwise. It never ends the app.
-- With no subscriber, the mistake is written to the debugger's output in a Debug build.
-
-This needs a compiled file that says where such mistakes can be. The compiler writes one for a page of the new language, but not for one of the old. Without it an index outside its list gives `nil`, the page goes on, and nothing is told. An exception in the app's code stops the same part with or without such a file, and is told.
-
-## While you develop
-
-A Debug build copies the `.loom` files to the output as well, and compiles them when a page opens, so that an edited page reloads while the app runs: its states keep their values when the new page has states of the same name and kind. That takes the DLL from a `debug` folder. A Release build loads only the compiled pages.
-
-## Things to know
-
-- **A C# exception in a callback ends an app built as NativeAOT, unless the app handles it.** See [when the app's code throws](#when-the-apps-code-throws). The callbacks only read what the app already has, so they shouldn't throw.
-- **An event may close the page.** Navigating away from a click is normal.
-- **Every callback may write to a page and close it.** That goes for `Localize`, a row's property and a `pure` function too. While the engine waits for the answer, writes are kept and arrive after it, in order. `Open` throws in these callbacks, except in `ILoomContents.Measure`, for another presenter.
-- **Values are written, not shared.** The page never holds a C# object. Data that changes is given again, and the engine compares it with what it had.
-- **Images by name aren't given from C# yet**: an `Image` the app should fill draws nothing.
+- A `push` inside the source's own method is its first value. Later, one on the UI thread arrives at once, and one from another thread at the UI thread's next turn.
+- A `push` after the source has ended is dropped, and so is an answer that the page no longer waits for.
+- The `token` is cancelled when the page stops waiting: it closes, or [its time is over](../reference/language/time.md#waiting).
 
 ## A long list
 
-A page that shows every chat gets only the number of them. The engine asks for the rows it needs, about a screen and a half ahead, and nothing exists for the others:
+A page that shows every chat gets only the number of them. It asks for the rows it needs, about a screen and a half ahead, and nothing exists for the others:
 
+<!--
+given chats [{"id": 7, "title": "Ann"}, {"id": 8, "title": "Ben"}]
+tap Ann
+tells emit open[7]
+-->
 ```loom
 type Chat { id: int, title: string }
 
-state chats: [Chat] = []
+component ChatList(chats: [Chat]) {
+    event open(id: int)
 
-ScrollView {
     List {
         for chat in chats key chat.id {
-            Text(chat.title).padding(h: 16, v: 8).onTap { emit("open", chat.id) }
+            Text(chat.title).padding(h: 16, v: 8).onTap { emit open(chat.id) }
         }
     }
 }
 ```
 
 ```csharp
-[LoomPage("Chats.loom")]
-public sealed partial class ChatsLoom : LoomView<ChatsViewModel>;
+[LoomPage("ChatList.loom")]
+public sealed partial class ChatListLoom : LoomView<ChatListViewModel>;
 ```
 
-with `Chats` an `ObservableCollection<Chat>` in the view model, and a method `Open(long id)`. Rows that are added, removed or moved are passed on from `CollectionChanged`. Writing rows allocates nothing.
+`Chats` is an `ObservableCollection<Chat>` in the view model. Rows that come, go or move are passed on by themselves.
 
-**Writing a row yourself.** By default each field of a row is read from a property of the item, or from a method of the page that takes the item. When the items are the app's own objects, such as TDLib's `Chat`, a page can fill the whole row in one method instead. For `type Chat` the generator then writes a struct `ChatRow` into the page's class, with a field for each field of the type, and calls the method each time the engine reads a row:
+**One method for a whole row.** By default each field is read from a property of the item. When the items are objects that you can't change, the page's class can fill the row itself. The build writes the struct `ChatRow`, with a field for each field of `type Chat`:
 
 ```csharp
-[LoomPage("Chats.loom")]
-public sealed partial class ChatsLoom : LoomView<ChatsViewModel>
+[LoomPage("ChatList.loom")]
+public sealed partial class ChatListLoom : LoomView<ChatListViewModel>
 {
-    private void Write(Td.Chat chat, ref ChatRow row)
+    private void Write(Chat chat, ref ChatRow row)
     {
         row.Id = chat.Id;
         row.Title = chat.Title;
@@ -486,17 +464,19 @@ public sealed partial class ChatsLoom : LoomView<ChatsViewModel>
 }
 ```
 
-The struct lives on the stack, so a row costs no object, and nothing is read from an item before the engine asks for its row. A field the method leaves alone is 0, `false` or `null`. An `int` is a `long`, a `double` a `double`, an optional field is nullable, a string that isn't optional is `string`, and an `enum` is the C# `enum` the page already maps to it, or one the generator writes beside `ChatRow` if there is none. A row that `Write` fills can't hold a record or a list.
+- The struct lives on the stack, so a row costs no object.
+- A field that the method leaves alone is 0, `false` or `null`.
+- Such a row holds only `bool`, `int`, `double`, `string` and enums, or optional ones.
 
-**A row whose content changes.** The engine holds only some of the rows: those on the screen, about a screen and a half around them, and those it needs for a sticky header. For each long list the class has three methods, named after the state:
+**A row whose content changes.** The page holds the rows on the screen, about a screen and a half around them, and those of a sticky header. The class has three methods for each long list, named after the parameter:
 
 | Method | What it does |
 | --- | --- |
-| `ChatsRowHeld(index)` | Whether the engine holds the row |
-| `ChatsHeld(from, out first, out count)` | The first row it holds from `from` on, and how many follow it with no gap |
-| `ChatsRowChanged(index)` | Tells the engine the row changed, so that it reads it again |
+| `ChatsRowHeld(index)` | Whether the page holds the row |
+| `ChatsHeld(from, out first, out count)` | The first row that it holds from `from` on, and how many follow without a gap |
+| `ChatsRowChanged(index)` | Says that the row changed, so that the page reads it again |
 
-When a chat's title changes, tell the engine only if it holds the row: it reads any other row when it next needs it.
+Tell the page only of rows that it holds. It reads any other row when it needs it:
 
 ```csharp
 if (page.ChatsRowHeld(index))
@@ -505,16 +485,14 @@ if (page.ChatsRowHeld(index))
 }
 ```
 
-None of them allocate. Rows that come and go still go through `CollectionChanged`.
-
-**Where a row is.** `scroll.toRow` in a page looks for a row by its key. For a row that isn't built, the engine reads the rows from the first on, at most 10,000 of them, and doesn't find one further down. An app that knows where its rows are says so instead:
+**Where a row is.** [`scroll.to("chats", row: 7)`](../reference/language/lists.md#scrollto) looks for a row by its key. For one that isn't built, it reads the rows from the first on, 10,000 at most. An app that knows the place says it in the page's class:
 
 ```csharp
 protected override LoomRowPlace OnRowWithKey(ulong list, in LoomValue key, out ulong row)
 {
+    row = 0;
     if (list != 1 || key.Kind != LoomValueKind.Int)
     {
-        row = 0;
         return LoomRowPlace.Unknown;
     }
 
@@ -524,6 +502,119 @@ protected override LoomRowPlace OnRowWithKey(ulong list, in LoomValue key, out u
 }
 ```
 
-`list` is 1 for the page's first long list, 2 for the second. The key is what the page writes after `key`. The engine compares the key of the row at that place, so a wrong place never scrolls to a wrong row: it looks as if there had been no answer. `LoomRowPlace.Nowhere` is believed: nothing is read, and the page doesn't scroll. So check the list and the kind of the key first, because `ToInt64` is 0 for a text or `nil`. `LoomRowPlace.Unknown` says that the app doesn't know, as the method does when a page leaves it out.
+- `list` is 1 for the page's first long list, 2 for the second. The key is what the page writes after `key`.
+- `Nowhere` is believed, and the page doesn't scroll. `Unknown` lets the page look itself. A wrong place does the same.
+- The method runs in the middle of an update. It has to be quick and change nothing.
 
-The engine calls `OnRowWithKey` and `OnRows` in the middle of an update, as it does a `pure` function. They must be quick and change nothing: no state, no collection that the page shows, and not the page itself.
+## The app's own controls and drawings
+
+[`Surface`](../reference/language/drawing.md#surface) and [`Port`](../reference/language/drawing.md#port) are places in a page that the app fills, such as a video or a map. The page lays them out, clips them and moves them like any other view:
+
+<!--
+draws map
+-->
+```loom
+Port("map").frame(width: 300, height: 200).cornerRadius(12).clip()
+```
+
+The page's class returns an `ILoomContents` from `Contents`, and the presenter asks it for each of them:
+
+| Method | When | What the app does |
+| --- | --- | --- |
+| `Make(view, item)` | The view is new | Returns `LoomView.ToNative(…)` of a XAML element or of a compositor visual, or 0 for nothing. `item->Content->Name` is the text from the page. |
+| `Change(view, item)` | Its name, its size or its color changed | Returns whether what it made can still show it. If not, `Drop` and `Make` follow. |
+| `Playable(view, item, playable)` | It comes near the screen, or leaves it | Starts or stops what moves by itself |
+| `Drop(view, item)` | It is gone | Lets go of what it made |
+| `Measure(what, out size)` | The page gave it no size | Answers its size, or `false`. The presenter also asks about the page's own controls and fields: answer `false` for those. |
+
+- [`Contents.cs`](../../windows/presenter/app/Contents.cs) of the test app does all five.
+- **`Make` is also asked about each `TextField`**, where `item->Content` is null. Return 0 to keep the presenter's own field.
+- The presenter puts an element into a `Canvas` and moves that. Leave the `Canvas` alone, and use the element's own transform and opacity as you like.
+- **Give an element again only after its `Drop`.** A view that comes back while it fades out is a new one, and its `Make` comes before the old one's `Drop`. Without another element, the app ends.
+- Each element costs about 1.2 kB for its `Canvas`, and 30 to 50 µs when it is made, besides what it costs itself (25 December 2026, Windows 11 x64 in Windows Sandbox).
+
+## Views that fly from page to page
+
+A view with [`.matchedGeometry`](../reference/language/motion.md#matchedgeometry) also flies from one page to another, if both have the same `LoomWindow`:
+
+- **Take the old page out and put the new one in, in one handler.** Give the new one its values before the handler ends. A page that comes a frame later just appears.
+- Both can also stay. Then change what they show in one handler.
+- **Neither page may be inside a `ScrollViewer` or a `ScrollView` of XAML**, and a `ContentDialog` and a `Flyout` have one inside. The view then comes as any other. A page that scrolls by itself is fine.
+- Round corners or a `Clip` above the new page would cut the view. It flies only if the old page is inside them too.
+
+## When the app's code throws
+
+An exception in C# code that Loom calls goes to `LoomView.UnhandledException`. That is one static event for all pages. Subscribe once, before the first page opens, from the app's class:
+
+```csharp
+LoomView.UnhandledException += (sender, args) =>
+{
+    Log.Error(args.Exception);
+    args.Handled = true;
+};
+```
+
+- `sender` is the page, or `null` for `Localize`, `Formatter` and `Glyph`.
+- **Without `Handled`, the exception goes on** as if Loom hadn't caught it, and that ends an app built as NativeAOT. With it, nothing else hears of the exception, so write the report here.
+- The handler may close a page, but not open one: `Open` throws there. Post that with `DispatcherQueue.TryEnqueue`.
+
+With `Handled` set, the page goes on:
+
+| What threw | What the page has |
+| --- | --- |
+| The method of an event, or an `action` | The events after it still come |
+| The property of a row in a long list | That row is left out until it changes or is read again |
+| A `func` or a `source` | What asked for it stops, as after [a mistake of the page](#when-the-page-makes-a-mistake) |
+| `LoomView.Localize` | The key, until `LocaleChanged()` |
+| `LoomView.Formatter` | `nil`, until `LocaleChanged()` |
+| `LoomView.Glyph` | No picture of that name, until the page opens again |
+| `Make` of the app's contents | An empty place, until its name changes |
+
+- **An `async func` that throws** fails the page's `await`, and [`catch`](../reference/language/time.md) gets the message. If the page has no `try` around it, the exception comes to this event too.
+- **An `async void` method** isn't Loom's to catch. With CsWinRT 3 its exception goes to XAML's `Application.UnhandledException`. With CsWinRT 2 the app ends (both tried with Windows App SDK 2.7). So catch it inside the method.
+- **C# code that Loom didn't call**, such as a setter, throws to whoever called it.
+
+## When the page makes a mistake
+
+An index outside its list, or a loop that runs out of steps, [stops the smallest part of the page around it](../reference/language/files.md#mistakes-while-a-page-runs). `LoomView.PageFault`, a static event for all pages, says where:
+
+```csharp
+LoomView.PageFault += (sender, args) => Log.Warning($"{args.File}:{args.Line} in {args.Component}: {args.Message}");
+```
+
+- `args.Kind` is `Index`, `Number`, `Recursion` or `Steps`. It is `App` when the app's own code threw, which `UnhandledException` has heard of too, and `Engine` for a mistake of Loom.
+- `args.Stops` says what stopped: `Action`, the rest of an action; `Boundary`, a row or the page, until something that it reads changes; `Port`, the page for good; `Root`, all pages of the window for good.
+- **`args.Details` can quote what a user wrote**, so leave it out of a report that leaves the device. `args.Message` and `args.ToString()` never do.
+- As in the other handler, you may close a page here, but not open one.
+- Without a subscriber, a Debug build writes the mistake to the debugger's output.
+
+## What the build finds
+
+These are at the line in the page, or at the member in C#:
+
+| Code | Why |
+| --- | --- |
+| `LOOM0001`, `LOOM0002`, `LOOM0003` | C# has nothing for a parameter, an event, or a field of a type. |
+| `LOOM0004`, `LOOM0005` | A type doesn't fit, of a property or of what an event sends. |
+| `LOOM0008`, `LOOM0009` | The page changes a parameter, and the property has no setter, or C# can't make a value of its class. |
+| `LOOM0010` | A key isn't in `LoomStrings`. |
+| `LOOM0011`, `LOOM0012` | The attribute names no page, or the class isn't a `partial` one that inherits `LoomView` or `LoomView<T>`. |
+| `LOOM0013` | The generator and `loom-compile` come from different versions. |
+| `LOOM0014` | An enum has other cases in the page than in C#. |
+| `LOOM0015`, `LOOM0016` | A `Write` method has the wrong shape, or its row has a field that it can't hold. |
+| `LOOM0017` | A warning: a value that can be `nil` goes into a member that can't be null. |
+| `LOOM0018` | A warning: C# has no property for a parameter with a default, so the page keeps the default. |
+
+The others are rare, and their messages say what to do.
+
+## While you develop
+
+A Debug build copies the `.loom` files to the output and compiles each one when its page opens. When you save a page or the shared file, the page reloads while the app runs, and its states keep their values. A Release build has only the compiled pages.
+
+**A page that imports another file doesn't open in a Debug build**: `Open` throws, with `Files can't be imported here`. A Release build opens it. Until that is repaired, put what several pages use into the shared file.
+
+## Things to know
+
+- **An event may close the page.** Navigating away from a click is normal.
+- **Every callback may write to a page and close it**, also `Localize`, a row's property and a `func`. While the page waits for the answer, writes are kept, and arrive after it in order. `Open` throws in these.
+- **Values are copied.** A page never holds a C# object. Give data again when it has changed, and the page compares it with what it had.

@@ -11,7 +11,7 @@ Where Loom stands and what comes next. Nothing here has a date, and the order ca
 
 ## Next
 
-- **The rest of Swift Loom**: everything that [the feature list](FEATURES.md) marks Not yet or Partly.
+- **What Swift Loom has and loom-rs doesn't.** [The feature list](FEATURES.md) has what is there.
 - **Screen readers** on other systems, from the description of the page that Windows uses.
 - **A `loom` command** that checks a page, draws it to a picture and prints its items, for people and for coding agents.
 - **Conformance tests**: one set of pages and answers that every renderer and every system must pass.

@@ -56,14 +56,14 @@ function tokens(opened, source) {
     return { lines, isClosed: state.depth === 1 };
 }
 
-const inTheOldLanguage = ["builtins.loom", "syntax.loom"];
+const inTheOldLanguage = "builtins.loom";
 
 function pages(folder, found = []) {
     for (const entry of fs.readdirSync(folder, { withFileTypes: true })) {
         const at = path.join(folder, entry.name);
         if (entry.isDirectory() && entry.name !== "target" && entry.name !== "node_modules" && !entry.name.startsWith(".")) {
             pages(at, found);
-        } else if (entry.name.endsWith(".loom") && !inTheOldLanguage.includes(entry.name)) {
+        } else if (entry.name.endsWith(".loom") && entry.name !== inTheOldLanguage) {
             found.push(at);
         }
     }

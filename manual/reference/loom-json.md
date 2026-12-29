@@ -1,7 +1,6 @@
-<!-- verified=68e82b7 sources=editor/server/src/project.rs -->
 # loom.json
 
-`loom.json` tells the editor's language server what a folder of pages uses: the app's prelude and its strings. Without one, every component of the app's prelude is unknown.
+`loom.json` tells [the editor](../tutorials/editor.md) what a folder of pages uses: the app's shared file and its texts. Without it, the editor doesn't know the app's colors, fonts and pictures, nor the components that all pages use.
 
 ## Where it is read
 
@@ -16,7 +15,7 @@ The first one found is the page's project. With none, the root is the page's own
 
 ```json
 {
-  "prelude": "ui.prelude.loom",
+  "prelude": "app.loom",
   "strings": "strings.xml",
   "root": "."
 }
@@ -24,8 +23,8 @@ The first one found is the page's project. With none, the root is the page's own
 
 | Field | What it is | Default |
 | --- | --- | --- |
-| `prelude` | The app's prelude: components that every page can use. | None |
-| `strings` | The app's strings, for completing keys in `l10n("…")`. | None |
+| `prelude` | The app's shared file, which every page sees without an import. | None |
+| `strings` | The app's texts, for completing keys in `l10n("…")`. | None |
 | `root` | The folder that imported files may come from. | The folder of `loom.json` |
 
 Paths are relative to the folder of `loom.json`. Every field may be left out. A `loom.json` that isn't a JSON object is skipped, as if it weren't there.
@@ -45,11 +44,11 @@ The server reads each element's `name` and its text. Nothing else in the file ma
 
 ## In a project file
 
-In an MSBuild project, the same settings are properties:
+In [a C# project](../how-to/embed-from-csharp.md#2-add-it-to-the-project), the same settings are properties:
 
 ```xml
 <PropertyGroup>
-  <LoomPrelude>Pages\ui.prelude.loom</LoomPrelude>
+  <LoomPrelude>Pages\app.loom</LoomPrelude>
   <LoomStrings>Strings\en\Resources.xml</LoomStrings>
   <LoomRoot>Pages</LoomRoot>
 </PropertyGroup>

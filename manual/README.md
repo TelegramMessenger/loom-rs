@@ -1,77 +1,83 @@
-<!-- verified=68e82b7 sources=compiler/src page/src engine/src include/loom.h windows/presenter -->
 # Loom
 
-Loom is a UI engine for apps. A page is a `.loom` file in a small declarative language: states, a tree of views, and actions that change the states. The engine, written in Rust, runs the page, lays it out and tells the app what to draw. The app draws it with its own graphics, text and controls, so a page looks and feels like the rest of the app.
+Loom is a UI engine for apps. A page is a `.loom` file: what it shows, what it remembers, and what happens when somebody uses it. The app opens the page, gives it data and hears what the user did.
 
-The engine runs wherever Rust does and has a C interface, [`views/loom.h`](../include/views/loom.h). Drawing is the app's: Loom comes with a renderer and a XAML element for Windows, and other systems draw from the same items.
+**New here?** Build [your first page](tutorials/first-page.md). The [examples](examples/README.md) are whole pages to copy from.
 
-## Where to start
+## The language
 
-| You want to | Read |
-| --- | --- |
-| Try it, from a fresh clone to a page in a window | [Your first page](tutorials/first-page.md) |
-| Colors, completion and mistakes in your editor | [Set up your editor](tutorials/editor.md) |
-| Copy a page that works | [Examples](examples/README.md) |
-| Look up a view, a modifier or a function | [The language](reference/language/README.md) |
-| Put pages in an app | [From C](how-to/embed-from-c.md), [from C#](how-to/embed-from-csharp.md) |
-| Understand how a page runs, and why Loom is built as it is | [How a page runs](explanation/how-a-page-runs.md), [design](explanation/design.md) |
+- [Files and writing](reference/language/files.md)
+- [Types and expressions](reference/language/values.md)
+- [Components](reference/language/components.md)
+- [State](reference/language/state.md)
+- [Events and actions](reference/language/actions.md)
+- [Time and waiting](reference/language/time.md)
+- [What the app gives](reference/language/app.md)
+- [Layout](reference/language/layout.md)
+- [Text](reference/language/text.md)
+- [Colors, shapes and pictures](reference/language/drawing.md)
+- [Lists and scrolling](reference/language/lists.md)
+- [Controls](reference/language/controls.md): buttons, switches, sliders, choices and text fields
+- [Input](reference/language/input.md)
+- [Motion](reference/language/motion.md)
+- [Screen readers](reference/language/accessibility.md)
+- [Functions](reference/language/functions.md)
+- [Types that come with it](reference/language/types.md)
 
-## Everything
+## Around a page
 
-**Tutorials**, to learn by doing:
-
-- [Your first page](tutorials/first-page.md)
-- [Set up your editor](tutorials/editor.md)
-
-**How-to guides**, to get one thing done:
-
-- [Put a page in an app from C](how-to/embed-from-c.md)
+- [Set up your editor](tutorials/editor.md): colors, mistakes while you type, and completion
+- [`loom.json`](reference/loom-json.md): what the editor reads about a folder of pages
 - [Put a page in a XAML app from C#](how-to/embed-from-csharp.md)
-- [Give a page the app's theme, fonts and strings](how-to/theme-fonts-and-strings.md)
-- [Give a page the app's own functions and views](how-to/app-functions-and-views.md)
-- [Find a drawing fault](how-to/find-a-drawing-fault.md)
+- [Put a page in an app from C](how-to/embed-from-c.md)
+- [`loom-compile`](reference/loom-compile.md): the command that turns pages into files for the app
+- [The contract](reference/contract.md): what a page and its app need from each other, for a build that writes code from it
+- [Find out why a page looks wrong on Windows](how-to/find-a-drawing-fault.md)
+- [How a page runs](explanation/how-a-page-runs.md): what the engine does, and what it leaves to the app
+- [Why Loom is built this way](explanation/design.md)
 
-**Reference**, to look things up:
+## How to read it
 
-- [The language](reference/language/README.md): every view, modifier, function and statement
-- [`loom-compile`](reference/loom-compile.md): compiling pages, and its messages
-- [Library manifests](reference/library-manifest.md): how an app declares its functions
-- [The contract](reference/contract.md): what a page needs from its app, as JSON
-- [`loom.json`](reference/loom-json.md): what the editor reads
-- [`views/loom.h`](../include/views/loom.h): the C interface of a page in a view, whose comments are its reference
+**A sample** is a whole page if it has a `component`. If not, it stands in one:
 
-**Explanation**, to understand why:
+<!--
+tap Tapped 0 times
+shows Tapped 1 times
+-->
+```loom
+state count = 0
 
-- [How a page runs](explanation/how-a-page-runs.md)
-- [Design](explanation/design.md): the reasons behind Loom's choices
-
-**For coding agents**: [`SKILL.md`](SKILL.md) is a guide written for an AI that writes pages. It is short, and points into the reference.
-
-## What works
-
-| | State |
-| --- | --- |
-| The language and the engine | Every system Rust runs on. Pages compile, run, lay out, animate and answer input. |
-| Drawing | Windows 10 and 11: a renderer on the compositor, and a XAML element for WinUI 3. |
-| C# | Pages generate their C# classes, on WinUI 3. |
-| Editors | VS Code, with mistakes, completion and definitions; Visual Studio, with colors. |
-| `loom.h` | Still changes. Each version has a number, and a view refuses an app built with another. |
-
-Some views and modifiers aren't available yet. A page that uses one doesn't compile, and the message says that it isn't supported yet. The [feature list](../docs/FEATURES.md) has them all.
-
-## Keeping this manual right
-
-Every page names, on its first line, the commit it was last checked against and the files it describes:
-
-```text
-<!-- verified=68e82b7 sources=command/src/main.rs compiler/src/error.rs -->
+Button("Tapped \(count) times").onTap { count += 1 }
 ```
 
-`SKILL.md` has the same in its frontmatter, as `verified` and `sources`. `sh manual/stale.sh` lists the pages whose files have changed since, with the files; changes inside `manual` itself are left out. Read those files, correct the page, and set its commit to the one you checked it against.
+is short for
 
-`cargo test -p loom-compiler --test manual` checks the manual on every build:
+<!--
+tap Tapped 0 times
+shows Tapped 1 times
+-->
+```loom
+component Page {
+    state count = 0
 
-- **Every sample compiles.** A block tagged `loom` must be a whole page that compiles with no warnings, with Loom's own libraries and no prelude. A block that is only part of a page has a line `<!-- fragment -->` before it, and isn't compiled.
-- **Every example compiles**, in [`examples`](examples/README.md).
-- **Every page has its pin**, and every file it names exists.
-- **Every link resolves**, and every `#anchor` is a heading of the page it points to.
+    Button("Tapped \(count) times").onTap { count += 1 }
+}
+```
+
+The samples take colors, fonts and pictures such as `.accent` from an app. [app.loom](app.loom) declares them. To compile a sample that has no `component`, put one around it. [Compile and look](reference/language/files.md#compile-and-look) has the command.
+
+**A line such as this** says what something takes:
+
+```text
+Slider($number | number, min: number = 0, max: number = 1, step?: number)
+```
+
+- `min: number = 0` is written with its name, as in `min: 10`. Left out, it is `0`.
+- `step?:` may be left out too. The text says what happens then.
+- `number` without a name is written without one, and comes first: `Slider(0.5)`.
+- `$number` is a state that the control changes: `Slider($volume)`. `$number | number` takes either.
+- `{ … }` is a block with views. `{ e => … }` is a block with an action, which may give a name to what it gets.
+
+**Not everything works together.** [What to write instead](instead.md) has what pages meet most, and the [feature list](../docs/FEATURES.md) names everything.
+
+**For agents** there is a [short guide](SKILL.md).

@@ -1,44 +1,103 @@
-<!-- verified=68e82b7 sources=compiler/src/codegen windows/harness/Host.cpp -->
 # Examples
 
-Small, complete pages to copy from. Each one compiles with no warnings, and a test compiles them again on every change. Each is a page an app could ship: its text is by key, its colors and fonts are the theme's, and what it can't do itself, it asks the app with `emit`.
+Small whole pages to copy from. A test compiles them with every change. Their colors, fonts and pictures are those of [app.loom](../app.loom), so compile them [with it](../reference/language/files.md#compile-and-look). Four of them have several components, so name the page: `--component PhotoPage` for the menu, `SearchPage` for the search, `SettingsPage` for the settings and `SharedMedia` for the tabs.
 
-| Page | What it shows |
+| Page | Shows |
 | --- | --- |
-| [`settings.loom`](settings.loom) | A settings page: check boxes, one that needs another, a slider, segments, sections with a footer |
-| [`search.loom`](search.loom) | A list with a search field, a filter, and a page for no results |
-| [`form.loom`](form.loom) | A form: fields, a count of characters, a button that waits for the fields to be valid and for the app's answer |
-| [`menu.loom`](menu.loom) | A menu that opens over the page, closes on a click outside or on Escape, and animates |
-| [`undo.loom`](undo.loom) | Rows that leave with an animation, and a toast with Undo that the app hears of only after 5 seconds |
-| [`tabs.loom`](tabs.loom) | Tabs drawn by the page, with what they show fading from one to the other |
+| [settings.loom](settings.loom) | Sections and rows as components, a control that the app decides about, one that needs another |
+| [search.loom](search.loom) | A field that filters a list, a row with its own look under the pointer, a page with no results |
+| [form.loom](form.loom) | Fields with a limit, a question to the app, what happens when it fails, a button that waits |
+| [undo.loom](undo.loom) | A row that leaves, five seconds to bring it back, and only then an event to the app. If the page closes in between, the app isn't told, and the row stays. |
+| [menu.loom](menu.loom) | A menu where the user clicked, that closes on a click beside it and on Escape |
+| [tabs.loom](tabs.loom) | Tabs that the page draws, what they show fading from one to the other, and which one a screen reader hears as chosen |
 
-## Opening one
+<!-- settings.loom
+given sounds true
+given vibration false
+given theme "light"
+given textSize 14
+shows Notifications
+change 0 false
+tells emit setSounds[false]
+change 1 true
+tells emit setVibration[true]
+change 2 1
+tells emit setTheme["dark"]
+change 3 18
+tells emit setTextSize[18.0]
+-->
 
-```powershell
-cargo run -p loom-windows --bin loom-window -- manual\examples\settings.loom
-```
+<!-- search.loom
+given people [{"id": 1, "name": "Ann", "isOnline": true}, {"id": 2, "name": "Ben", "isOnline": false}]
+shows Ben
+change 0 "an"
+hides Ben
+tap Ann
+tells emit open[1]
+change 0 "x"
+shows Nobody found
+key Mod+F
+-->
 
-The test window gives the theme colors `text` and `accent` only, and no fonts but the default, so most of the names below are no color there, and every key shows as itself. In an app, all of them have the app's values.
+<!-- form.loom
+shows 200 left
+change 0 "Tea lovers"
+change 1 "Hello"
+shows 195 left
+tap Create
+tells await isFree["Tea lovers"]
+answers false
+shows Somebody has this name already.
+change 0 "Tea friends"
+wait 1
+hides Somebody has this name already.
+tap Create
+answers true
+tells await isFree["Tea friends"]; emit create["Tea friends", "Hello"]
+tap Create
+fails "No network"
+shows This couldn't be checked. Try again.
+-->
 
-## What they expect from the app
+<!-- undo.loom
+given notes [{"id": 1, "title": "Bread"}, {"id": 2, "title": "Salt"}]
+hides Deleted
+tapAt 378 22
+wait 1
+shows Deleted
+hides Bread
+tap Undo
+wait 1
+shows Bread
+tapAt 378 66
+shows Deleted
+wait 5
+tells emit delete[2]
+-->
 
-**Colors**: `text`, `secondary`, `disabled`, `accent`, `danger`, `card`, `cardOver`, `menu`, `toast`, `toastText`.
+<!-- menu.loom
+given photo "cat"
+hides Copy
+menuAt 100 80
+shows Copy
+key Escape
+wait 1
+hides Copy
+menuAt 100 80
+wait 1
+tapAt 130 138
+tells emit delete[]
+-->
 
-**Fonts**: `body`, `subtitle`, `caption`, `icon`.
-
-**Images**: `More`.
-
-**Strings**: every key passed to `l10n`. A key with no answer shows as the key itself.
-
-**States the app sets**: `contacts` in `search.loom` and `sessions` in `undo.loom`, as ordinary lists. A long list the app gives by its length can't be filtered by the page, so for a long list of contacts the app filters, from the `query` it watches.
-
-**Events and handlers**: each `emit` is an event for the app, and `form.loom`'s `on saved(ok, message)` is how the app answers `create`.
-
-## What to notice
-
-- **`settings.loom`**: `$sounds` binds a check box to a state, and `.disabled(!sounds)` follows it, so the preview can only be changed with sounds on. `row(on)` picks a color by state. The page is at most 640 points wide, and scrolls when the window is shorter than it.
-- **`search.loom`**: the filter is a function of two states, `contacts` and `query`, so the list follows every key typed. The rows are in a `List` inside a `ScrollView`, which builds only the rows on screen.
-- **`form.loom`**: `valid()` is pure, so the button's `.disabled` follows every key. The button sets `saving` before it emits, so a second click can't send the form twice, and the app's `saved` clears it.
-- **`menu.loom`**: the menu is an `if` in a `ZStack`, over a clear `Rect` that takes the click outside it. `on key(name)` hears Escape. `withAnimation` plays its `transition` both ways.
-- **`undo.loom`**: `after(5)` returns a handle, kept in a state so that Undo can cancel it. The app hears `terminate` when the time is up, or at once for the earlier row when another is removed before then.
-- **`tabs.loom`**: each tab tells a screen reader that it is a button, and whether it is selected. The three panes are `if`s, so only one exists at a time, and `.transition(.fade)` with `withAnimation` crossfades them.
+<!-- tabs.loom
+given media 12
+given files 3
+given links 0
+shows Media 12
+shows No media yet
+tap Files 3
+shows No files yet
+wait 1
+hides No media yet
+rests
+-->

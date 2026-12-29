@@ -18,7 +18,7 @@ For anyone, person or agent, changing this repository. What Loom is and how to u
 | `windows/sandbox/` | `run.ps1`, which runs the test app's checks in Windows Sandbox ([how](docs/WINDOWS.md)), and the scripts that it starts there. |
 | `tests/` | Pages, scenarios and their [answers](#answers): `compiler`, `interpreter`, `runtime`, `layout`, `motion`, `drawing`, `benchmarks`, `fonts`, a small font for the tests, and `abi`, which checks `loom.h` from C. |
 | `docs/` | The roadmap, the interface, the feature list, the builds, the editor, and a guide to the Windows code. |
-| `manual/` | The manual for people and agents who write pages. Its test checks every sample and link. |
+| `manual/` | The manual for people and agents who write pages. Its test, `compiler/tests/written_manual`, runs every sample and checks every link. |
 
 ## Rules
 
@@ -38,7 +38,7 @@ The scenarios in `tests/` are checked against files. `answers` has a result for 
 - `LOOM_OUTPUT_WRITE=1` rewrites `compiler/tests/output/answers` from the current run. Run it on 64 and on 32 bits. A size that an answer names as the most stays, unless the page needs more now.
 - `LOOM_LAYOUT_WRITE=1` and `LOOM_MOTION_WRITE=1` rewrite the `differences` of `tests/layout` and `tests/motion` from the current run. Read the diff before committing it.
 
-[`docs/FEATURES.md`](docs/FEATURES.md) lists every view, modifier and function with its status.
+[`docs/FEATURES.md`](docs/FEATURES.md) lists every view, modifier and function. It is written from the compiler's own table by `LOOM_MANUAL_WRITE=1 cargo test -p loom-compiler --test written_manual`, so change the table and not the page.
 
 ## Performance
 
@@ -54,7 +54,7 @@ Before a commit, format and clippy for the crates it changes, and the tests that
 | `page/`, `compiler/` or `engine/` | The tests of all three, not the drawing tests in `windows/` |
 | `windows/` | The tests of `loom-windows` and `loom-presenter`, and the builds against WinUI |
 | Another crate | Its tests |
-| `manual/` | `cargo test -p loom-compiler --test manual` |
+| `manual/` | `cargo test -p loom-compiler --test written_manual` |
 | Nothing, a rebase only moved the commits | The last one compiles, and the tests that the moved commits can affect run once, on it. A commit whose own diff changed in the move, such as by a conflict, counts as changed: `git range-diff` shows which |
 
 Right before a branch lands on `main`, all of them run once, on its final version. If one fails, repair it and run what the repair can affect. Start again from the top only if the repair changes the engine or the renderer.

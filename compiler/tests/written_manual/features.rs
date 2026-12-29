@@ -7,14 +7,14 @@ use crate::is_writing;
 use crate::pages::{read, write};
 use crate::works::partly_works;
 
-const SOURCE: &str = "../docs/FEATURES-next.md";
+const SOURCE: &str = "../docs/FEATURES.md";
 
 const BEFORE: &str = "\
 # Features
 
 Everything that is built into the language. The compiler has the same list: a page that uses something else doesn't compile, and the message names it.
 
-This page is made from the compiler's own table by `LOOM_MANUAL_WRITE=1 cargo test -p loom-compiler --test written_manual`, and a test compares the two. So change the table, and not this page. Another test compiles a small page for every form and every parameter. Some things that work alone don't work together. Then the message says so, and \"But not\" has those that pages meet most. The [manual](../manual-next/README.md) says how to use each thing, and [what to write instead](../manual-next/instead.md).
+This page is made from the compiler's own table by `LOOM_MANUAL_WRITE=1 cargo test -p loom-compiler --test written_manual`, and a test compares the two. So change the table, and not this page. Another test compiles a small page for every form and every parameter. Some things that work alone don't work together. Then the message says so, and \"But not\" has those that pages meet most. The [manual](../manual/README.md) says how to use each thing, and [what to write instead](../manual/instead.md).
 
 An **instance** is a component where it stands on the page: two rows are two instances.
 ";
@@ -93,7 +93,7 @@ fn the_feature_list_is_the_table() {
     if is_writing() {
         write(&path, &written);
     }
-    assert!(read(&path) == written, "docs/FEATURES-next.md isn't the table: write it again with LOOM_MANUAL_WRITE=1");
+    assert!(read(&path) == written, "docs/FEATURES.md isn't the table: write it again with LOOM_MANUAL_WRITE=1");
 }
 
 #[test]

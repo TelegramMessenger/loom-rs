@@ -1,35 +1,54 @@
-title "Contacts"
+type Person { id: int, name: string, isOnline: bool }
 
-type Contact { id: int, name: string, status: string }
+component PersonRow(person: Person) {
+    event open(id: int)
 
-state contacts: [Contact] = []
-state query = ""
+    HStack(spacing: 8) {
+        Circle().fill(person.isOnline ? .accent : .outline).frame(width: 8, height: 8)
+        Text(person.name).lineLimit(1).grow()
+    }
+    .padding(h: 16, v: 10)
+    .background(.clear, hover: .cardOver, press: .cardPressed)
+    .onTap { emit open(person.id) }
+}
 
-func matches(c) = query == "" || contains(lower(c.name), lower(trim(query)))
-func shown() = filter(contacts, c => matches(c))
+component SearchPage(people: [Person]) {
+    event open(id: int)
 
-VStack(spacing: 0) {
-    SearchField(l10n("Search"), text: $query).padding(12)
-    if count(shown()) == 0 {
-        VStack(spacing: 4) {
-            Text(l10n(query == "" ? "NoContacts" : "NoResult")).font(.subtitle)
-            if query != "" { Text(l10n("NoResultInfo")).color(.secondary) }
-        }.padding(32)
-        Spacer()
-    } else {
-        ScrollView {
-            List {
-                for contact in shown() key contact.id {
-                    HStack(spacing: 12) {
-                        Image("avatar:\(contact.id)").frame(width: 40, height: 40).cornerRadius(20)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(contact.name).lineLimit(1)
-                            Text(contact.status).font(.caption).color(.secondary).lineLimit(1)
-                        }
-                        Spacer()
-                    }.padding(h: 12, v: 8).hoverColor(.cardOver).onTap { emit("open", contact.id) }
+    state query = ""
+    state onlyOnline = false
+
+    let words = query.trim().lower()
+    let found = people.filter(person =>
+        person.name.lower().contains(words) && (person.isOnline || !onlyOnline))
+
+    VStack(alignment: .stretch) {
+        HStack(spacing: 8) {
+            TextField($query, placeholder: "Search").id("query").grow()
+            if !query.isEmpty() {
+                Button {
+                    Image(.close).frame(width: 12, height: 12)
+                }
+                .accessibility("Clear")
+                .onTap {
+                    query = ""
+                    ui.focus("query")
                 }
             }
+            Text("Online").foreground(.secondary)
+            Toggle($onlyOnline).accessibility("Online only")
         }
+        .padding(12)
+        Divider()
+        if found.isEmpty() {
+            Text("Nobody found").foreground(.secondary).padding(24).alignSelf(.center)
+        }
+        List {
+            for person in found key person.id {
+                PersonRow(person).onOpen { id => emit open(id) }
+            }
+        }
+        .grow()
     }
+    .onKey("Mod+F") { ui.focus("query") }
 }

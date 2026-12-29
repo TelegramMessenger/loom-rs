@@ -1,8 +1,6 @@
 # What to write instead
 
-Some things don't work, or don't work together. A page that uses them doesn't compile, and the message names them. Only an index outside a list and a division by zero [do compile](#in-the-language). This page has what pages meet most, and what to write instead. The [feature list](../docs/FEATURES-next.md) has every view, modifier and function, with what each can't do under "But not".
-
-**The first line of a file is `// converted`.** That is how the compiler tells this language from the old one. The samples leave it out.
+Some things don't work, or don't work together. A page that uses them doesn't compile, and the message names them. Only an index outside a list and a division by zero [do compile](#in-the-language). This page has what pages meet most, and what to write instead. The [feature list](../docs/FEATURES.md) has every view, modifier and function, with what each can't do under "But not".
 
 ## In the language
 

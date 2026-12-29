@@ -1,271 +1,334 @@
 # Features
 
-Every view, modifier, function and library of Swift Loom, and whether loom-rs has it, followed by what loom-rs has that Swift Loom doesn't.
+Everything that is built into the language. The compiler has the same list: a page that uses something else doesn't compile, and the message names it.
 
-The list is of [Swift Loom](https://github.com/TelegramMessenger/Loom) at commit `28caaaea`, 19 December 2026. The compiler reads it when it is built: a page that uses a name marked **Not yet** doesn't compile, and the error says that it isn't supported yet.
+This page is made from the compiler's own table by `LOOM_MANUAL_WRITE=1 cargo test -p loom-compiler --test written_manual`, and a test compares the two. So change the table, and not this page. Another test compiles a small page for every form and every parameter. Some things that work alone don't work together. Then the message says so, and "But not" has those that pages meet most. The [manual](../manual/README.md) says how to use each thing, and [what to write instead](../manual/instead.md).
 
-## Statuses
+An **instance** is a component where it stands on the page: two rows are two instances.
 
-| Status | Meaning |
-| --- | --- |
-| **Supported** | loom-rs does it. |
-| **Partly** | A page that uses it compiles, but loom-rs does only part of it. The notes say what is missing. |
-| **Not yet** | Swift Loom has it and loom-rs doesn't. A page that uses it doesn't compile. |
+## The language
 
-A row that says "Not in Swift Loom" is loom-rs's own.
-
-## Language
-
-| Feature | Status | Notes |
+| Word | What it does | But not |
 | --- | --- | --- |
-| `title`, `meta`, `state`, `let`, `var`, `component`, `content`, `func`, `on`, `type`, `enum`, `import` of a library | Supported | |
-| `if`, `else`, `for`, `in`, `key`, `from`, `return`, `emit`, `withAnimation`, `true`, `false`, `nil` | Supported | |
-| Expressions: operators, `?.`, `??`, interpolated and raw strings, lists, records and their spreads | Supported | |
-| Types: `string`, `int`, `double`, `number`, `bool`, `record`, `value`, `any`, lists, dictionaries and optionals | Supported | |
-| Lambdas, closures in a `let`, and `fn` parameters | Supported | |
-| Timers: `after`, `every`, `debounce`, `throttle` and `cancel` | Supported | |
-| `slot` | Supported | |
-| `env.rtl` | Supported | True when the page is laid out right to left. It is a state the view keeps up to date from the theme, declared only in a page that reads it, and the app's contract leaves it out. |
-| File modules: `import name from "./file.loom"`, and `export` | Supported | |
-| Loom's own modules: `loom:vec3`, `loom:vec2`, `loom:flight`, `loom:wind`, `loom:chase`, `loom:steer` and `loom:weather` | Supported | |
-| `async`, `await`, `all`, `race`, `try`, `catch` and `exclusive` | Supported | |
-| Generic functions, enum payloads and `match` | Supported | |
-| `inline for …` | Not yet | It repeats a block while compiling, for each item of a literal list. |
-| Page tests: `*.test.loom` and `*.mock.loom` | Not yet | Pages compile, and nothing runs their tests. |
-| Trust levels `user` and `untrusted` | Not yet | Every page compiles as `app`. |
-| `shader` | Not yet | Metal shaders. |
-| `voxels`, `pixels`, `tilemap`, `spritesheet` | Not yet | Game assets. |
-| Modifiers of the app's own, declared in its library next to its functions | Supported | Not in Swift Loom. The compiler checks them and the item carries their values to the app, as INTERFACE.md says. |
-| Pixel lengths, 12px, behind a compiler switch | Supported | Not in Swift Loom. Off by default; INTERFACE.md says what they are. |
-| A component's parameter given a `$` binding: a whole state, `$on`, or a part of one, `$items[i]`, `$settings.on`, `$items[i].on` | Supported | Not in Swift Loom, where a component's actions change only the page's states of their name. A control in the component can bind only a whole state. |
+| state | A value that an instance keeps | |
+| once | A first value that doesn't follow what it is made from | |
+| public | A function of the page that the app calls | |
+| on change of a source | After what a state follows changed | |
+| exclusive | Ignores a new run while one is waiting | |
+| latest | A new run ends the one that is waiting | |
+| switch | One of several cases | |
+| test | A test, which pages leave out | |
+| environment | A value of the page's surroundings that the app sets | |
+| extern func | A value that the app gives at once | |
+| extern async func | An answer that comes later | |
+| extern source | A value that changes by itself | |
+| extern action | Something that the app does | |
+| extern modifier | Something that the app's renderer does to a view | |
+| extern color | Colors of the app's theme | |
+| extern font | Fonts of the app's | |
+| extern image | Pictures of the app's | |
+| extern material | Materials of the app's | |
+| extern string | Texts of the app's | |
+| after | Once, later | into a part of a state |
+| every | Again and again | into a part of a state |
+| debounce | Once the calls stop | into a part of a state |
+| throttle | At once, then not again for that long | into a part of a state |
+| await | Waits for an answer | |
+| all | Waits for several answers | |
+| race | Waits for the first of several answers | |
+| try | What to do when it fails | |
+| withAnimation | What the block changes moves there | |
 
-## Views
+## Placing views
 
-| Views | Status | Notes |
+| View | What it does | But not |
 | --- | --- | --- |
-| `VStack`, `HStack`, `ZStack`, `Grid`, `Wrap`, `Group`, `ViewThatFits`, `Spacer`, `Divider` | Supported | |
-| `Text`, `Span`, `Image` | Supported | |
-| `Rect`, `Circle`, `Path` | Supported | |
-| `ScrollView`, `Pager`, `List`, `LazyGrid` | Supported | |
-| `Button`, `Toggle`, `Slider`, `Progress`, `Spinner`, `Segments` | Supported | The app draws them in its own look. |
-| `TextField`, `SearchField` | Supported | The app's own text field goes there. |
-| `Media` | Supported | A box the app fills, by name: its own drawing, such as a Direct2D or Direct3D surface, or one of its own controls. |
-| `Scene3D`, `Model`, `Mesh`, `Light` | Partly | The scene takes its place on the page and answers input, but the engine doesn't give the app its models, lights and camera yet, so nothing is drawn in it. |
-| `StepSlider`, `TimePicker`, `ColorPicker` | Not yet | |
-| `KeyEntry` | Not yet | An invisible text field whose text the page draws itself. |
-| `TokenField`, `CodeField` | Not yet | The app's own text field, like `TextField`. |
-| `Svg` | Not yet | |
-| `Particles` | Not yet | |
-| `RadialProgress`, `InfiniteProgress`, `VoiceBlob`, `Waveform`, `StoryRing`, `FireTimer` | Not yet | The app draws them, like the controls. |
-| `GlassWave` | Not yet | A capsule bar whose bottom edge waves with the audio. |
-| `Chart`, `PieChart`, `ChartPreview`, `ChartLegend` | Not yet | |
-| `Panel3D` | Not yet | Views on a surface in a 3D scene. |
-| `MetalView` | Not yet | Metal drawing. Drawing that the engine can't describe can be a `Media` until then. |
-| `Physics` | Not yet | Physics. |
-| `Voxels`, `Terrain`, `GlyphGrass`, `Particles3D`, `NavGrid`, `Tilemap`, `Sprite` | Not yet | Games. |
-| `CheckBox`, `RadioButton` | Supported | Not in Swift Loom. The app draws them in its own look, and its pages read as check boxes and radio buttons to a screen reader. `CheckBox(mixed: true)` is neither on nor off, drawn with a dash. |
-| `ComboBox` | Supported | Not in Swift Loom. The app draws the box, and shows its titles when the user opens it. |
+| `VStack` | Children from top to bottom | |
+| `HStack` | Children from the leading to the trailing edge | |
+| `ZStack` | Children on top of each other | |
+| `Grid` | Rows of cells | columns of different widths |
+| `Wrap` | Starts a new row when one is full | another `alignment:` than `.leading`, or two different spacings |
+| `Group` | Several views as one, laid out by the parent | |
+| `ViewThatFits` | The first child that fits | |
+| `Spacer` | Free space in a stack | |
+| `Divider` | A line across the stack | |
 
-## Modifiers
+## Size and place
 
-Grouped as in Loom's documentation. Some names are properties that the compiler makes from another form, never written in a page. They follow that form, which the notes name.
-
-### Layout
-
-| Modifiers | Status | Notes |
+| Modifier | What it does | But not |
 | --- | --- | --- |
-| `padding`, `paddingH`, `paddingV`, `paddingTop`, `paddingBottom`, `paddingLeading`, `paddingTrailing` | Supported | |
-| `margin`, `marginH`, `marginV`, `marginTop`, `marginBottom`, `marginLeading`, `marginTrailing` | Supported | |
-| `frame`, `width`, `height`, `minWidth`, `maxWidth`, `minHeight`, `maxHeight`, `fillWidth`, `fillHeight`, `grow`, `aspect`, `priority` | Supported | |
-| `align`, `alignSelf`, `justify`, `spacing`, `hidden`, `offset`, `offsetX`, `offsetY`, `id` | Supported | |
-| `geometry`, `geometryBinding` | Supported | `geometryBinding` is made from `.geometry($size)`. |
-| `zIndex` | Not yet | Draws a child above or below its siblings. Until then, children are drawn in the order they are written. |
-| `pixelCenter`, `ceilShares` | Not yet | They choose which pixel a centred child or a flexible child's share lands on. |
-| `alignsOverflow` | Not yet | It aligns a child that is larger than its stack. |
-| `pixelSnap` | Not yet | It turns rounding to whole pixels off. |
-| `layoutDirection` | Supported | Right-to-left layout. Frames, corners, borders, gradients, anchors, offsets, `x` key frames and slide transitions follow the direction, and horizontal scroll views, lists and pagers start at their right edge. Gestures give the page logical `x` and `dx`, and Left and Right follow the screen in sliders, segments and lists. Texts, controls, fields, the app's content and the scroll bar follow the direction of their own part. |
-| `flipsForRightToLeft` | Supported | Mirrors an item and everything in it across the middle of its frame when it is right to left, for back arrows, chevrons, reply and send icons. It doesn't compile on `Text`, `TextField` and `SearchField`. |
+| `.frame` | The size, or its limits | |
+| `.fillWidth` | All the width that is offered | |
+| `.fillHeight` | All the height that is offered | |
+| `.grow` | A share of what is left in a stack | |
+| `.priority` | Who keeps their width when there isn't enough | |
+| `.aspect` | Width divided by height | |
+| `.padding` | Room inside the frame | |
+| `.margin` | Room outside the frame | |
+| `.align` | Where the content goes in the frame | on a control with a label, up and down in a `Text`, or a place of a `Text` that is worked out |
+| `.alignSelf` | This child alone, against its stack | `.firstBaseline` or `.lastBaseline` |
+| `.justify` | Children along the stack when none grows | |
+| `.hidden` | Takes no room, and keeps its state | |
+| `.offset` | Drawn somewhere else | |
+| `.scale` | Drawn larger or smaller | `hover:` |
+| `.rotation` | Drawn turned | |
+| `.anchor` | What scale and rotation turn around | |
+| `.transform` | A matrix of 6 or 16 numbers | |
+| `.direction` | The direction for what is inside | |
+| `.mirrored` | A picture that turns around with the direction | |
+| `.geometry` | Writes its place and size into a state | into a part of a state |
+| `.id` | A name for scroll, ui.focus and tests | |
 
-### Text
+## Text
 
-| Modifiers | Status | Notes |
+| View | What it does | But not |
 | --- | --- | --- |
-| `font`, `fontSize`, `fontWeight`, `fontDesign`, `bold`, `italic`, `monospaced` | Supported | |
-| `lineLimit`, `lineHeight`, `lineBreak`, `truncation`, `textAlign`, `strikethrough`, `underline` | Supported | `textAlign(.natural)` puts each paragraph on the side it starts from. |
-| `text`, `spans`, `lineHeightPoints` | Supported | Made from `Text(…)`, its spans and `lineHeight(points:)`. |
-| `Span.bold`, `Span.italic`, `Span.monospaced`, `Span.mono`, `Span.rounded`, `Span.fontWeight`, `Span.weight`, `Span.fontSize`, `Span.size`, `Span.font`, `Span.color`, `Span.foreground`, `Span.strikethrough`, `Span.underline`, `Span.image`, `Span.link` | Supported | A span whose link is `""` is no link. |
-| `Span.spoiler`, `revealsSpoilers` | Supported | A spoiler run is drawn under dust and revealed by a tap. `revealsSpoilers(false)` keeps it hidden and lets the tap through. `revealsSpoilers` is not in Swift Loom. |
-| `Span.background`, `Span.badge`, `Span.code`, `Span.emoji`, `Span.kerning` | Not yet | A span's own look, which `loom.h` has no place for yet. |
-| `markdown`, `selectable`, `firstLineIndent`, `secretText` | Not yet | |
-| `counter`, `roll`, `counterCount`, `counterKerned`, `counterReversed` | Not yet | |
-| `kerning`, `glyphRange` | Not yet | Points after every character, and drawing only some of a text's glyphs. |
-| `smoothFonts`, `strikeStyle` | Not yet | |
-| `fontFeatures` | Not yet | OpenType features. |
+| `Text` | A text in one style, or in several | `font:` and `digits:` in `spans:`, or a `switch`, an `if let` or a `for` with more than one span among its spans |
+| `Span` | A run of a text, or a picture in its line | |
 
-### Surfaces and colours
-
-| Modifiers | Status | Notes |
+| Modifier | What it does | But not |
 | --- | --- | --- |
-| `background`, `foreground`, `fill`, `color`, `tint` | Supported | |
-| `cornerRadius`, `corners`, `border`, `borderColor`, `borderWidth`, `borderSides`, `clip`, `opacity`, `shadow`, `shadowStyle`, `gradient` | Supported | `border` also takes `background: .inner`, for a background that stops at the border. |
-| `pathData`, `stroke`, `dash`, `lineCap`, `lineJoin`, `fillRule` | Supported | |
-| `scale`, `scaleX`, `scaleY`, `rotation`, `anchor`, `transform` | Supported | |
-| `image` | Supported | Made from `Image(…)`. |
-| `contentMode` | Partly | It is `fit`, `fill`, `stretch` or `center`; the slices, nine-grids and viewports Swift also takes are stretched. |
-| `holdsFirst`, `grayscale`, `renderingMode`, `symbol` | Not yet | Images: keeping the first picture, drawing in grey or in the image's own colours, and the size of a symbol. |
-| `backdrop` | Partly | `material:` only. `backdrop(material: "menu")` draws the material the app's theme gives the color `menu`, with that color as the fallback when the view has no background of its own. The engine gives Swift's material names no meaning: they are the app's. |
-| `backdrop.blur`, `backdrop.saturation`, `backdrop.brightness`, `backdrop.tint`, `backdrop.appearance`, `backdrop.followsWindow`, `backdrop.fade`, `backdrop.edgeSize` | Not yet | A backdrop the page describes, and Swift's variable blur. |
-| `blur`, `mask`, `blend`, `rotation3D`, `backface`, `cube`, `particles`, `replicate`, `hardEdges` | Not yet | |
-| `crossfade` | Not yet | |
-| `svg`, `rasterize` | Not yet | `svg` is made from `Svg(…)`. |
-| `glass`, `glassGroup` | Not yet | Liquid Glass. |
-| `shader`, `animated` | Not yet | Metal shaders. |
-| `alphaMorphology`, `sampling` | Not yet | |
-| `preventsCapture` | Not yet | Keeping a view out of screen captures. |
+| `.font` | All about the font | `digits: .natural` with a design, or `name`, `digits:` and two of the designs on a `Span` |
+| `.bold` | Bold | |
+| `.italic` | Italic | |
+| `.foreground` | The color of a text or an icon, or a gradient | a gradient or a material |
+| `.underline` | A line under the text | |
+| `.strikethrough` | A line through the text | |
+| `.link` | A link, for onLink | |
+| `.spoiler` | Under dust until a tap | |
+| `.lineLimit` | The most lines | |
+| `.truncation` | Where a text that is too long is cut | |
+| `.textAlign` | How the lines line up | |
+| `.lineHeight` | The height of a line, in points or of the font's size | |
+| `.revealsSpoilers` | Whether a tap on a spoiler shows it | |
+| `.textTransition` | How one text turns into the next | |
 
-### Animation
+## Drawing
 
-| Modifiers | Status | Notes |
+| View | What it does | But not |
 | --- | --- | --- |
-| `animation`, `transition`, `keyframes`, `matchedGeometry`, `colorAnimation` | Supported | |
-| `contentTransition` | Partly | It plays on a `Text`: `push`, `pushDown` and `pushUp` slide, and the rest fade, `textMorph` included. On a container it doesn't play yet. |
-| `speed`, `timeOffset`, `beginTime`, `scrub` | Not yet | |
-| `keyframes(offset: …)`, `keyframes(settle: …)`, `keyframes(phase: …)` | Partly | They compile, and have no effect yet. In Swift Loom they start partway in, ease back when stopped, and play in step with every other item. |
-| `contentTransition("stream", …)`, `contentTransition("pushNumeric", …)` | Partly | They compile, and have no effect yet. In Swift Loom they reveal a changed text bit by bit, and slide a number up or down as it grows or shrinks. |
-| `flightSource`, `flightTarget`, `onFlight` | Not yet | A view that flies from one page to another. |
-| An update from the app that animates | Not yet | Not in Swift Loom either. An item with its own `.animation` already animates when its size or place changes, so a message bubble can grow. But what it pushes away jumps, unless it has an `.animation` too: `withAnimation` is only for the page's own actions, and `meta structuralAnimation` only for rows that come, go or move. The app needs a way to say that an update it sends animates. |
-| A resize of the page that animates | Not yet | Not in Swift Loom either. Today the whole page jumps to its new size, also what has its own `.animation`. That is right while a window is dragged. But when the app changes the page's size at once, as when a side panel opens, it needs a way to say that this resize animates. |
+| `Rectangle` | A rectangle | |
+| `Circle` | A circle | |
+| `Path` | A shape from SVG path data | |
 
-### Input
-
-| Modifiers | Status | Notes |
+| Modifier | What it does | But not |
 | --- | --- | --- |
-| `onTap`, `onDoubleTap`, `onLongPress`, `onPress`, `onHover`, `onMenu`, `onDrag`, `onScroll`, `onMagnify`, `onRotate`, `onChange`, `onFocus`, `onLink` | Supported | `onMenu` also runs when a finger or a pen is held still for the hold time; Swift Loom takes no touch. |
-| `tapPoint`, `menuPoint` | Supported | Made from `onTap` and `onMenu` blocks that read `x`, `y`, `rootX`, `rootY` or `modifiers`. |
-| `disabled`, `takesFocus`, `tapOnPress`, `yieldsToControls`, `swallowsScroll`, `blocksPaging` | Supported | |
-| `focusable` | Supported | Not in Swift Loom. `focusable(false)` keeps a view out of the Tab order, and `focusable(true)` makes one of the app's own views a Tab stop. |
-| `hoverColor`, `pressColor`, `hoverBorder`, `pressBorder`, `pressOpacity`, `pressScale`, `hoverImage`, `pressImage`, `hoverTint`, `pressTint`, `cursor`, `tooltip` | Supported | |
-| `onSwipe`, `onScrub`, `onDrop`, `onDropHover`, `dropKinds` | Not yet | |
-| `onAppear`, `onDisappear` | Not yet | Actions when a view comes and goes. |
-| `hitThrough`, `aboveNatives`, `belowNatives` | Not yet | They depend on how each app puts its own controls in a page. |
-| `busy` | Not yet | A `busy` control takes no clicks and keys without looking disabled. |
-| `dragThreshold`, `onTextAction`, `longPressDelay` | Not yet | How far the mouse goes before a drag starts and how long a long press takes, for one item, and clicks on parts of a text that the app drew. |
-| `hitShape`, `windowPointerPress`, `morphRadius` | Not yet | Taking the pointer only inside a circle, judging a press by what the window shows, and the corners of a view that the app morphs a sheet from. |
-| `ripple` | Not yet | A circle that grows from the press point. |
-| `onLook` | Not yet | Pointer lock. |
-| `pointerTransform` | Not yet | |
+| `.background` | Behind the view, or behind a run of text | a gradient or a material for `hover:` and `press:`, behind a `Path`, or beside `.fill` |
+| `.fill` | What a shape is filled with | |
+| `.stroke` | The line around a shape, or a part of it | a gradient or a material, a dash of more than two numbers, or a part of a `Rectangle` or `Circle` |
+| `.border` | A line inside the frame | a gradient or a material, or beside `.stroke` |
+| `.cornerRadius` | Round corners | |
+| `.clip` | To the frame and its corners, or that much less | |
+| `.opacity` | The view and all that is in it, as one | `hover:` |
+| `.shadow` | A shadow behind the view | |
 
-### Accessibility
+## Pictures and surfaces
 
-| Modifiers | Status | Notes |
+| View | What it does | But not |
 | --- | --- | --- |
-| `accessibility`, `accessibilityLabel`, `accessibilityRole`, `accessibilityValue`, `accessibilityHelp`, `accessibilitySelected` | Supported | |
-| `accessibilityAction`, `onAccessibilityAction`, `onAccessibilityPress` | Supported | |
-| `accessibilityUnclippedFrame` | Not yet | |
-| `accessibilityAdjustable` | Not yet | A screen reader can raise and lower the value of any item, as it does a slider's. |
+| `Image` | A picture of the app's, by name | |
+| `Surface` | What another engine draws | |
+| `Port` | A control of the app's own | |
 
-### Lists and scrolling
-
-| Modifiers | Status | Notes |
+| Modifier | What it does | But not |
 | --- | --- | --- |
-| `columns`, `rowSpacing`, `minCellWidth`, `cellHeight`, `sticky` | Supported | |
-| `section` | Partly | A `section` in a `LazyGrid` over a long list doesn't work yet. Whether a list is long is known only when the page runs, so the compiler can't refuse it. |
-| `reveal`, `onReveal`, `onPage` | Supported | |
-| `onSwipeDrag` | Partly | It takes the swipe actions of a row, `leading:` and `trailing:`. In Swift Loom it reports the swipe to the page as it moves. |
-| `loadMore` | Supported | On a view inside a `ScrollView` it measures to the end of that view; Swift measures to the end of all that scrolls |
-| `loading` | Not yet | A spinner in a `SearchField`. |
-| `scrollIndicators`, `elastic`, `contentInsets`, `scrollerInsets` | Supported | |
-| `pager`, `scrollBinding` | Supported | Made from `Pager` and `ScrollView(offset:)`. |
-| `ScrollView.wheel` | Not yet | `ScrollView(.horizontal, wheel: "horizontal")`: a mouse wheel scrolls the strip sideways. |
-| `rowHeight` | Not yet | One height for every row of a loop. |
-| `onMove`, `moveDisabled`, `moveHandle` | Partly | A row is dragged with the mouse, or with a finger or a pen that has held it for the hold time, and moves with a scenario's `move` and `list.move(from:, to:)`, in a long list too. Held near either end of a list that scrolls, it glides the list, up to 1,500 points a second. `lifted` is true in the row being dragged. A row with a `moveHandle` is lifted only there, and a finger lifts it there without a hold. Alt+Shift with an arrow key moves the row around the focus by one place, down or across, and a screen reader has the same as actions. A row in which nothing takes the focus takes it itself. A pointer lifts a row only where the rows go down: in an `HStack` or a horizontal list the keys and the actions move one, and in a grid or a `Wrap` only `list.move` does yet. A reorderable loop needs a key that follows its item. |
-| `hold` | Not yet | `.onMove(hold: true)`, which lifts a row after a hold. |
-| `bendsBottom` | Not yet | |
+| `.fit` | How a picture fills its frame | |
 
-### Controls
+## Scrolling and lists
 
-| Modifiers | Status | Notes |
+| View | What it does | But not |
 | --- | --- | --- |
-| `value`, `minValue`, `maxValue`, `step`, `compact` | Supported | |
-| `ticks` | Supported | Not in Swift Loom. How far apart a `Slider`'s tick marks are, in its own values. |
-| `steps` | Supported | It gives a `Segments` its titles. |
-| `Slider.steps` | Not yet | A slider with titled steps is a `StepSlider`. |
-| `Segments.position` | Not yet | Where the selection of a `Segments` sits. |
-| `overlapping`, `checkmark`, `offTint`, `disabledTint`, `controlled` | Not yet | Segments that overlap, an `Image` drawn as a check box, a switch's track when it is off and when it is disabled, and a `Toggle` that changes only when the page sets it. |
-| `position` | Partly | The 3D modifier, which is as far along as 3D. |
-| `placeholder`, `secure`, `limit` | Supported | For the app's text field, which applies them. |
-| `placeholderLines`, `allow`, `prefix`, `suffix` | Not yet | A placeholder over several lines, the characters a field takes, and text fixed before and after what is typed. |
-| `caretColor` | Not yet | The color of the text cursor. |
-| `secretField`, `rich`, `onRemove` | Not yet | With `CodeField` and `TokenField`. |
-| `knob`, `vertical`, `linear`, `markers` | Not yet | Slider styles. |
+| `ScrollView` | Scrolls what is in it, and builds all of it | an axis that is worked out, or `offset:` into a part of a state |
+| `List` | Scrolls, and builds only the rows near the screen | an axis that is worked out |
+| `Pager` | One page at a time, by its key | pages with an `.id`, an `if` among the pages, or a `for` beside another page |
 
-### Specialised views
-
-| Modifiers | Status | Notes |
+| Modifier | What it does | But not |
 | --- | --- | --- |
-| `progress`, `lineWidth`, `twist`, `clockwise`, `cancelIcon`, `iconOffset`, `inset`, `cutout`, `badge`, `force` | Not yet | With `RadialProgress` and `InfiniteProgress`. |
-| `blobs`, `peaks`, `bars`, `storyRing` | Not yet | With `VoiceBlob`, `Waveform` and `StoryRing`. |
-| `series`, `axisX`, `chartType`, `chartRange`, `chartVisible`, `chartOptions`, `onZoom`, `onZoomOut` | Not yet | With the charts. |
-| `playback` | Not yet | Media scrubbers. |
-| `snapshotSource` | Not yet | A picture of other views, handed to a `Media`. |
+| `.onLoadMore` | Runs when that end is near, and again only after new rows came | `.start`, on a list that scrolls sideways or stands in a row, or for a `for` inside a `for` |
+| `.sticky` | Stays in sight while its Group, or its list, does | |
+| `.contentAnimation` | Children that come, go, move or change size animate | another curve than `.easeOut` with a fixed time, or on a view inside the page |
+| `.onMove` | A row of this `for` was dragged to another place | |
+| `.movable` | Whether this row can be dragged | |
+| `.moveHandle` | The place to drag a row by, which is then dragged only there | |
+| `.reveal` | Swipe actions that the app draws | |
+| `.onReveal` | One of them was chosen | |
+| `.contentInsets` | Room before and after what scrolls | on what scrolls sideways |
+| `.scrollBar` | Hides the scroll bar, or shortens it | |
+| `.elastic` | Whether it can be pulled past its ends | |
 
-### 3D
+## Controls
 
-| Modifiers | Status | Notes |
+| Control | What it does | But not |
 | --- | --- | --- |
-| `size`, `material`, `visible`, `castShadow`, `receiveShadow` | Partly | Like `Scene3D`: they compile, and nothing is drawn in a scene yet. |
-| `spin`, `move`, `play`, `stop`, `time` | Partly | Like `Scene3D`: they compile, and nothing is drawn in a scene yet. |
-| `attach`, `mix`, `hoverable`, `tag`, `events`, `meshes`, `materialColors`, `part` | Not yet | |
-| `footIK`, `lookAt`, `springBones`, `locomotion` | Not yet | Characters, for games. |
-| `ascii`, `sway` | Not yet | Glyph looks, for games. |
-| `origin` | Not yet | With `NavGrid`. |
+| `Button` | A button with a title, or with views of its own | |
+| `Toggle` | A switch | |
+| `CheckBox` | A check box | `mixed:` beside a label, where it only shows its state |
+| `RadioButton` | On while the choice is its option | |
+| `Slider` | A value between two ends | |
+| `Progress` | How far something is | |
+| `Spinner` | Something goes on | |
+| `Segments` | One of a few choices, side by side | |
+| `ComboBox` | One of many choices, in a list that opens | |
+| `Option` | A choice of Segments or a ComboBox | anything but one plain `Text` in it, behind an `if let`, or two in one `for` |
+| `TextField` | A text that the user types | |
 
-`position` is in the controls' table, because a name counts once. On a `Segments` it is `Segments.position`, which isn't supported yet.
-
-### Physics, games and audio
-
-| Modifiers | Status | Notes |
+| Modifier | What it does | But not |
 | --- | --- | --- |
-| `body`, `body3d`, `joint`, `joint3d`, `letters`, `game` | Not yet | Physics and games. |
-| `audio`, `sound` | Not yet | Audio. |
+| `.tint` | The color of a control | |
+| `.compact` | A lower control | |
+| `.secure` | Hides what is typed | |
+| `.limit` | The most characters | |
+| `.onSubmit` | Return in a field | |
+
+## Above the page
+
+| Modifier | What it does | But not |
+| --- | --- | --- |
+| `.tooltip` | What shows when the pointer rests on it | |
+
+## Input
+
+| Modifier | What it does | But not |
+| --- | --- | --- |
+| `.onTap` | Released over the view, or Enter or Space | on a text field, or beside `.onChange` |
+| `.onDoubleTap` | Tapped twice | `e.inPage` and `e.keys` |
+| `.onLongPress` | Held | a name for what it gets |
+| `.onPress` | Pressed, and let go | |
+| `.onHover` | The pointer came, moved or went | |
+| `.onDrag` | While it is dragged, and at the end | `axis:` |
+| `.onPinch` | For each step of a pinch | |
+| `.onRotate` | For each step of a turn | |
+| `.onMenu` | Asks for a menu that the page places itself | |
+| `.onScroll` | For wheel and touchpad | |
+| `.onKey` | A key, while the keyboard is inside the view or nowhere | a letter or a sign without `Mod`, the key `Menu`, a key that is worked out, `e.repeated`, or on a view inside the page |
+| `.onFocus` | Got or lost the keyboard | |
+| `.onLink` | A link in the text | |
+| `.onChange` | A control changed | |
+| `.disabled` | Turns off everything inside | |
+| `.environment` | Values of `env` for what is inside | |
+| `.focusable` | Whether Tab stops here | |
+| `.cursor` | The pointer's shape over it | |
+
+## Motion
+
+| Modifier | What it does | But not |
+| --- | --- | --- |
+| `.animation` | How this view's changes of one kind move | |
+| `.transition` | How it comes and goes | `.ease`, `.bezier` and springs, a scale and a slide together, or an amount, a side or a time that is worked out |
+| `.keyframes` | Plays by itself | a spring, or a curve that is worked out |
+| `.matchedGeometry` | One element in two places flies between them | |
+
+## Screen readers
+
+| Modifier | What it does | But not |
+| --- | --- | --- |
+| `.accessibility` | What a screen reader says | `value:` and `role:` on a control with a label, or `selected:` as a check beside `value:` or on a view with a value of its own |
+| `.onAccessibilityAction` | More things it can do | |
+| `.onAccessibilityPress` | Instead of the tap, for a screen reader | on a control with a label |
 
 ## Functions
 
-| Functions | Status | Notes |
+| Function | What it does | But not |
 | --- | --- | --- |
-| Every built-in function, with its other names: `count` (`len`), `str` (`string`), `upper`, `lower`, `min`, `max`, `abs`, `round`, `floor`, `ceil`, `fixed`, `clamp`, `contains`, `join`, `l10n` (`tr`), `l10nPlural`, `plural`, `range`, `first`, `last`, `sum`, `sort` (`sorted`), `reverse` (`reversed`), `slice`, `filterEq` (`where`), `keys`, `trim`, `isEmpty`, `hex`, `compact`, `utf16` (`length`), `color` (`colour`), `hsl` (`hsla`), `substring` (`substr`), `padStart`, `padEnd`, `sin`, `cos`, `tan`, `atan2`, `pow`, `sqrt`, `random`, `unique`, `zip`, `chunk`, `split`, `replace`, `startsWith`, `endsWith`, `format`, `mergeRecord`, `parseInt`, `parseDouble`, `removeAt`, `indexOf`, `regexMatches`, `regexExtract`, `regexFindAll`, `sha256`, `uuid`, `base64`, `base64Decode`, `jsonParse`, `jsonEncode`, `jsonDecode`, `dateParse`, `dateFormat`, `dateDayRange`, `cubicBezier` | Supported | |
-| The functions that take a lambda: `map`, `filter`, `sortBy`, `any`, `all`, `find` (`first`), `findIndex`, `minBy`, `maxBy`, `reduce`, `groupBy` | Supported | |
-| `capitalize`, `splitWhitespace`, `codepoints`, `fromCodepoints`, `percentEncode`, `textRuns` | Not yet | Text. |
-| `emojiStripSkinTone`, `emojiWithSkinTone`, `emojiNormalize` | Not yet | Emoji and their skin tones. |
-| `bitAnd`, `bitOr`, `bitXor`, `shiftLeft`, `shiftRight`, `wrapMul`, `hash32`, `log` | Not yet | Integer bits, and the logarithm. |
-| `darker`, `lighter`, `mix`, `mixColors`, `oklch`, `oklchToRGB`, `luma` | Not yet | Colors made from other colors. `"name.darker"` and `"name.lighter"` work on the app's colors. |
-| `formatNumber`, `formatCurrency`, `formatDate`, `relativeDate`, `formatFileSize`, `formatDuration` | Not yet | `format.number`, `format.currency`, `format.date`, `format.relativeDate`, `format.fileSize` and `format.duration` do the same, after `import format`. |
-| `formatPercent`, `formatCompactNumber`, `formatUnits`, `currencyName`, `dateParts`, `shortTime`, `uses12HourClock`, `datePattern`, `formatDatePattern` | Not yet | Numbers, currencies and dates in the user's locale. `time.dateParts` is there. |
-| `symbolAvailable`, `imageSize`, `placeDisc` | Not yet | |
+| `count` | How many characters or items | |
+| `isEmpty` | Whether there is nothing in it | |
+| `contains` | Whether it holds that | |
+| `startsWith` | Whether the text starts with it | |
+| `endsWith` | Whether the text ends with it | |
+| `indexOf` | Where it is, or -1 | |
+| `substring` | The characters from one place up to another | |
+| `split` | The parts between separators | |
+| `replace` | The text with every old replaced | |
+| `join` | The texts with a separator between them | |
+| `trim` | Without white space at either end | |
+| `upper` | In capitals | |
+| `lower` | In small letters | |
+| `padStart` | Filled up before it | |
+| `padEnd` | Filled up after it | |
+| `reverse` | The other way around | |
+| `utf16` | The length in UTF-16 units | |
+| `abs` | Without its sign | |
+| `round` | The nearest whole number | |
+| `floor` | The whole number below | |
+| `ceil` | The whole number above | |
+| `min` | The smallest | |
+| `max` | The largest | |
+| `clamp` | Held between two others | |
+| `fixed` | A text with that many digits after the point | |
+| `sin` | In radians | |
+| `cos` | In radians | |
+| `tan` | In radians | |
+| `atan2` | The angle, in radians | |
+| `sqrt` | The square root | |
+| `pow` | A power | |
+| `random` | The same for the same seed | |
+| `mix` | Between two numbers or two colors | two colors |
+| `isFinite` | Neither infinite nor undefined | |
+| `int` | The whole number that a text writes | |
+| `number` | The number that a text writes | |
+| `first` | The first item | |
+| `last` | The last item | |
+| `at` | An item, or nil outside the list | |
+| `slice` | The items from one place up to another | |
+| `range` | Whole numbers up to one | |
+| `sum` | Added up | |
+| `sort` | From the smallest to the largest | |
+| `unique` | The first of each value | |
+| `zip` | Pairs, as many as the shorter list has | |
+| `chunk` | Lists of that many items | |
+| `map` | What a function makes of each item | |
+| `filter` | The items for which it is true | |
+| `any` | Whether it is true for one | |
+| `all` | Whether it is true for every one | |
+| `find` | The first for which it is true | |
+| `findIndex` | Where that one is, or -1 | |
+| `sortBy` | In the order of what a function gives | |
+| `minBy` | The item for which it is smallest | |
+| `maxBy` | The item for which it is largest | |
+| `reduce` | One value made from all items | |
+| `groupBy` | Lists by what a function gives | |
+| `keys` | The keys, in order | |
+| `values` | The values, in order | |
+| `time.parts` | The year, the month and so on | |
+| `time.seconds` | Seconds since 1970 | |
+| `format.number` | A number | |
+| `format.percent` | A fraction, as a percentage | |
+| `format.currency` | An amount in the currency's smallest unit | |
+| `format.date` | A date, a time or both | |
+| `format.relativeDate` | A date, as seen from another | |
+| `format.duration` | A number of seconds | |
+| `format.fileSize` | A number of bytes | |
+| `text.digits` | Only the digits, as 0 to 9 | |
+| `text.number` | The whole number that those digits write | |
+| `l10n` | The app's text for a key | |
+| `color` | One color for each theme, or one from a hue | |
+| `opacity` | The color, less opaque | |
+| `delay` | The curve, after a wait | |
 
-### Loom's libraries
+| Source | What it does | But not |
+| --- | --- | --- |
+| `time.now` | The moment | |
+| `time.tick` | 0, 1, 2 and so on | |
+| `time.frame` | The seconds since it started, for each frame | |
 
-| Library | Functions | Status | Notes |
-| --- | --- | --- | --- |
-| `format` | `number`, `percent`, `currency`, `duration` | Supported | |
-| `format` | `date`, `relativeDate`, `fileSize` | Supported | Not in Swift Loom, which has the `formatDate`, `relativeDate` and `formatFileSize` built-ins instead. |
-| `format` | `bytes`, `time`, `dateTime`, `languageName`, `regionName`, `scriptName`, `double` | Not yet | `format.fileSize` writes a size, and `format.date` a time or a date and time. |
-| `text` | `digits`, `number`, `withoutEmoji` | Supported | |
-| `text` | `trimCharacters`, `find`, `replacing`, `double`, `glyphCount`, `rightToLeft`, `containerSize`, `drawingSize`, `measure`, `size`, `clusters`, `frames`, `lines`, `font`, `ink` | Not yet | Reading typed text, and measuring shaped text. |
-| `time` | `tick`, `now`, `frame`, `sleep`, `cancelAwaits`, `tzOffset`, `dateParts` | Supported | |
-| `time` | `media`, `dayStart` | Not yet | |
-| `motion` | `reduced` | Supported | |
-| `motion` | `springRemaining`, `springImpulse`, `springSettle`, `springSamples`, `ease` | Not yet | Spring and easing curves, for a page to sample. |
-| `scroll` | `to`, `toOffset`, `toRow` | Supported | `toRow` finds a row by its key; Swift has only its number. `toOffset` also takes a view inside a `ScrollView`, and counts from its start; Swift ignores it |
-| `scroll` | `by`, `reveal` | Not yet | |
-| `ui` | `pass`, `focus`, `returnFocus` | Supported | Not in Swift Loom. The app can add its own functions to `ui`, but not replace these. |
-| `events` | `send` | Not yet | Messages between pages. |
-| `journal` | `print` | Not yet | |
-| `effects` | | Not yet | One-shot effects drawn above the page. |
-| `theme` | | Not yet | The theme and the backing scale, as values. |
-| `g3d` | | Not yet | Queries, physics, vehicles, walking and terrain in a 3D scene. |
-| `p2d` | | Not yet | Physics. |
-| `audio` | | Not yet | Audio. |
-| `haptic` | | Not yet | Force Touch. |
+| Action | What it does | But not |
+| --- | --- | --- |
+| `sleep` | Goes on later | |
+| `scroll.to` | Scrolls to an element, an end, a row or an offset | |
+| `ui.focus` | Moves the keyboard to an element | |
+| `ui.unfocus` | Gives the keyboard back | |
+| `cancel` | Stops a timer | |
 
-The rest of what a page imports, such as the rest of `ui` or the chats, comes from the app.
+## Surroundings
+
+| Value | What it says |
+| --- | --- |
+| `env.dark` | The theme is dark |
+| `env.highContrast` | The theme has strong contrast |
+| `env.rightToLeft` | The reading direction |
+| `env.scale` | Pixels in a point |
+| `env.textScale` | How much larger the user wants text |
+| `env.reducedMotion` | The user wants less motion |
+| `env.powerSaving` | The system saves power |
+| `env.active` | The window is in front |
+| `env.enabled` | False inside what `.disabled` turns off |

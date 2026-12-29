@@ -1,50 +1,54 @@
-title "Sessions"
+type Note { id: int, title: string }
 
-type Session { id: int, device: string, place: string }
+component NotesPage(notes: [Note]) {
+    event delete(id: int)
 
-state sessions: [Session] = []
-state removed: Session? = nil
-state toast = nil
+    state leaving: int? = nil
+    state timer: Timer? = nil
 
-func end(session) {
-    toast.cancel()
-    if removed != nil { emit("terminate", removed.id) }
-    removed = session
-    withAnimation(0.25) { sessions = filter(sessions, s => s.id != session.id) }
-    toast = after(5) {
-        emit("terminate", session.id)
-        withAnimation(0.2) { removed = nil }
+    let shown = notes.filter(note => note.id != leaving)
+
+    func settle() {
+        if let timer { timer.cancel() }
+        if let id = leaving { emit delete(id) }
+        leaving = nil
     }
-}
 
-func undo() {
-    toast.cancel()
-    withAnimation(0.25) {
-        sessions = sessions + [removed]
-        removed = nil
+    func remove(id: int) {
+        settle()
+        leaving = id
+        timer = after(5) { settle() }
     }
-}
 
-ZStack(alignment: .bottom) {
-    ScrollView {
+    ZStack(alignment: .bottom) {
         List {
-            for session in sessions key session.id {
-                HStack(spacing: 12) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(session.device)
-                        Text(session.place).font(.caption).color(.secondary)
+            for note in shown key note.id {
+                HStack(spacing: 8) {
+                    Text(note.title).lineLimit(1).grow()
+                    Button {
+                        Image(.close).frame(width: 12, height: 12)
                     }
-                    Spacer()
-                    Button(l10n("Terminate")) { end(session) }
-                }.padding(h: 16, v: 10).transition(.fade)
+                    .accessibility("Delete \(note.title)")
+                    .onTap { remove(note.id) }
+                }
+                .padding(h: 16, v: 12)
             }
         }
+        if leaving != nil {
+            HStack(spacing: 12) {
+                Text("Deleted")
+                Button("Undo").onTap {
+                    if let timer { timer.cancel() }
+                    leaving = nil
+                }
+            }
+            .padding(12)
+            .background(.card)
+            .cornerRadius(8)
+            .shadow(#00000040, radius: 8, y: 2)
+            .margin(16)
+            .transition(.slide(.bottom, by: 24) + .fade)
+        }
     }
-    if removed != nil {
-        HStack(spacing: 12) {
-            Text(l10n("SessionTerminated")).color(.toastText)
-            Spacer()
-            Text(l10n("Undo")).bold().color(.accent).onTap { undo() }
-        }.padding(h: 16, v: 12).background(.toast).cornerRadius(8).margin(16).transition("slideBottom|slideBottom")
-    }
+    .contentAnimation(.easeOut(0.2))
 }
