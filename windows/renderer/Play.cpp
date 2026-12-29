@@ -883,15 +883,16 @@ namespace loom
         {
             if (shared[Opacity])
             {
-                Express(node, visual, L"Opacity", "m.o*m.f");
+                auto stays = [&](int ch) { return StaysAShare(*uses[ch].track, uses[ch].component, 1, 0); };
+                Express(node, visual, L"Opacity", stays(Opacity) && stays(Fade) ? "m.o*m.f" : "Clamp(m.o*m.f,0,1)");
             }
             else if (moves(Opacity))
             {
-                Drive(node, visual, L"Opacity", uses[Opacity], pose.fade, 0, pose.opacity * pose.fade);
+                Drive(node, visual, L"Opacity", { uses[Opacity].track, uses[Opacity].component, true }, pose.fade, 0, pose.opacity * pose.fade);
             }
             else
             {
-                Drive(node, visual, L"Opacity", uses[Fade], pose.opacity, 0, pose.opacity * pose.fade);
+                Drive(node, visual, L"Opacity", { uses[Fade].track, uses[Fade].component, true }, pose.opacity, 0, pose.opacity * pose.fade);
             }
         }
 

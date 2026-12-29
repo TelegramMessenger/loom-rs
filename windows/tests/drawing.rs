@@ -1634,3 +1634,108 @@ fn a_shadow_turned_back_below_nothing_waits_unseen() {
     set_spring_way(SpringWay::Expression, 0);
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
+
+const CURVE_BEYOND: &str = ".bezier(0.3, -0.4, 0.7, 1.4, 0.3)";
+const CURVE_BOUNCY: &str = ".spring(duration: 0.3, bounce: 0.6)";
+const INSIDE: (f64, f64) = (100.0, 56.0);
+
+fn on_white(view: &str) -> Session {
+    let source = format!(
+        "component Page(on: bool = false) {{
+    state shown = false
+    public func show(to: bool) {{ withAnimation({CURVE_BOUNCY}) {{ shown = to }} }}
+    public func reach(to: bool) {{ withAnimation({CURVE_BEYOND}) {{ shown = to }} }}
+    ZStack(alignment: .topLeading) {{
+        Rectangle().fill(#ffffff).frame(width: 200, height: 120)
+        {view}
+    }}
+}}"
+    );
+    let mut session = open(&source, 200.0, 120.0, 1.0).unwrap_or_else(|e| panic!("{source}: {e}"));
+    session.update(NOW).unwrap();
+    session
+}
+
+fn inside_over(session: &mut Session, from: f64, seconds: f64) -> Vec<[i32; 2]> {
+    let looks = (seconds / 0.05).round() as usize;
+    let look = |k| {
+        session.seek(from + 0.05 * k as f64).unwrap();
+        darkness(session, INSIDE, 1.0)
+    };
+    (0..looks).map(look).collect()
+}
+
+fn is_apart(seen: &[[i32; 2]]) -> bool {
+    seen.iter().any(|now| now[0].abs_diff(now[1]) > 2)
+}
+
+const BLACK_BOX: &str = "Rectangle().fill(#000000).frame(width: 120, height: 48)";
+
+fn faded(opacity: &str, curve: &str) -> String {
+    format!("VStack {{ {BLACK_BOX}.opacity({opacity}).animation({curve}, for: .all) }}.padding(leading: 40, top: 32)")
+}
+
+#[test]
+fn a_view_whose_opacity_starts_below_nothing_comes_back() {
+    let mut failures = Vec::new();
+    for way in [SpringWay::Expression, SpringWay::Keys] {
+        set_spring_way(way, 0);
+        for opacity in ["on ? 1 : 0", "on ? 1 : 0.02"] {
+            let name = format!("opacity {opacity}, {way:?}");
+            let mut session = on_white(&faded(opacity, CURVE_BEYOND));
+            turn(&mut session, true, NOW + 1.0);
+            let seen = inside_over(&mut session, NOW + 1.0, 0.5);
+            if is_apart(&seen) || seen.last() != Some(&[255, 255]) {
+                failures.push(format!("{name}: {seen:?}"));
+            }
+        }
+        for turned in [0.2, 0.25] {
+            let name = format!("opacity turned back after {turned}, {way:?}");
+            let curve = format!("on ? {CURVE_BOUNCY} : {CURVE_BOUNCY}.delay(0.4)");
+            let mut session = on_white(&faded("on ? 0 : 1", &curve));
+            turn(&mut session, true, NOW + 1.0);
+            let back = NOW + 1.0 + turned;
+            session.seek(back).unwrap();
+            turn(&mut session, false, back);
+            let seen = inside_over(&mut session, back, 1.0);
+            if is_apart(&seen) || seen.last().unwrap()[1] < 250 {
+                failures.push(format!("{name}: {seen:?}"));
+            }
+        }
+    }
+    set_spring_way(SpringWay::Expression, 0);
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn a_view_that_comes_and_leaves_with_a_bounce_is_drawn_like_the_reference() {
+    let mut failures = Vec::new();
+    for way in [SpringWay::Expression, SpringWay::Keys] {
+        set_spring_way(way, 0);
+        for curve in ["show", "reach"] {
+            for own in [None, Some(("on ? 1 : 0.6", CURVE_BOUNCY)), Some(("on ? 1 : 0", CURVE_BEYOND))] {
+                let opacity =
+                    own.map_or(String::new(), |(own, curve)| format!(".opacity({own}).animation({curve}, for: .all)"));
+                let name = format!("transition by {curve}{opacity}, {way:?}");
+                let view = format!(
+                    "if shown {{ VStack {{ {BLACK_BOX} }}.padding(leading: 40, top: 32){opacity}.transition(.fade) }}"
+                );
+                let mut session = on_white(&view);
+                for (k, comes) in [true, false].into_iter().enumerate() {
+                    let from = NOW + 1.0 + 2.0 * k as f64;
+                    session.send(curve, &[boolean(comes)]).unwrap();
+                    session.update(from).unwrap();
+                    let mut seen = inside_over(&mut session, from, 0.1);
+                    turn(&mut session, comes, from + 0.1);
+                    seen.extend(inside_over(&mut session, from + 0.1, 0.8));
+                    let end = seen.last().unwrap()[1];
+                    if is_apart(&seen) || if comes { end < 250 } else { end > 0 } {
+                        failures.push(format!("{name}, comes {comes}: {seen:?}"));
+                    }
+                }
+            }
+        }
+    }
+    set_spring_way(SpringWay::Expression, 0);
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
