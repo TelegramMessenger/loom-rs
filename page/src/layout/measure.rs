@@ -1,7 +1,10 @@
 use std::mem;
 
 use super::shape::{Shape, draws_inside, half_down, measured, whole};
-use super::{Answer, Asked, CACHED, CHECKED, Entry, Env, INF, Layout, MARKED, MOVED, NONE, RETEXT, Rect, Size, Task};
+use super::{
+    Answer, Asked, CACHED, CHECKED, Entry, Env, FIRST_KEPT_SCROLLS, INF, Layout, MARKED, MOVED, NONE, RETEXT, Rect,
+    Size, Task,
+};
 use crate::NodeKind;
 use crate::drawing::Content;
 
@@ -67,6 +70,12 @@ impl Layout {
             if !a.same(&b) {
                 return false;
             }
+            if self.has_scrolls_without_height
+                && p.h == INF
+                && self.scrolled_if_lower(x, p) != Some(old.scrolls & FIRST_KEPT_SCROLLS << k != 0)
+            {
+                return false;
+            }
         }
         true
     }
@@ -110,8 +119,8 @@ impl Layout {
     fn remember(&mut self, e: u32, p: Size, a: Answer) {
         let tick = self.tick;
         let n = &mut self.nodes[e as usize];
-        if let Some(entry) = n.cache[..n.cached as usize].iter_mut().find(|x| x.p == p) {
-            entry.a = a;
+        if let Some(at) = n.cache[..n.cached as usize].iter().position(|x| x.p == p) {
+            n.cache[at].a = a;
             return;
         }
         let at = if (n.cached as usize) < CACHED {
@@ -146,15 +155,19 @@ impl Layout {
             self.placed.clear();
             match task {
                 Task::Size { e, p, slot, .. } => {
-                    let found = match self.lookup(e, p) {
+                    let kept = self.lookup(e, p);
+                    let found = match kept {
                         Some(a) => Some(a),
                         None => self.size_run(env, e, p),
                     };
                     match found {
                         Some(a) => {
+                            self.remember(e, p, a);
+                            if self.has_scrolls_without_height && p.h == INF && kept.is_none() {
+                                self.note_scrolls(e, p, start as usize);
+                            }
                             self.log.truncate(start as usize);
                             self.tasks.pop();
-                            self.remember(e, p, a);
                             if slot != NONE {
                                 let asked = &mut self.log[slot as usize];
                                 asked.a = a;
@@ -198,6 +211,9 @@ impl Layout {
             None if self.nodes[c as usize].kids.1 == 0 => {
                 let a = self.size_run(env, c, p).unwrap_or_else(|| Answer::of(0.0, 0.0));
                 self.remember(c, p, a);
+                if self.has_scrolls_without_height && p.h == INF {
+                    self.note_scrolls(c, p, self.log.len());
+                }
                 Some(a)
             }
             None => None,
@@ -359,6 +375,59 @@ impl Layout {
         a.w = self.pixel(a.w, measured);
         a.h = self.pixel(a.h, measured);
         Some(a)
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn note_scrolls(&mut self, e: u32, p: Size, start: usize) {
+        self.recall_scrolls(start);
+        let scrolls = !self.shape(e).gives_its_height(p.w)
+            && match self.kind(e) {
+                NodeKind::Scroll => true,
+                NodeKind::Fits => {
+                    let chosen = self.log[start..].iter().rfind(|asked| asked.p.h == INF);
+                    chosen.is_some_and(|asked| self.nodes[asked.child as usize].scrolls_if_lower())
+                }
+                NodeKind::Vstack
+                | NodeKind::Hstack
+                | NodeKind::Zstack
+                | NodeKind::Group
+                | NodeKind::Button
+                | NodeKind::Scene3D
+                | NodeKind::Hscroll => {
+                    (0..self.count(e)).any(|i| self.nodes[self.kid(e, i) as usize].scrolls_if_lower())
+                }
+                _ => false,
+            };
+        let n = &mut self.nodes[e as usize];
+        if let Some(at) = n.cache[..n.cached as usize].iter().position(|x| x.p == p) {
+            n.keep_if_it_scrolls(at, scrolls);
+        }
+    }
+
+    pub(super) fn recall_scrolls(&mut self, start: usize) {
+        for k in start..self.log.len() {
+            let Asked { child, p, .. } = self.log[k];
+            if p.h == INF
+                && let Some(scrolls) = self.scrolled_if_lower(child, p)
+            {
+                self.nodes[child as usize].scroll_if_lower(scrolls);
+            }
+        }
+    }
+
+    fn scrolled_if_lower(&self, e: u32, p: Size) -> Option<bool> {
+        let n = &self.nodes[e as usize];
+        self.kept(e, p).map(|at| n.cache[at].p.h == INF && n.bits & FIRST_KEPT_SCROLLS << at != 0)
+    }
+
+    pub(super) fn at_most_the_room(&self, e: u32, length: f64, mut room: f64, given_by: fn(&Shape) -> f64) -> f64 {
+        let mut at = self.nodes[e as usize].parent;
+        while length > room && at != NONE {
+            room = room.max(given_by(self.shape(at)));
+            at = self.nodes[at as usize].parent;
+        }
+        length.min(room)
     }
 
     pub(super) fn pixels(&self) -> f64 {

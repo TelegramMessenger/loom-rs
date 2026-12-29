@@ -152,7 +152,7 @@ VStack(alignment: .stretch) {
 .priority(number)
 ```
 
-Says who keeps their width in an `HStack` that is too narrow. The highest number comes first, and `0` is what every child has. Here the name is cut, and the time stays whole:
+Says who keeps their width in an `HStack` that is too narrow, and which of several lists in a `VStack` gets its height first. The highest number comes first, and `0` is what every child has. Here the name is cut, and the time stays whole:
 
 ```loom
 VStack {

@@ -420,6 +420,21 @@ impl Shape {
         }
     }
 
+    pub(super) fn tallest(&self) -> f64 {
+        [self.height, self.max_height].into_iter().flatten().filter(|v| v.is_finite()).fold(self.cell_height, f64::max)
+    }
+
+    pub(super) fn broadest(&self) -> f64 {
+        [self.width, self.max_width].into_iter().flatten().filter(|v| v.is_finite()).fold(0.0, f64::max)
+    }
+
+    pub(super) fn gives_its_height(&self, offered: f64) -> bool {
+        let has_a_width =
+            self.width.is_some() || offered.is_finite() && (self.width_part.is_some() || self.max_width == Some(INF));
+        [self.height, self.max_height].iter().flatten().any(|v| v.is_finite())
+            || has_a_width && self.aspect.is_some_and(|a| a > 0.0)
+    }
+
     pub(super) fn boxed(&self) -> bool {
         self.margin.is_some() || self.width_part.is_some() || self.height_part.is_some()
     }

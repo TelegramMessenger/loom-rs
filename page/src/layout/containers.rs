@@ -1,6 +1,6 @@
 use std::mem;
 
-use super::shape::{down, whole};
+use super::shape::{Shape, down, whole};
 use super::{Answer, Env, INF, Layout, NONE, OpenRow, Size};
 use crate::heights::Heights;
 use crate::items::Items;
@@ -414,7 +414,13 @@ impl Layout {
         if place {
             self.record(e, w, y + own.padding.v(), 0.0);
         }
-        Some(Answer::of(if inner.w.is_finite() { inner.w } else { w }, if inner.h.is_finite() { inner.h } else { y }))
+        let h = if inner.h.is_finite() {
+            inner.h
+        } else {
+            self.has_scrolls_without_height = true;
+            self.at_most_the_room(e, y, self.highest(), Shape::tallest)
+        };
+        Some(Answer::of(if inner.w.is_finite() { inner.w } else { w }, h))
     }
 
     pub(super) fn hscroll(
@@ -442,7 +448,8 @@ impl Layout {
             let pad = self.shape(e).padding;
             self.record(e, x + pad.h(), if inner.h.is_finite() { inner.h } else { h } + pad.v(), 0.0);
         }
-        Some(Answer::of(if inner.w.is_finite() { inner.w } else { x }, if inner.h.is_finite() { inner.h } else { h }))
+        let w = if inner.w.is_finite() { inner.w } else { self.at_most_the_room(e, x, self.widest(), Shape::broadest) };
+        Some(Answer::of(w, if inner.h.is_finite() { inner.h } else { h }))
     }
 
     pub(super) fn pages(

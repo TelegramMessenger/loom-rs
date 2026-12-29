@@ -155,9 +155,21 @@ impl View {
         if let Some(drawing) = &mut self.drawing
             && drawing.2.resize(width, height, scale)
         {
-            self.relayout = true;
-            self.plays = Plays::Nothing;
-            self.published.iter_mut().for_each(Published::settle);
+            self.lay_out_at_once();
         }
+    }
+
+    pub fn set_largest(&mut self, width: f64, height: f64) -> bool {
+        let changed = self.drawing.as_mut().is_some_and(|drawing| drawing.2.set_largest(width, height));
+        if changed {
+            self.lay_out_at_once();
+        }
+        changed
+    }
+
+    fn lay_out_at_once(&mut self) {
+        self.relayout = true;
+        self.plays = Plays::Nothing;
+        self.published.iter_mut().for_each(Published::settle);
     }
 }

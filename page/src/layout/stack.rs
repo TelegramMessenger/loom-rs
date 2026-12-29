@@ -2,7 +2,7 @@ use std::mem;
 
 use super::containers::pick;
 use super::shape::{Baseline, Justify, Side, down};
-use super::{Answer, Env, INF, Layout, NONE, Size};
+use super::{Answer, Env, INF, Layout, NONE, Size, Task};
 use crate::NodeKind;
 
 fn offset(scale: f64, side: Side, free: f64) -> f64 {
@@ -90,8 +90,11 @@ impl Layout {
                 }
                 used += main_of(&*size);
             }
-            if waiting {
-                return None;
+            if waiting || self.has_scrolls_without_height {
+                if waiting {
+                    return None;
+                }
+                used = self.lower_what_scrolls(env, e, inner, main_avail, used, sizes, flex, shrink)?;
             }
         } else {
             for (i, size) in sizes.iter_mut().enumerate() {
@@ -145,36 +148,7 @@ impl Layout {
                 sizes[i] = a;
                 used += a.w;
             } else {
-                let priority = |layout: &Layout, i: usize| layout.shape(layout.kid(e, i)).priority;
-                shrink.sort_by(|&a, &b| {
-                    priority(self, b)
-                        .total_cmp(&priority(self, a))
-                        .then(sizes[a].w.total_cmp(&sizes[b].w))
-                        .then(a.cmp(&b))
-                });
-                let mut remaining = left;
-                let total = shrink.len();
-                let mut count = total;
-                let mut group_end = 0;
-                for position in 0..total {
-                    let i = shrink[position];
-                    let p = priority(self, i);
-                    if position == group_end {
-                        group_end += 1;
-                        while group_end < total && priority(self, shrink[group_end]) == p {
-                            group_end += 1;
-                        }
-                    }
-                    let lower = total - group_end;
-                    let share =
-                        if lower > 0 && lower == count - 1 { remaining } else { down(remaining / count as f64, scale) };
-                    let c = self.kid(e, i);
-                    let a = self.ask(env, c, proposal(sizes[i].w.min(share.max(0.0))))?;
-                    sizes[i] = a;
-                    remaining -= a.w;
-                    used += a.w;
-                    count -= 1;
-                }
+                used += self.share(env, e, sizes, shrink, left, proposal, false)?;
             }
         }
         if main_avail.is_finite() {
@@ -302,6 +276,84 @@ impl Layout {
         } else {
             Answer { w: content_main, h: cross, first, last }
         })
+    }
+
+    #[cold]
+    #[inline(never)]
+    #[allow(clippy::too_many_arguments)]
+    fn lower_what_scrolls(
+        &mut self,
+        env: &mut Env,
+        e: u32,
+        inner: Size,
+        most: f64,
+        used: f64,
+        sizes: &mut [Answer],
+        flex: &[usize],
+        shrink: &mut Vec<usize>,
+    ) -> Option<f64> {
+        if used <= most + 1e-6 {
+            return Some(used);
+        }
+        let start = self.tasks.last().map_or(0, |task| match task {
+            Task::Size { start, .. } | Task::Place { start, .. } => *start as usize,
+        });
+        self.recall_scrolls(start);
+        shrink.extend((0..sizes.len()).filter(|i| {
+            let c = self.kid(e, *i);
+            !flex.contains(i) && self.shape(c).height_part.is_none() && self.nodes[c as usize].scrolls_if_lower()
+        }));
+        let others = used - shrink.iter().map(|&i| sizes[i].h).sum::<f64>();
+        let left = (most - others).max(0.0);
+        let shared = self.share(env, e, sizes, shrink, left, |h| Size { w: inner.w, h }, true)?;
+        Some(others + shared)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn share(
+        &mut self,
+        env: &mut Env,
+        e: u32,
+        sizes: &mut [Answer],
+        shrink: &mut [usize],
+        left: f64,
+        proposal: impl Fn(f64) -> Size,
+        vertical: bool,
+    ) -> Option<f64> {
+        let scale = self.pixels();
+        let main_of = |a: &Answer| if vertical { a.h } else { a.w };
+        let priority = |layout: &Layout, i: usize| layout.shape(layout.kid(e, i)).priority;
+        shrink.sort_by(|&a, &b| {
+            priority(self, b)
+                .total_cmp(&priority(self, a))
+                .then(main_of(&sizes[a]).total_cmp(&main_of(&sizes[b])))
+                .then(a.cmp(&b))
+        });
+        let mut remaining = left;
+        let mut used = 0.0;
+        let total = shrink.len();
+        let mut count = total;
+        let mut group_end = 0;
+        for position in 0..total {
+            let i = shrink[position];
+            let p = priority(self, i);
+            if position == group_end {
+                group_end += 1;
+                while group_end < total && priority(self, shrink[group_end]) == p {
+                    group_end += 1;
+                }
+            }
+            let lower = total - group_end;
+            let share = if lower > 0 && lower == count - 1 { remaining } else { down(remaining / count as f64, scale) };
+            let (share, wanted) = (share.max(0.0), main_of(&sizes[i]));
+            if !vertical || wanted > share {
+                sizes[i] = self.ask(env, self.kid(e, i), proposal(wanted.min(share)))?;
+            }
+            remaining -= main_of(&sizes[i]);
+            used += main_of(&sizes[i]);
+            count -= 1;
+        }
+        Some(used)
     }
 
     pub(super) fn overlay(

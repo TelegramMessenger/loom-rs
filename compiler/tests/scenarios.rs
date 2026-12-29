@@ -2047,12 +2047,12 @@ fn a_branch_that_shows_nothing_is_an_empty_page() {
 fn a_view_at_the_root_keeps_its_state_when_another_comes_beside_it() {
     let list = r#"ScrollView { List { for i in range(rows) { Button("row \(i)").onTap { }.frame(height: 50) } } }"#;
     let beside = "if more { Text(\"more\").frame(height: 60) }";
-    for (scroll, max, with_more) in [(".fillHeight()", 1400.0, 1460.0), ("", 0.0, 0.0)] {
+    for scroll in [".fillHeight()", ""] {
         for page in [format!("{list}{scroll}\n{beside}"), format!("if tab == 0 {{ {list}{scroll}\n{beside} }}")] {
             let mut view = root_page(&page);
             view.update(START);
             let id = scroll_id(&view);
-            assert_eq!(scroll_extent(&view).max, max, "{page}\n{}", frames(&view));
+            assert_eq!(scroll_extent(&view).max, 1400.0, "{page}\n{}", frames(&view));
             scroll_if_any(&mut view, 700.0);
             view.update(START + 1.0);
             let drawing = view.drawing().unwrap();
@@ -2065,12 +2065,12 @@ fn a_view_at_the_root_keeps_its_state_when_another_comes_beside_it() {
                 .id;
             assert_ne!(view.focus(To::Item(button, WHOLE)), 0, "{page}");
             let at = view.layout().unwrap().offset(scroll_item(&view)).unwrap();
-            assert_eq!(at, if max > 0.0 { 700.0 } else { 0.0 }, "{page}");
+            assert_eq!(at, 700.0, "{page}");
             for (step, more) in [true, false, true].into_iter().enumerate() {
                 set(&mut view, "more", Value::Bool(more));
                 view.update(START + 2.0 + step as f64);
                 assert_eq!(scroll_id(&view), id, "{page}");
-                assert_eq!(scroll_extent(&view).max, if more { with_more } else { max }, "{page}\n{}", frames(&view));
+                assert_eq!(scroll_extent(&view).max, if more { 1460.0 } else { 1400.0 }, "{page}\n{}", frames(&view));
                 assert_eq!(view.layout().unwrap().offset(scroll_item(&view)), Some(at), "{page}\nmore: {more}");
                 assert_eq!(view.focused().map(|s| s.id), Some(button), "{page}\nmore: {more}");
             }

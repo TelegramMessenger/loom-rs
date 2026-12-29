@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::mem;
 use std::rc::Rc;
 
 use crate::drawing::Drawing;
@@ -65,6 +66,8 @@ struct Extra {
     on_screen: Option<OnScreen>,
     places_before: Vec<(u32, f64)>,
     at_once: bool,
+    largest: Option<Size>,
+    had_no_width: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -256,6 +259,7 @@ struct Saved {
     entries: [Entry; CACHED],
     count: u8,
     overflow: bool,
+    scrolls: u8,
 }
 
 #[derive(Clone)]
@@ -306,6 +310,10 @@ const REPLACED: u16 = 256;
 
 const TRANSPARENT: u8 = 1;
 const RIGHT_TO_LEFT: u8 = 2;
+const SCROLLS_IF_LOWER: u8 = 4;
+const FIRST_KEPT_SCROLLS: u8 = 8;
+const KEPT_SCROLLS: u8 = FIRST_KEPT_SCROLLS * ((1 << CACHED) - 1);
+const LARGEST: f64 = 2000.0;
 
 impl Node {
     fn transparent(&self) -> bool {
@@ -320,10 +328,27 @@ impl Node {
         self.bits = if right_to_left { self.bits | RIGHT_TO_LEFT } else { self.bits & !RIGHT_TO_LEFT };
     }
 
+    fn scrolls_if_lower(&self) -> bool {
+        self.bits & SCROLLS_IF_LOWER != 0
+    }
+
+    fn scroll_if_lower(&mut self, scrolls: bool) {
+        self.bits = if scrolls { self.bits | SCROLLS_IF_LOWER } else { self.bits & !SCROLLS_IF_LOWER };
+    }
+
+    fn may_scroll_if_lower(&self) -> bool {
+        self.bits & KEPT_SCROLLS != 0
+    }
+
+    fn keep_if_it_scrolls(&mut self, at: usize, scrolls: bool) {
+        let kept = FIRST_KEPT_SCROLLS << at;
+        self.bits = if scrolls { self.bits | kept } else { self.bits & !kept };
+    }
+
     fn make_room(&mut self, tick: u32) -> usize {
         if !self.has(tick, REPLACED) {
             self.set(tick, REPLACED);
-            self.spared = std::mem::take(&mut self.asked);
+            self.spared = mem::take(&mut self.asked);
         }
         let next = self.next as usize;
         let spared = self.spared | self.asked;
@@ -498,9 +523,9 @@ pub struct Layout {
     height: f64,
     scale: f64,
     halves_up: bool,
-    active: bool,
     resized: bool,
     turns: bool,
+    has_scrolls_without_height: bool,
     watches: bool,
     stamp: u64,
     tick: u32,
@@ -562,13 +587,13 @@ impl Default for Layout {
             remark: Vec::new(),
             flat: Vec::new(),
             before: Vec::new(),
-            width: 0.0,
+            width: f64::NAN,
             height: 0.0,
             scale: 1.0,
             halves_up: false,
-            active: false,
             resized: false,
             turns: false,
+            has_scrolls_without_height: false,
             watches: false,
             stamp: 0,
             tick: 0,
@@ -592,8 +617,11 @@ impl Layout {
             let pixels = (v * scale).round();
             if scale > 0.0 && (v * scale - pixels).abs() < 1e-3 { pixels / scale } else { v }
         });
-        let changed = !self.active || self.width != width || self.height != height || self.scale != scale;
+        let changed = self.width != width || self.height != height || self.scale != scale;
         self.rescaled |= self.scale != scale;
+        if self.width == INF {
+            self.extra.get_or_insert_default().had_no_width = true;
+        }
         self.width = width;
         self.height = height;
         if self.scale != scale {
@@ -603,9 +631,43 @@ impl Layout {
                 *rounded = raw.rounded(scale, self.halves_up);
             }
         }
-        self.active = true;
         self.resized |= changed;
         changed
+    }
+
+    pub fn set_largest(&mut self, width: f64, height: f64) -> bool {
+        let or_own = |v: f64| if v > 0.0 && v.is_finite() { v } else { LARGEST };
+        let (was, largest) = (self.largest(), Size { w: or_own(width), h: or_own(height) });
+        if was == largest {
+            return false;
+        }
+        self.extra.get_or_insert_default().largest = Some(largest);
+        let changed = self.width == INF && was.w != largest.w || self.height == INF && was.h != largest.h;
+        self.resized |= changed;
+        changed
+    }
+
+    pub fn follow_largest(&mut self, old: &Layout) {
+        if let Some(Size { w, h }) = old.extra.as_deref().and_then(|extra| extra.largest) {
+            self.set_largest(w, h);
+        }
+    }
+
+    fn has_a_size(&self) -> bool {
+        !self.width.is_nan()
+    }
+
+    fn largest(&self) -> Size {
+        let given = self.extra.as_deref().and_then(|extra| extra.largest);
+        given.unwrap_or(Size { w: LARGEST, h: LARGEST })
+    }
+
+    fn widest(&self) -> f64 {
+        if self.width.is_finite() { INF } else { self.largest().w }
+    }
+
+    fn highest(&self) -> f64 {
+        if self.height.is_finite() { self.height } else { self.largest().h }
     }
 
     pub fn round_halves(&mut self, up: bool) -> bool {

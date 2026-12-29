@@ -74,7 +74,7 @@ component Chats(chats: [Chat]) {
 
 ## What goes wrong most
 
-- A `List` or a `ScrollView` beside other views needs `.grow()`. Without it, it is as high as all of its rows and doesn't scroll.
+- A `List` or a `ScrollView` beside other views is as high as its rows, and scrolls once it has no more room. With `.grow()` it always takes all the room that is left.
 - The `for` stands directly in its `List`, and its rows always show something. Rows to leave out go before it: `for chat in chats.filter(chat => chat.isOpen)`.
 - A round picture needs `.clip()` besides `.cornerRadius`.
 - `.frame` includes the padding. For room outside, there is `.margin`.

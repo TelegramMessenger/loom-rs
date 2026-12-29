@@ -3,7 +3,8 @@ use std::mem;
 
 use super::shape::{Shape, shape_of, template_of};
 use super::{
-    Env, FRESH, Layout, MARKED, NO_ROW, NONE, Node, RIGHT_TO_LEFT, Rect, Region, SEEN, Saved, Size, TRANSPARENT, Task,
+    Env, FRESH, INF, KEPT_SCROLLS, Layout, MARKED, NO_ROW, NONE, Node, RIGHT_TO_LEFT, Rect, Region, SEEN, Saved, Size,
+    TRANSPARENT, Task,
 };
 use crate::heights::Heights;
 use crate::items::{Items, NO_ITEM};
@@ -44,7 +45,7 @@ impl Layout {
     }
 
     fn run(&mut self, env: &mut Env, everything: bool) {
-        if !self.active {
+        if !self.has_a_size() {
             return;
         }
         self.stamp += 1;
@@ -71,6 +72,7 @@ impl Layout {
         }
         remark.clear();
         self.remark = remark;
+        let mut changes_room = self.resized;
         let top = env.items.root();
         if top == NO_ITEM {
             (self.top, self.root, self.shown_root) = (NONE, NONE, NONE);
@@ -91,6 +93,9 @@ impl Layout {
                 continue;
             }
             if shape != self.raw[self.nodes[i as usize].shape as usize] {
+                let old = &self.raw[self.nodes[i as usize].shape as usize];
+                changes_room |= old.tallest().max(shape.tallest()) > self.highest()
+                    || old.broadest().max(shape.broadest()) > self.widest();
                 self.enlist(i, &shape);
                 self.set_shape(i, template, &shape);
                 self.mark(i);
@@ -131,6 +136,8 @@ impl Layout {
                 }
             }
             self.dirty.clear();
+        } else if changes_room {
+            self.mark_what_the_room_limits();
         }
         self.decide_whole_pagers_again(everything);
         self.settle(env);
@@ -453,6 +460,25 @@ impl Layout {
         }
     }
 
+    fn had_no_width(&mut self) -> bool {
+        self.extra.as_deref_mut().is_some_and(|extra| mem::take(&mut extra.had_no_width))
+    }
+
+    fn mark_what_the_room_limits(&mut self) {
+        let (is_high, is_wide) = (self.has_scrolls_without_height, self.width == INF || self.had_no_width());
+        if !is_high && !is_wide {
+            return;
+        }
+        for e in 0..self.nodes.len() as u32 {
+            let n = &self.nodes[e as usize];
+            if n.live
+                && (n.kind == NodeKind::Scroll && n.may_scroll_if_lower() || is_wide && n.kind == NodeKind::Hscroll)
+            {
+                self.mark(e);
+            }
+        }
+    }
+
     fn decide_whole_pagers_again(&mut self, everything: bool) {
         for r in 0..self.regions.len() {
             let Region { host, is_whole, free, .. } = self.regions[r];
@@ -498,7 +524,7 @@ impl Layout {
 
     pub(super) fn clear(&mut self, e: u32) {
         let n = &mut self.nodes[e as usize];
-        let saved = Saved { entries: n.cache, count: n.cached, overflow: n.overflow };
+        let saved = Saved { entries: n.cache, count: n.cached, overflow: n.overflow, scrolls: n.bits & KEPT_SCROLLS };
         n.saved = if n.has(self.tick, FRESH) || n.cached == 0 {
             NONE
         } else {

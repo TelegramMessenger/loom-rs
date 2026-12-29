@@ -47,6 +47,9 @@ impl View {
                 view.hide();
             }
             view.relayout = true;
+            if let Some(new) = &mut view.drawing {
+                new.2.follow_largest(&drawing.2);
+            }
         }
         if let Some((width, height, scale)) = self.size {
             view.resize(width, height, scale);

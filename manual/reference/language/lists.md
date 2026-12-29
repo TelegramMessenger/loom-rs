@@ -80,22 +80,24 @@ component Photos(photos: [Photo]) {
 }
 ```
 
-**A list between other views needs `.grow()`.** Otherwise it is as high as all of its rows, and doesn't scroll:
+**A list between other views is as high as its rows, and at most as high as the room that the others leave.** Then it scrolls. Several of them share the room, and a short one leaves the others what it doesn't need. With `.grow()` a list always takes all the room that is left, also with two rows:
 
 <!--
 shows Chat 5
 hides Chat 500
+frame Write: _ 560 _ _
 -->
 ```loom
 VStack {
     Text("Chats").padding(12)
     List {
         for n in range(1000) { Text("Chat \(n)") }
-    }.grow()
-}.fillHeight()
+    }
+    Text("Write").frame(height: 40)
+}
 ```
 
-A list that stands in a `ScrollView` scrolls with it, and still builds only what is near.
+A list that stands in a `ScrollView` scrolls with it, and still builds only what is near. Where the app leaves the page's height open, as in a popup, a list is at most 2,000 points high.
 
 **What would build every row doesn't compile**, and the message says what to write:
 

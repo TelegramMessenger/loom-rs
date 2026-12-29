@@ -878,7 +878,8 @@ LoomStatus loom_view_locale(LoomView* view);
 // `scale` is how many of the app's own pixels a point is: an app whose pixel is two of the screen's passes its own
 // scale, and gets edges on its own pixels. A length in the page, `v` points, is `round(|v| * scale - 0.01)` pixels,
 // or `round(|v| * scale)` with `halves_up`, with its sign, and never 0 unless `v` is. A size within a thousandth of a
-// pixel of a whole pixel counts as that pixel.
+// pixel of a whole pixel counts as that pixel. In a direction with INFINITY the page is as large as its content, but a
+// list or a ScrollView in it is at most 2000 long, and then scrolls.
 LoomStatus loom_view_resize(LoomView* view, double width, double height, double scale);
 // Another version of the view's page, for an app that shows a page as it is edited. A state that isn't at its first value
 // keeps the value if the new page has a state of that name with the same kind of value; every other state starts at the

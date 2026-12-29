@@ -309,12 +309,11 @@ fn a_pager_builds_only_the_neighbors_of_its_page() {
 }
 
 #[test]
-#[should_panic(expected = "A4: 50000 rows prepared, 50000 read, 50000 texts measured")]
 fn a_list_beside_a_text_builds_only_what_is_near_the_screen() {
     let (_, opened) =
         showing("", "VStack { Text(\"above\") List { for r in rows key r.id { Text(r.title) } } }", long(ROWS));
     let Done { prepared, read, texts, .. } = opened;
-    assert!(prepared <= SHOWN && read <= SHOWN, "A4: {prepared} rows prepared, {read} read, {texts} texts measured");
+    assert!(prepared <= SHOWN && read <= SHOWN, "{prepared} rows prepared, {read} read, {texts} texts measured");
 }
 
 #[test]
@@ -557,25 +556,22 @@ fn a_short_list_between_two_texts_is_as_high_as_its_rows() {
 }
 
 #[test]
-#[should_panic(expected = "A4: 50000 rows prepared")]
 fn a_long_list_between_two_texts_takes_the_height_that_they_leave() {
     let tree = format!("VStack(spacing: 0) {{ Text(\"above\") List {{ {EACH} }} Text(\"below\") }}");
     let (page, Done { prepared, .. }) = showing("", &tree, long(ROWS));
-    assert!(prepared <= SHOWN, "A4: {prepared} rows prepared");
+    assert!(prepared <= SHOWN, "{prepared} rows prepared");
     assert_eq!(heights_of_scrolls(&page), [260.0]);
 }
 
 #[test]
-#[should_panic(expected = "A4: 100000 rows prepared")]
 fn two_long_lists_in_a_stack_share_its_height() {
     let tree = format!("VStack(spacing: 0) {{ List {{ {EACH} }} List {{ {EACH} }} }}");
     let (page, Done { prepared, .. }) = showing("", &tree, in_state(ROWS));
-    assert!(prepared <= 2 * SHOWN, "A4: {prepared} rows prepared");
+    assert!(prepared <= 2 * SHOWN, "{prepared} rows prepared");
     assert_eq!(heights_of_scrolls(&page), [150.0, 150.0]);
 }
 
 #[test]
-#[should_panic(expected = "A4: 50000 rows prepared")]
 fn a_list_in_the_content_of_a_component_builds_only_what_is_near_the_screen() {
     let source = format!(
         "component Card {{ VStack {{ Text(\"title\") content }} }}
@@ -583,7 +579,27 @@ component Main {{ state rows: [Row] = [] VStack {{ Text(\"above\") Card {{ List 
     );
     let mut page = Page::open(converted(&source), &[]);
     let Done { prepared, .. } = page.set("rows", long(ROWS));
-    assert!(prepared <= SHOWN, "A4: {prepared} rows prepared");
+    assert!(prepared <= SHOWN, "{prepared} rows prepared");
+}
+
+#[test]
+fn a_list_as_high_as_what_is_left_costs_no_more_than_one_that_grows() {
+    let costs = |grows: &str| {
+        let tree = format!("VStack(spacing: 0) {{ Text(\"n \\(n)\") List {{ {EACH} }}{grows} Text(\"below\") }}");
+        let (mut page, _) = showing("state n = 0", &tree, long(ROWS));
+        page.idle();
+        let idle = page.idle();
+        let scrolled = page.scroll(1000.0);
+        let beside = page.set("n", Value::Int(1));
+        let row = page.during(|page| page.view.rows_changed(LIST, &[(50, 1, 1)]).unwrap());
+        [idle, scrolled, beside, row].map(|done| (done.prepared, done.read, done.measured, done.texts))
+    };
+    let ([idle, limited @ ..], [_, grown @ ..]) = (costs(""), costs(".grow()"));
+    assert_eq!(idle, (0, 0, 0, 0));
+    for ((what, limited), grown) in ["a scroll", "a text beside it", "a row"].iter().zip(limited).zip(grown) {
+        let is_no_more = limited.0 <= grown.0 && limited.1 <= grown.1 && limited.3 <= grown.3;
+        assert!(is_no_more && limited.2 <= grown.2 + 2, "{what}: {limited:?}, and {grown:?} when it grows");
+    }
 }
 
 #[test]
@@ -594,12 +610,13 @@ fn a_horizontal_list_in_a_stack_takes_at_most_the_width_that_is_left() {
 }
 
 #[test]
-#[should_panic(expected = "A4: 50000 rows prepared")]
 fn a_list_in_a_page_without_a_height_builds_only_what_is_near_the_screen() {
     let mut page = Page::open(main("", &format!("List {{ {EACH} }}")), &[]);
+    page.view.set_largest(300.0, 300.0);
     page.view.resize(300.0, f64::INFINITY, 1.0);
     let Done { prepared, .. } = page.set("rows", long(ROWS));
-    assert!(prepared <= SHOWN, "A4: {prepared} rows prepared");
+    assert!(prepared <= SHOWN, "{prepared} rows prepared");
+    assert_eq!(heights_of_scrolls(&page), [300.0]);
 }
 
 #[test]
@@ -1023,7 +1040,7 @@ const ROW_BODIES: [&str; 7] = [
     "Text(r.title).frame(height: 20)",
     "Text(r.title).padding(4)",
     "HStack { Text(r.title) Spacer() Text(\"b\") }",
-    "if r.id % 2 == 0 { Text(r.title) } else { Rect().frame(height: 30) }",
+    "if r.id % 2 == 0 { Text(r.title) } else { Rectangle().frame(height: 30) }",
     "Text(r.title).sticky()",
     "let t = r.title + \"x\" Text(\"\\(t)\\(t)\")",
     "Text(r.title) Text(\"two\")",
@@ -1071,6 +1088,17 @@ const AROUND: [&str; 17] = [
     "@.hidden()",
 ];
 
+const REFUSED: [&str; 8] = [
+    "what scrolls",
+    "is set twice",
+    "Expected a view, and found `.`",
+    "A Pager with these pages",
+    "`anchor:` goes on the ",
+    ".frame beside .fillHeight",
+    ".fillHeight beside .frame",
+    "doesn't go on `Group`",
+];
+
 fn put(outer: &str, inner: &str) -> String {
     outer.replace('@', inner)
 }
@@ -1101,13 +1129,16 @@ fn a_random_page_with_a_list_builds_about_what_it_shows() {
             "// converted\n{TYPES}component Main {{ state rows: [Row] = [] state n = 0 state page = 0 {tree} }}"
         );
         let options = next::Options { component: Some("Main"), ..next::Options::default() };
-        let Ok(compiled) = next::compile(&source, &options) else { continue };
+        let compiled = match next::compile(&source, &options) {
+            Ok(compiled) => compiled,
+            Err(why) if REFUSED.iter().any(|told| why.message.contains(told)) => continue,
+            Err(why) => panic!("{why}\n{tree}"),
+        };
         let mut page = Page::open(compiled.document, &[]);
         let all = in_state(3000);
         let opened = page.set("rows", if is_long { long(3000) } else { all.clone() });
-        if page.longest_scroll(list.contains("horizontal")) > 300.0 {
-            continue;
-        }
+        let longest = page.longest_scroll(list.contains("horizontal"));
+        assert!(longest <= 300.0, "it is {longest} long\n{tree}");
         looked_at += 1;
         assert!(opened.prepared <= MANY && opened.read <= MANY, "opened: {opened:?}\n{tree}");
         if page.scrolls() {
@@ -1122,7 +1153,7 @@ fn a_random_page_with_a_list_builds_about_what_it_shows() {
         assert!(changed.prepared <= MANY && changed.read <= MANY, "changed: {changed:?}\n{tree}");
         assert_eq!(page.idle(), NOTHING, "{tree}");
     }
-    assert!(looked_at >= rounds / 4, "only {looked_at} pages of {rounds} had a list that isn't known to build all");
+    assert!(looked_at >= rounds / 4, "only {looked_at} pages of {rounds} compile");
 }
 
 #[test]
