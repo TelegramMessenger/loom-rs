@@ -1,4 +1,2 @@
 /target
-/bench/swift/.build
-/bench/swift/Package.resolved
 *.loomp

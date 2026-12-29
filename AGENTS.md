@@ -10,7 +10,7 @@ For anyone, person or agent, changing this repository. What Loom is and how to u
 | `compiler/` | `loom-compiler`: parser and compiler. Most of the tests live in `compiler/tests`. |
 | `engine/` | `loom-engine`: the C functions of [`include/loom.h`](include/loom.h) and [`include/views/loom.h`](include/views/loom.h), over `loom-page`. |
 | `command/` | `loom-compile`, which compiles pages while an app builds. |
-| `bench/` | The benchmarks, `loom-bench` and `loom-runtime-bench`, and scripts that run them. `bench/swift` is a Swift package that no check uses. |
+| `bench/` | The benchmarks, `loom-bench` and `loom-runtime-bench`, and `profile.sh`, which says where one spends its time. |
 | `windows/` | `loom-windows`: the compositor renderer, a Direct2D reference renderer, and `loom-window`, the test app that opens a page in a window. C++, built by its `build.rs`. Empty on other systems. |
 | `windows/generator/` | The C# source generator that writes a page's half of its class from its contract and view model, and `Loom.targets`, the build step that runs `loom-compile`. Its tests are in `tests/generator`. |
 | `editor/` | Loom in Visual Studio and VS Code ([how](docs/EDITOR.md)): the colors, a VS Code extension, and `loom-server`, which checks and completes pages. Besides the Rust tests there is `node tests/editor/grammar.js`. |
@@ -98,7 +98,6 @@ Measure on a quiet machine, the change and the commit before it in turn, and tak
 - `loom-runtime-bench --rounds 5 . tests/benchmarks/<name>.scenario` runs one benchmark and prints its name, the time in nanoseconds for all the measured runs, and the hash of its final state, which must match the scenario's `check` line. `--still` runs it with animations off, to see what animating costs. `--written` also writes each update as the app reads it, and `--right-to-left` turns the page around.
 - `bench/profile.sh <benchmark> [seconds]` samples one benchmark on macOS and prints where the time goes, by function and with what each calls.
 - `bench/tests/memory.rs` and `engine/tests/memory.rs` count what a view holds, and check that a view freed leaves nothing behind. Run them with `--nocapture` to see the numbers.
-- `bench/run.sh`, `bench/runtime.sh` and `bench/swift/answers.sh` need `LOOM_SWIFT`, a checkout of Swift Loom. No check and no measurement of a change uses them.
 
 Compare a change against the commit before it, built the same way.
 

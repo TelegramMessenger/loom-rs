@@ -1,17 +1,11 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-name=${1:?usage: bench/profile.sh benchmark [seconds] [engine|swift]}
+name=${1:?usage: bench/profile.sh benchmark [seconds]}
 seconds=${2:-8}
-engine=${3:-engine}
-if [ "$engine" = swift ]; then
-    command=(bench/swift/.build/release/loom-runtime-bench --rounds 100000 . "tests/benchmarks/$name.scenario")
-else
-    cargo build -q --release -p loom-bench --bin loom-runtime-bench
-    command=(target/release/loom-runtime-bench --rounds 100000 . "tests/benchmarks/$name.scenario")
-fi
+cargo build -q --release -p loom-bench --bin loom-runtime-bench
 trace=$(mktemp)
-"${command[@]}" > /dev/null &
+target/release/loom-runtime-bench --rounds 100000 . "tests/benchmarks/$name.scenario" > /dev/null &
 pid=$!
 sleep 1
 sample "$pid" "$seconds" -mayDie -file "$trace" > /dev/null 2>&1
