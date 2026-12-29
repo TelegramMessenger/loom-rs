@@ -731,7 +731,17 @@ impl<'a> Checker<'a> {
         };
         let plain = shown.trim_matches('`');
         let guess = guessed(Part::Label, &label.text);
-        let has = |name: &str| takes.iter().any(|takes| takes.name == name.trim_end_matches(':'));
+        let one = |name: &str| takes.iter().find(|takes| takes.name == name.trim_end_matches(':'));
+        let is_value = matches!(args[i].value, Offered::Value(_));
+        let instead = |name: &str| {
+            let label = name.trim_end_matches(':');
+            match one(name) {
+                Some(takes) if is_value && !takes.types.iter().any(|ty| self.may_be(&args[i], ty)) => {
+                    format!("Write `{label}:`, which takes {}", self.told_types(&takes.types))
+                }
+                _ => format!("Write `{label}: {source}`"),
+            }
+        };
         let known = || takes.iter().map(|takes| takes.name);
         let help = if plain == ".animation" && label.text == "value" {
             "`for:` says what moves, such as `for: .color`, and not what caused it".to_owned()
@@ -740,10 +750,10 @@ impl<'a> Checker<'a> {
         {
             let sign = if source.starts_with('$') { "" } else { "$" };
             format!("Write `{plain}({sign}{source})`")
-        } else if let Some(guess) = guess.filter(|guess| has(guess)) {
-            format!("Write `{guess} {source}`")
+        } else if let Some(guess) = guess.filter(|guess| one(guess).is_some()) {
+            instead(guess)
         } else if let Some(near) = closest(&label.text, known()) {
-            format!("Write `{near}: {source}`")
+            instead(near)
         } else if known().next().is_none() {
             "It takes nothing".to_owned()
         } else {

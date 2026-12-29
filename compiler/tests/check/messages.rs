@@ -822,6 +822,17 @@ fn what_people_guess_has_its_form() {
         ("let a: string? = «null\nText(a ?? \"\")", "There is no `null` / Write `nil`"),
         ("state on = true\nToggle(«isOn: $on)", "`Toggle` has no `isOn:` / Write `Toggle($on)`"),
         ("Text(\"\").padding(«horizontal: 8)", "`.padding` has no `horizontal:` / Write `h: 8`"),
+        ("Text(\"\").padding(«horizontal: [8])", "`.padding` has no `horizontal:` / Write `h:`, which takes a length"),
+        ("Text(\"\").font(size: 12, «weigth: .bold)", "`.font` has no `weigth:` / Write `weight: .bold`"),
+        ("state y = 0.0\nScrollView(«ofset: $y) { Text(\"\") }", "`ScrollView` has no `ofset:` / Write `offset: $y`"),
+        (
+            "Text(\"\").keyframes(x: [0, 8, 0], «curves: .easeIn, duration: 1)",
+            "`.keyframes` has no `curves:` / Write `curve: .easeIn`",
+        ),
+        (
+            "Text(\"\").keyframes(x: [0, 8, 0], «curves: [.easeIn, .linear], duration: 1)",
+            "`.keyframes` has no `curves:` / Write `curve:`, which takes a curve",
+        ),
         ("Text(\"\").frame(maxWidth: «.infinity)", "`maxWidth` takes a length / Write `.fillWidth()`"),
         (
             "Text(\"\").animation(.ease, «value: id)",
