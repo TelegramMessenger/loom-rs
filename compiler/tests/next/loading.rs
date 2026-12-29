@@ -3,13 +3,12 @@ use loom_compiler::next::Options;
 use loom_compiler::next::files::Files;
 use loom_compiler::next::mistake::Mistake;
 
-const FILES: [(&str, &str); 6] = [
+const FILES: [(&str, &str); 5] = [
     ("./a.loom", "// converted\nimport \"./b.loom\"\nimport c from \"./c.loom\"\n"),
     ("./b.loom", "// converted\nimport \"./c.loom\"\n"),
     ("./c.loom", "// converted\nlet c = 1\n"),
     ("./circle.loom", "// converted\nimport \"./round.loom\"\n"),
     ("./round.loom", "// converted\nimport \"./circle.loom\"\n"),
-    ("./old.loom", "let c = 1\n"),
 ];
 
 fn find(path: &str, _: Option<&str>) -> Result<ModuleSource, String> {
@@ -48,7 +47,6 @@ fn what_cannot_be_imported_is_told_where_it_is_written() {
     let import = |path: &str| messages(&format!("// converted\n\nimport \"{path}\"\n"));
     assert_eq!(import("./none.loom"), ["3:1: There is no ./none.loom: page"]);
     assert_eq!(import("none.loom"), ["3:1: A path starts with `./` or `../`, and uses `/`: page"]);
-    assert_eq!(import("./old.loom"), ["3:1: `./old.loom` isn't converted: its first line isn't `// converted`: page"]);
     let circle = "2:1: `./round.loom` and `./circle.loom` import each other in a circle: ./round.loom";
     assert_eq!(import("./circle.loom"), [circle]);
 }
@@ -75,12 +73,6 @@ fn a_file_is_named_by_its_path_from_the_root() {
     assert_eq!(name("/app/a.loom", Some("/app"), "/application/b.loom"), "b.loom");
     assert_eq!(name("a.loom", None, "./Parts/b.loom"), "Parts/b.loom");
     assert_eq!(name("a.loom", None, "/secret/Parts/b.loom"), "b.loom");
-}
-
-#[test]
-fn a_page_without_the_comment_reads_files_without_it() {
-    let (files, mistakes) = load("import \"./old.loom\"\nimport \"./c.loom\"\n");
-    assert_eq!((files.all.len(), mistakes.len()), (3, 0));
 }
 
 #[test]

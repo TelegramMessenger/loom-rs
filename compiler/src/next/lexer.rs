@@ -3,7 +3,7 @@ use std::ops::Range;
 use super::mistake::Mistake;
 use super::place::Place;
 use super::syntax::{Comment, Stands};
-use crate::text::is_mark;
+use loom_page::text::is_mark;
 
 const NESTED_TEXTS: usize = 16;
 const TOO_DEEP: &str = "Texts are nested too deep here";

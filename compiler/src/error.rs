@@ -1,6 +1,6 @@
 use std::fmt;
 
-use crate::text::clusters;
+use loom_page::text::clusters;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct CompileError {
@@ -9,13 +9,11 @@ pub struct CompileError {
     pub column: u32,
     pub file: Option<String>,
     pub in_prelude: bool,
-    pub strict: bool,
-    pub(crate) origin: u64,
 }
 
 impl CompileError {
     pub fn new(message: impl Into<String>, line: u32, column: u32) -> Self {
-        CompileError { message: message.into(), line, column, file: None, in_prelude: false, strict: false, origin: 0 }
+        CompileError { message: message.into(), line, column, file: None, in_prelude: false }
     }
 
     pub fn excerpt(&self, source: &str, width: usize) -> Option<String> {

@@ -116,7 +116,6 @@ mod tests {
         assert_eq!(checked(page, Some(shared)), []);
         let broken = checked(page, Some("// converted\ncomponent Row {\n    Txt(\"a\")\n}"));
         assert_eq!(broken, [("prelude.loom".to_owned(), 2, 4, 7, false)]);
-        assert_eq!(checked(page, Some("component Row() {\n    Text(\"a\")\n}"))[0].0, "page.loom");
     }
 
     #[test]

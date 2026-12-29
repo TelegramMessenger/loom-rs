@@ -17,7 +17,6 @@ For anyone, person or agent, changing this repository. What Loom is and how to u
 | `windows/presenter/` | `loom-presenter`: the XAML element that shows a page inside a WinUI page, with its C calls, and a C# test app in `app`. `LoomApp.exe --check`, `--controls` and `--access` check it in a window of their own, so run them in Windows Sandbox. |
 | `windows/sandbox/` | `run.ps1`, which runs the test app's checks in Windows Sandbox ([how](docs/WINDOWS.md)), and the scripts that it starts there. |
 | `tests/` | Pages, scenarios and their [answers](#answers): `compiler`, `interpreter`, `runtime`, `layout`, `motion`, `drawing`, `benchmarks`, `fonts`, a small font for the tests, and `abi`, which checks `loom.h` from C. |
-| `tools/` | Two Swift programs that wrote `tests/compiler/parsed` and `tests/compiler/compiled`. No check uses them. |
 | `docs/` | The roadmap, the interface, the feature list, the builds, the editor, and a guide to the Windows code. |
 | `manual/` | The manual for people and agents who write pages. Its test checks every sample and link. |
 
@@ -39,7 +38,7 @@ The scenarios in `tests/` are checked against files. `answers` has a result for 
 - `LOOM_OUTPUT_WRITE=1` rewrites `compiler/tests/output/answers` from the current run. Run it on 64 and on 32 bits. A size that an answer names as the most stays, unless the page needs more now.
 - `LOOM_LAYOUT_WRITE=1` and `LOOM_MOTION_WRITE=1` rewrite the `differences` of `tests/layout` and `tests/motion` from the current run. Read the diff before committing it.
 
-[`docs/FEATURES.md`](docs/FEATURES.md) lists every view, modifier and function with its status. `compiler/build.rs` parses it, so each modifier appears in one row only.
+[`docs/FEATURES.md`](docs/FEATURES.md) lists every view, modifier and function with its status.
 
 ## Performance
 

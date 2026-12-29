@@ -1,9 +1,9 @@
 use super::mistake::Mistake;
 use super::parser::parse;
 use super::place::Place;
-use super::{CONVERTED, Options, is_converted, syntax};
+use super::{Options, syntax};
 use crate::CompileError;
-use crate::text::clusters;
+use loom_page::text::clusters;
 
 const MOST_FILES: usize = 64;
 const LARGEST_FILE: usize = 1 << 20;
@@ -107,10 +107,7 @@ impl Loader<'_> {
             return Some(known as u32);
         }
         self.size += text.len();
-        let is_page_converted = self.files.all.first().is_some_and(|page| is_converted(&page.text));
-        let problem = if is_page_converted && !is_converted(text) {
-            Some(format!("`{id}` isn't converted: its first line isn't `{CONVERTED}`"))
-        } else if self.files.all.len() == MOST_FILES {
+        let problem = if self.files.all.len() == MOST_FILES {
             Some(format!("A page can have no more than {MOST_FILES} files"))
         } else if text.len() > LARGEST_FILE || self.size > LARGEST_PAGE {
             Some("A file can have 1 MiB, and all files of a page 4 MiB".to_owned())

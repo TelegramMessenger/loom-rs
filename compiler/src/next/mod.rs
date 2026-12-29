@@ -31,28 +31,7 @@ pub struct Options<'a> {
     pub lints: bool,
 }
 
-impl<'a> Options<'a> {
-    pub fn of(old: &crate::Options<'a>, component: Option<&'a str>) -> Result<Options<'a>, CompileError> {
-        let shared = old.prelude.map(|prelude| {
-            let problem = || CompileError::new("This page is converted, and the app's shared file isn't", 1, 1);
-            prelude.converted.as_ref().ok_or_else(problem)
-        });
-        Ok(Options {
-            component,
-            shared: shared.transpose()?,
-            resolver: old.resolver,
-            id: old.source_id,
-            root: None,
-            lints: old.lints,
-        })
-    }
-}
-
 pub const CONVERTED: &str = "// converted";
-
-pub fn is_converted(source: &str) -> bool {
-    source.trim_start_matches('\u{feff}').lines().next() == Some(CONVERTED)
-}
 
 pub fn contract(source: &str, options: &Options) -> Result<Contract, CompileError> {
     let (_, (_, contract), _) = checked(source, options, check::check_with_contract).map_err(first)?;

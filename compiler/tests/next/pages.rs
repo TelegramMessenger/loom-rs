@@ -1,10 +1,10 @@
 use std::path::{Path, PathBuf};
 
+use loom_compiler::next::CONVERTED;
 use loom_compiler::next::mistake::Mistake;
 use loom_compiler::next::parser::parse;
 use loom_compiler::next::print::print;
 use loom_compiler::next::syntax::File;
-use loom_compiler::next::{CONVERTED, is_converted};
 
 fn folder() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/language")
@@ -61,10 +61,10 @@ fn every_page_reads_the_same_after_it_is_written() {
 }
 
 #[test]
-fn the_comment_of_a_converted_file_stays_its_first_line() {
+fn a_first_line_that_says_converted_stays_the_first() {
     for (name, text) in all() {
         let written = print(&read(&name, &format!("{CONVERTED}\n{text}")));
-        assert!(is_converted(&written), "{name} is written as:\n{written}");
+        assert_eq!(written.lines().next(), Some(CONVERTED), "{name} is written as:\n{written}");
     }
 }
 
