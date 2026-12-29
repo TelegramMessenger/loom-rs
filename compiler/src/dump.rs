@@ -6,8 +6,6 @@ use loom_page::{
     TimerTarget, Value,
 };
 
-use crate::CompileError;
-
 fn case_name(value: impl Debug) -> String {
     let text = format!("{value:?}");
     let mut chars = text.chars();
@@ -193,7 +191,7 @@ fn fields_read(exprs: &[Expr]) -> Vec<Vec<(i32, &str)>> {
     fields
 }
 
-pub fn dump(d: &Document, warnings: &[CompileError]) -> String {
+pub fn dump(d: &Document) -> String {
     let mut out = vec![format!("title {}", escape(&d.title)), format!("root {}", d.root)];
     for (i, s) in d.state.iter().enumerate() {
         out.push(format!("state[{i}] {} {}", escape(&s.name), value(&s.initial)));
@@ -249,9 +247,6 @@ pub fn dump(d: &Document, warnings: &[CompileError]) -> String {
             format!("place {code} {} {} {}", escape(&p.component), escape(&p.file), p.line)
         }));
         out.extend(extra.components.iter().map(component));
-    }
-    for w in warnings {
-        out.push(format!("warning {}:{} {}", w.line, w.column, w.message));
     }
     out.join("\n")
 }

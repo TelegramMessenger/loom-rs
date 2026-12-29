@@ -196,7 +196,7 @@ fn run(iterations: usize) -> (usize, usize) {
                     "iteration {iteration}, expression {index}: expected {} in {expected_work}, got {} in {work}\nslots {slots:?}\nlocals {locals:?}\n{}",
                     print(&expected),
                     print(&actual),
-                    dump(&document, &[])
+                    dump(&document)
                 );
             }
         }
@@ -284,7 +284,7 @@ fn stops_together(functions: &str, call: &str) {
                 (print(&expected), a),
                 (print(&actual), b),
                 "allowance {allowance}, expression {index}\n{}",
-                dump(&document, &[])
+                dump(&document)
             );
         }
     }

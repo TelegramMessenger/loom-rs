@@ -64,7 +64,7 @@ fn a_page_keeps_out_what_only_its_contract_tells() {
     let options = Options { id: Some("page.loom"), resolver: Some(&resolve), ..Options::default() };
     let told = |page: &str| {
         let (compiled, contract) = next::compile_with_contract(page, &options).ok().unwrap();
-        let written = dump(&compiled.document, &[]);
+        let written = dump(&compiled.document);
         let functions: Vec<_> =
             contract.functions.iter().map(|one| (one.name.clone(), one.is_used, written.contains(&one.name))).collect();
         (functions, contract.types.len())

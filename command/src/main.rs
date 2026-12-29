@@ -212,7 +212,7 @@ fn compile_page(
     }
     write(&output, &file::write(&compiled.document))?;
     if arguments.dump {
-        println!("{}", dump(&compiled.document, &[]));
+        println!("{}", dump(&compiled.document));
     }
     Ok(())
 }

@@ -33,7 +33,7 @@ fn compiled_pages() -> Vec<(String, Vec<u8>, String)> {
             let name = path.file_stem().unwrap().to_string_lossy().into_owned();
             for (n, variant) in variants.enumerate() {
                 if let Ok(c) = next::compile(&variant, &options) {
-                    pages.push((format!("{name}#{n}"), file::write(&c.document), dump(&c.document, &[])));
+                    pages.push((format!("{name}#{n}"), file::write(&c.document), dump(&c.document)));
                 }
             }
         }
@@ -53,7 +53,7 @@ fn round_trips() {
         assert!(pages.len() > 200);
         for (name, bytes, expected) in pages {
             let document = file::read(&bytes).unwrap_or_else(|e| panic!("{name}: {e}"));
-            assert_eq!(dump(&document, &[]), expected, "{name}");
+            assert_eq!(dump(&document), expected, "{name}");
             assert_eq!(file::write(&document), bytes, "{name}");
         }
     });
@@ -238,7 +238,7 @@ fn a_page_with_a_key_beyond_the_first_byte_round_trips_in_format_4() {
     let bytes = file::write(&document);
     assert_eq!(bytes[4..6], 4u16.to_le_bytes());
     let read = file::read(&bytes).unwrap();
-    assert_eq!(dump(&read, &[]), dump(&document, &[]));
+    assert_eq!(dump(&read), dump(&document));
     assert_eq!(file::write(&read), bytes);
     let mut old = bytes.clone();
     old[4..6].copy_from_slice(&3u16.to_le_bytes());
@@ -377,7 +377,7 @@ fn a_page_that_needs_states_round_trips_in_format_5() {
     assert_eq!(bytes[4..6], 5u16.to_le_bytes());
     let read = file::read(&bytes).unwrap();
     assert_eq!(read.extra, document.extra);
-    assert_eq!(dump(&read, &[]), dump(&document, &[]));
+    assert_eq!(dump(&read), dump(&document));
     assert_eq!(file::write(&read), bytes);
     for version in [3u16, 4] {
         let mut old = bytes.clone();
@@ -426,7 +426,7 @@ fn a_page_that_says_where_its_mistakes_can_be_needs_format_6() {
     let read = file::read(&bytes).unwrap();
     assert_eq!(read.extra, document.extra);
     assert_eq!(file::write(&read), bytes);
-    let dumped = dump(&read, &[]);
+    let dumped = dump(&read);
     assert!(dumped.contains(&format!("\nplace index {expr} 2 \"Row\" \"rows.loom\" 12\nplace write 0 1")), "{dumped}");
     assert!(dumped.ends_with("\nplace loop 1 \"Row\" \"rows.loom\" 7"), "{dumped}");
     let mut older = bytes.clone();
@@ -526,7 +526,7 @@ fn a_page_with_components_round_trips_in_format_7() {
     assert_eq!(bytes[4..6], 7u16.to_le_bytes());
     let read = file::read(&bytes).unwrap();
     assert_eq!(read.extra, document.extra);
-    assert_eq!(dump(&read, &[]), dump(&document, &[]));
+    assert_eq!(dump(&read), dump(&document));
     assert_eq!(file::write(&read), bytes);
     let mut older = bytes.clone();
     older[4..6].copy_from_slice(&6u16.to_le_bytes());
@@ -653,7 +653,7 @@ fn a_page_with_names_of_its_own_needs_format_5() {
     let read = file::read(&bytes).unwrap();
     assert_eq!(read.extra, document.extra);
     assert_eq!(file::write(&read), bytes);
-    assert!(dump(&read, &[]).ends_with("\nown names"));
+    assert!(dump(&read).ends_with("\nown names"));
     let at = bytes.len() - 3;
     bytes[at] = 2;
     assert_eq!(file::read(&bytes).unwrap_err().message, "bad names");
