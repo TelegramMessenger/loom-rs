@@ -12,16 +12,31 @@ const WIDTH: f64 = 360.0;
 const HEIGHT: f64 = 600.0;
 const BAR: f64 = WIDTH - 7.0;
 
-const ROWS: &str = r##"ScrollView {
-    List(spacing: 0) {
-        for n in range(100) key n {
-            Text("row \(n)").frame(width: 360, height: 50)
-                .onTap { emit("tap", n) }
-                .onHover { if hovering { emit("over", n) } else { emit("out", n) } }
+const ROWS: &str = r#"component Page {
+    event tap(n: int)
+    event over(n: int)
+    event out(n: int)
+
+    ScrollView {
+        List {
+            for n in range(100) {
+                Text("row \(n)")
+                    .frame(width: 360, height: 50)
+                    .onTap { emit tap(n) }
+                    .onHover { e => if e.inside { emit over(n) } else { emit out(n) } }
+            }
         }
     }
 }
-"##;
+"#;
+
+fn rows_in(before: &str, after: &str) -> String {
+    ROWS.replacen("    ScrollView {", &format!("    {before}ScrollView {{"), 1).replacen(
+        "\n    }\n}",
+        &format!("\n    }}{after}\n}}"),
+        1,
+    )
+}
 
 struct Hand {
     session: Session,
@@ -35,7 +50,7 @@ impl Hand {
     }
 
     fn scaled(source: &str, kind: u32, scale: f64) -> Hand {
-        let mut session = Session::open(source, WIDTH, HEIGHT, scale).unwrap();
+        let mut session = Session::open(&format!("// converted\n{source}"), WIDTH, HEIGHT, scale).unwrap();
         session.set_bars(Some(Bars { dark: false, always: false, animates: true })).unwrap();
         let time = now();
         session.update(time).unwrap();
@@ -202,12 +217,25 @@ impl Hand {
 #[test]
 fn presses_reach_the_page() {
     let mut hand = Hand::mouse(
-        r#"VStack(spacing: 0) {
-    Rect().frame(width: 100, height: 50).onTap { emit("tap") }.onDoubleTap { emit("double") }
-    Rect().frame(width: 100, height: 50).onTap { emit("other") }.onLongPress { emit("long") }.onMenu { emit("menu") }
-        .cursor("pointingHand").tooltip("What it is")
-    Spacer()
-}.frame(width: 360, height: 600)"#,
+        r#"component Page {
+    event tap()
+    event double()
+    event other()
+    event long()
+    event menu()
+
+    VStack(alignment: .center) {
+        Rectangle().frame(width: 100, height: 50).onTap { emit tap() }.onDoubleTap { emit double() }
+        Rectangle()
+            .frame(width: 100, height: 50)
+            .onTap { emit other() }
+            .onLongPress { emit long() }
+            .onMenu { emit menu() }
+            .cursor(.hand)
+            .tooltip("What it is")
+        Spacer()
+    }.frame(width: 360, height: 600)
+}"#,
     );
     let x = WIDTH / 2.0;
     const AHEAD_OF_THE_CLOCK: f64 = 60.0;
@@ -384,16 +412,24 @@ fn a_press_stops_a_moving_list() {
 
 #[test]
 fn a_finger_goes_to_the_list_it_scrolls() {
-    let source = r##"ScrollView {
-    VStack(spacing: 0) {
-        ScrollView(.horizontal) {
-            HStack(spacing: 0) { for n in range(20) key n { Rect().frame(width: 100, height: 100).onTap { emit("strip", n) } } }
-        }.frame(width: 360, height: 100)
-        ScrollView(.horizontal) { Rect().frame(width: 100, height: 100) }.frame(width: 360, height: 100)
-        Rect().frame(width: 360, height: 100).onDrag { emit("drag", dx) }
-        Rect().frame(width: 360, height: 2000).onTap { emit("tap") }
+    let source = "component Page {
+    event strip(n: int)
+    event drag(dx: number)
+    event tap()
+
+    ScrollView {
+        VStack {
+            ScrollView(.horizontal) {
+                HStack {
+                    for n in range(20) { Rectangle().frame(width: 100, height: 100).onTap { emit strip(n) } }
+                }
+            }.frame(width: 360, height: 100)
+            ScrollView(.horizontal) { Rectangle().frame(width: 100, height: 100) }.frame(width: 360, height: 100)
+            Rectangle().frame(width: 360, height: 100).onDrag { e => emit drag(e.dx) }
+            Rectangle().frame(width: 360, height: 2000).onTap { emit tap() }
+        }
     }
-}"##;
+}";
     let mut hand = Hand::over(source, LOOM_POINTER_TOUCH);
     let (outer, strip) = (hand.list(0), hand.list(1));
     for (y, flags, to) in
@@ -413,8 +449,10 @@ fn a_finger_goes_to_the_list_it_scrolls() {
 
 #[test]
 fn a_row_that_swipes_keeps_the_finger_across() {
-    let source =
-        ROWS.replace(".onTap", r#".reveal(trailing: [["id": "pin", "title": "Pin"]]) { emit("pin", n) }.onTap"#);
+    let source = ROWS.replace(
+        ".onTap",
+        r#".reveal(trailing: [RevealAction(id: "pin", title: "Pin")]).onReveal { emit tap(n) }.onTap"#,
+    );
     let mut hand = Hand::over(&source, LOOM_POINTER_TOUCH);
     let (result, redirected) = hand.down(50.0, 100.0);
     assert_eq!(result.flags & LOOM_POINTER_KEEPS_ACROSS, LOOM_POINTER_KEEPS_ACROSS);
@@ -426,8 +464,16 @@ const LET_GO: Touch = Touch { on: false, listed: false };
 const LET_GO_LATE: Touch = Touch { on: false, listed: true };
 
 fn movable() -> String {
-    let rows = ROWS.trim_end().strip_suffix("        }\n    }\n}").unwrap();
-    format!("{rows}        }}.onMove {{ emit(\"moved\", from, to) }}\n    }}\n}}\n")
+    ROWS.replacen("event tap(n: int)", "event tap(n: int)\n    event moved(from: int, to: int)", 1).replacen(
+        "\n            }\n",
+        "
+            }.onMove { e =>
+                let before = e.before ?? 100
+                emit moved(e.key, before > e.key ? before - 1 : before)
+            }
+",
+        1,
+    )
 }
 
 #[test]
@@ -467,13 +513,21 @@ fn a_list_that_hears_late_of_a_hold_is_only_turned_off() {
 
 #[test]
 fn a_list_goes_by_the_finger_that_rests_on_it_longest() {
-    let source = r##"ScrollView {
-    List(spacing: 0) {
-        for n in range(100) key n {
-            if n == 2 { Rect().frame(width: 360, height: 50).onMenu { emit("menu") } } else { Rect().frame(width: 360, height: 50) }
+    let source = "component Page {
+    event menu()
+
+    ScrollView {
+        List {
+            for n in range(100) {
+                if n == 2 {
+                    Rectangle().frame(width: 360, height: 50).onMenu { emit menu() }
+                } else {
+                    Rectangle().frame(width: 360, height: 50)
+                }
+            }
         }
     }
-}"##;
+}";
     for (rests, let_go) in [(0.0, LET_GO), (0.2, LET_GO_LATE), (0.7, LET_GO_LATE)] {
         let mut hand = Hand::over(source, LOOM_POINTER_TOUCH);
         let resting = LoomPointer { id: 2, ..hand.pointer(LOOM_POINTER_DOWN, LOOM_BUTTON_LEFT, 50.0, 375.0) };
@@ -584,14 +638,20 @@ fn a_row_that_goes_back_keeps_its_finger_off_the_list() {
 
 #[test]
 fn a_menu_opened_by_a_hold_keeps_its_finger_off_every_list_it_was_given_to() {
-    let source = r##"ScrollView {
-    VStack(spacing: 0) {
-        ScrollView(.horizontal) {
-            HStack(spacing: 0) { for n in range(20) key n { Rect().frame(width: 100, height: 100).onMenu { emit("menu", n) } } }
-        }.frame(width: 360, height: 100)
-        Rect().frame(width: 360, height: 2000)
+    let source = "component Page {
+    event menu(n: int)
+
+    ScrollView {
+        VStack {
+            ScrollView(.horizontal) {
+                HStack {
+                    for n in range(20) { Rectangle().frame(width: 100, height: 100).onMenu { emit menu(n) } }
+                }
+            }.frame(width: 360, height: 100)
+            Rectangle().frame(width: 360, height: 2000)
+        }
     }
-}"##;
+}";
     let mut hand = Hand::over(source, LOOM_POINTER_TOUCH);
     assert_eq!(hand.down(50.0, 50.0).1, [hand.list(1), hand.list(0)]);
     hand.passes(0.4);
@@ -633,7 +693,7 @@ fn a_finger_never_presses_the_bar() {
 
 #[test]
 fn a_bar_is_pressed_where_it_is_drawn() {
-    let source = format!("VStack {{ {ROWS}.frame(width: 360, height: 600).scale(0.5).rotation(90) }}");
+    let source = rows_in("VStack { ", ".frame(width: 360, height: 600).scale(0.5).rotation(90) }");
     let mut hand = Hand::mouse(&source);
     let (x, y) = (WIDTH / 2.0, HEIGHT / 2.0);
     let on_bar = |along: f64| (x - (along - HEIGHT / 2.0) / 2.0, y + (BAR - WIDTH / 2.0) / 2.0);
@@ -669,10 +729,7 @@ fn use_the_bar(hand: &mut Hand, bar: f64, page: &str) {
 #[test]
 fn a_bar_is_used_on_the_side_of_its_own_list() {
     let list = |page: &str, list: &str| {
-        format!(
-            "VStack {{ {}.frame(width: 360, height: 600).layoutDirection(.{list}) }}.layoutDirection(.{page})\n",
-            ROWS.trim_end()
-        )
+        rows_in("VStack { ", &format!(".frame(width: 360, height: 600).direction(.{list}) }}.direction(.{page})"))
     };
     for (page, own, bar) in [
         ("rightToLeft", "rightToLeft", WIDTH - BAR),
@@ -685,8 +742,11 @@ fn a_bar_is_used_on_the_side_of_its_own_list() {
 
 #[test]
 fn a_bar_changes_sides_with_the_direction() {
-    let page =
-        format!("state turned = false\n{}.layoutDirection(turned ? .rightToLeft : .leftToRight)\n", ROWS.trim_end());
+    let page = rows_in("", ".direction(turned ? .rightToLeft : .leftToRight)").replacen(
+        "component Page",
+        "component Page(turned: bool = false)",
+        1,
+    );
     let mut hand = Hand::mouse(&page);
     for (turned, bar) in [(false, BAR), (true, WIDTH - BAR), (false, BAR)] {
         let value = LoomValue { kind: LOOM_VALUE_BOOL, as_: LoomValueAs { boolean: turned } };
@@ -761,18 +821,25 @@ fn a_notch_goes_as_far_after_a_press_stops_the_list() {
     }
 }
 
-const MOVABLE: &str = r##"state rows = range(1000)
-ScrollView {
-    List(spacing: 0) {
-        for n in rows key n {
-            Text("row \(n)").frame(width: 360, height: 50).onTap { emit("tap", n) }
-        }.onMove {
-            emit("moved", from, to)
-            rows.move(from: from, to: to)
+const MOVABLE: &str = r#"component Page {
+    event tap(n: int)
+    event moved(from: int, to: int)
+    state rows = range(1000)
+
+    ScrollView {
+        List {
+            for n in rows {
+                Text("row \(n)").frame(width: 360, height: 50).onTap { emit tap(n) }
+            }.onMove { e =>
+                let from = rows.findIndex(n => n == e.key)
+                let before = e.before == nil ? rows.count() : rows.findIndex(n => n == e.before)
+                emit moved(from, before > from ? before - 1 : before)
+                rows.move(from: from, before: before)
+            }
         }
     }
 }
-"##;
+"#;
 
 const TICK: f64 = 0.0005;
 
@@ -816,25 +883,32 @@ fn a_row_held_at_the_end_of_a_list_glides_it_on_the_compositor() {
     assert_eq!(landed, Some(last_middle_passed), "dropped at {dropped}: {events:?}");
 }
 
-const UNEVEN: &str = r##"state rows = range(1000)
-ScrollView {
-    VStack(spacing: 0) {
-        Rect().frame(width: 360, height: 200)
-        List(spacing: 0) {
-            for n in rows key n {
-                if n % 10 == 0 {
-                    Text("section \(n / 10)").frame(width: 360, height: 32).onTap { emit("tap", n) }
-                } else {
-                    Text("row \(n)").frame(width: 360, height: 48).onTap { emit("tap", n) }
+const UNEVEN: &str = r#"component Page {
+    event tap(n: int)
+    event moved(from: int, to: int)
+    state rows = range(1000)
+
+    ScrollView {
+        VStack {
+            Rectangle().frame(width: 360, height: 200)
+            List {
+                for n in rows {
+                    if n % 10 == 0 {
+                        Text("section \(n / 10)").frame(width: 360, height: 32).onTap { emit tap(n) }
+                    } else {
+                        Text("row \(n)").frame(width: 360, height: 48).onTap { emit tap(n) }
+                    }
+                }.onMove { e =>
+                    let from = rows.findIndex(n => n == e.key)
+                    let before = e.before == nil ? rows.count() : rows.findIndex(n => n == e.before)
+                    emit moved(from, before > from ? before - 1 : before)
+                    rows.move(from: from, before: before)
                 }
-            }.onMove {
-                emit("moved", from, to)
-                rows.move(from: from, to: to)
             }
         }
     }
 }
-"##;
+"#;
 
 #[test]
 fn a_glide_stopped_while_its_list_grows_comes_to_rest() {
@@ -859,20 +933,28 @@ fn a_glide_stopped_while_its_list_grows_comes_to_rest() {
 
 #[test]
 fn a_glide_stops_where_its_list_ends_not_where_the_page_does() {
-    let source = r##"state rows = range(30)
-ScrollView {
-    VStack(spacing: 0) {
-        List(spacing: 0) {
-            for n in rows key n {
-                Text("row \(n)").frame(width: 360, height: 50).onTap { emit("tap", n) }
-            }.onMove {
-                rows.move(from: from, to: to)
+    let source = r#"component Page {
+    event tap(n: int)
+    event after()
+    state rows = range(30)
+
+    ScrollView {
+        VStack {
+            List {
+                for n in rows {
+                    Text("row \(n)").frame(width: 360, height: 50).onTap { emit tap(n) }
+                }.onMove { e =>
+                    rows.move(
+                        from: rows.findIndex(n => n == e.key),
+                        before: e.before == nil ? rows.count() : rows.findIndex(n => n == e.before)
+                    )
+                }
             }
+            Rectangle().frame(width: 360, height: 600).onTap { emit after() }
         }
-        Rect().frame(width: 360, height: 600).onTap { emit("after") }
     }
 }
-"##;
+"#;
     let mut hand = Hand::mouse(source);
     let list = hand.session.scroll_index(0).unwrap();
     hand.down(100.0, 75.0);
@@ -993,14 +1075,15 @@ fn a_late_drop_or_move_at_the_end_knows_where_the_list_is() {
     }
 }
 
+fn that_jumps(page: &str, to: f64) -> String {
+    let jump = format!("component Page {{\n    public func jump() {{ scroll.to(\"list\", offset: {to:.1}) }}\n");
+    page.replacen("component Page {\n", &jump, 1).replacen("\n    }\n}", "\n    }.id(\"list\")\n}", 1)
+}
+
 #[test]
 fn a_press_on_a_scroll_of_the_page_not_heard_of_yet_knows_where_the_list_is() {
     const TO: f64 = 3_000.0;
-    let source = format!("import scroll\non jump() {{ scroll.toOffset(\"list\", {TO:.1}) }}\n{ROWS}").replacen(
-        "\n}\n",
-        "\n}.id(\"list\")\n",
-        1,
-    );
+    let source = that_jumps(ROWS, TO);
     let pushes = [(Push::Wheel(6.0), 0.0), (Push::Fling(3_000.0), 0.0), (Push::Fling(3_000.0), 1.0)];
     for (push, unheard) in pushes {
         let mut hand = Hand::mouse(&source);
@@ -1056,10 +1139,7 @@ const FURTHER: f64 = 500.0;
 #[test]
 fn a_scroll_of_the_page_plays_to_its_end_and_the_list_glides_on() {
     const TO: f64 = 20_000.0;
-    let source = MOVABLE
-        .replace("state rows", "import scroll\non jump() { scroll.toOffset(\"list\", 20000.0) }\nstate rows")
-        .replacen("\n}\n", "\n}.id(\"list\")\n", 1);
-    let (mut hand, list, _) = gliding(&source);
+    let (mut hand, list, _) = gliding(&that_jumps(MOVABLE, TO));
     hand.session.pace(0.0).unwrap();
     hand.session.send("jump", &[]).unwrap();
     hand.passes(0.0);
@@ -1185,7 +1265,7 @@ fn a_list_of_uneven_rows_glides_up_at_its_speed_while_its_start_moves() {
 
 #[test]
 fn a_list_that_has_grown_in_front_glides_to_its_new_start() {
-    let source = MOVABLE.replace("state rows", "on grow() { rows = range(-10, 1000) }\nstate rows");
+    let source = MOVABLE.replace("state rows", "public func grow() { rows = range(-10, 1000) }\n    state rows");
     let mut hand = Hand::mouse(&source);
     let list = hand.session.scroll_index(0).unwrap();
     hand.session.scroll_to(list, 1_000.0).unwrap();
@@ -1207,7 +1287,7 @@ fn a_list_that_has_grown_in_front_glides_to_its_new_start() {
 #[test]
 fn a_row_held_at_an_uneven_end_leaves_the_page_at_rest() {
     let source = MOVABLE
-        .replace("ScrollView {", "ScrollView(anchor: .bottom) {")
+        .replace("ScrollView {", "ScrollView(anchor: .end) {")
         .replace("range(1000)", "range(333)")
         .replace("height: 50", "height: 50.4");
     let mut hand = Hand::scaled(&source, LOOM_POINTER_MOUSE, 1.25);

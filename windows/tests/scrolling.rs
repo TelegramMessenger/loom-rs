@@ -20,23 +20,29 @@ const SOFTWARE_ARROW_MARGIN: u8 = 4;
 const AGAIN: u32 = u32::MAX;
 const TRIES: usize = 10;
 
-const ROWS: &str = r##"title "Rows"
-state rows = range(1000)
-on above(count) { rows = range(0 - count, 1000) }
-ScrollView {
-    List(spacing: 0) {
-        for n in rows key n {
-            HStack(spacing: 8) {
-                Rect().frame(width: 24, height: 24).background(n % 2 == 0 ? "#e53935" : "#1e88e5").cornerRadius(12)
-                Text("row \(n)")
-            }.frame(height: 50).background(n % 3 == 0 ? "#eceff1" : "#ffffff")
+const ROWS: &str = r#"component Page {
+    state rows = range(1000)
+    public func above(count: int) { rows = range(0 - count, 1000) }
+
+    ScrollView {
+        List {
+            for n in rows {
+                HStack(spacing: 8) {
+                    Rectangle().frame(width: 24, height: 24).fill(n % 2 == 0 ? #e53935 : #1e88e5).cornerRadius(12)
+                    Text("row \(n)")
+                }.justify(.center).frame(height: 50).background(n % 3 == 0 ? #eceff1 : #ffffff)
+            }
         }
     }
 }
-"##;
+"#;
 
 fn open(source: &str, scale: f64) -> Session {
-    Session::open(source, WIDTH, HEIGHT, scale).unwrap()
+    open_at(source, WIDTH, HEIGHT, scale)
+}
+
+fn open_at(page: &str, width: f64, height: f64, scale: f64) -> Session {
+    Session::open(&format!("// converted\n{page}"), width, height, scale).unwrap()
 }
 
 fn integer(value: i64) -> LoomValue {
@@ -157,7 +163,7 @@ fn rows_above_move_nothing() {
 fn the_ends_bounce_unless_told_not_to() {
     const SHORTEST_BOUNCE: f64 = 0.25;
     for (source, bounces) in
-        [(ROWS.to_string(), true), (ROWS.replace("ScrollView {", "ScrollView(elastic: false) {"), false)]
+        [(ROWS.to_string(), true), (ROWS.replace("\n    }\n}", "\n    }.elastic(false)\n}"), false)]
     {
         let mut session = open(&source, 1.0);
         let list = session.scroll_index(0).unwrap();
@@ -191,7 +197,7 @@ fn a_list_at_its_end_is_told_no_place_past_it() {
             .find(|&height| f64::from(end(height) as f32) > end(height) + 1e-4)
             .unwrap();
         let end = end(height);
-        let mut session = Session::open(&source, WIDTH, height, scale).unwrap();
+        let mut session = open_at(&source, WIDTH, height, scale);
         let list = session.scroll_index(0).unwrap();
         for (push, times) in [(Push::Fling(8_000.0), 1), (Push::Wheel(1.0), 12)] {
             session.scroll_to(list, end - 400.0).unwrap();
@@ -283,7 +289,7 @@ fn a_notch_goes_as_far_after_a_jump() {
 #[test]
 fn the_wheel_rests_on_whole_pixels() {
     for (height, scale) in [(637.0, 1.5), (601.0, 1.0), (533.0, 1.25)] {
-        let mut session = Session::open(ROWS, WIDTH, height, scale).unwrap();
+        let mut session = open_at(ROWS, WIDTH, height, scale);
         let list = session.scroll_index(0).unwrap();
         for (notches, times) in [(1.0, 1), (1.0, 3), (-1.0, 1)] {
             let at = push_and_rest(&mut session, list, Push::Wheel(notches), times, 0.1).at;
@@ -299,15 +305,17 @@ fn the_wheel_rests_on_whole_pixels() {
     }
 }
 
-const PAGES: &str = r##"title "Pages"
-state page = 0
-on turn(to) { page = to }
-Pager(selection: $page) {
-    Text("one").frame(width: 360, height: 600).background("#ffcdd2")
-    Text("two").frame(width: 360, height: 600).background("#c8e6c9")
-    Text("three").frame(width: 360, height: 600).background("#bbdefb")
+const PAGES: &str = r#"component Page {
+    state page = 0
+    public func turn(to: int) { page = to }
+
+    Pager($page) {
+        Text("one").frame(width: 360, height: 600).background(#ffcdd2)
+        Text("two").frame(width: 360, height: 600).background(#c8e6c9)
+        Text("three").frame(width: 360, height: 600).background(#bbdefb)
+    }
 }
-"##;
+"#;
 
 #[test]
 fn a_pager_rests_on_a_page() {
@@ -346,7 +354,10 @@ fn a_list_that_fits_has_no_tracker() {
 
 #[test]
 fn a_list_cut_to_a_few_rows_shows_them() {
-    let source = ROWS.replace("on above(count)", "on only(first, last) { rows = range(first, last) }\non above(count)");
+    let source = ROWS.replace(
+        "public func above",
+        "public func only(first: int, last: int) { rows = range(first, last) }\n    public func above",
+    );
     for scale in [1.0, 1.5] {
         for (place, all, few) in [(5_000.0, (0, 1000), (100, 103)), (-950.0, (-20, 1000), (-19, -16))] {
             let mut session = open(&source, scale);
@@ -370,19 +381,21 @@ fn a_list_cut_to_a_few_rows_shows_them() {
     }
 }
 
-const SIDES: &str = r##"title "Sides"
-state wide = 360
-on widen(to) { wide = to }
-VStack(spacing: 0) {
-    ScrollView(.horizontal) {
-        HStack(spacing: 0) {
-            for n in range(40) key n {
-                Text("\(n)").frame(width: 60, height: 60).background(n % 3 == 0 ? "#eceff1" : "#ffcdd2")
+const SIDES: &str = r#"component Page {
+    state wide = 360
+    public func widen(to: int) { wide = to }
+
+    VStack(alignment: .center) {
+        ScrollView(.horizontal) {
+            HStack {
+                for n in range(40) {
+                    Text("\(n)").frame(width: 60, height: 60).background(n % 3 == 0 ? #eceff1 : #ffcdd2)
+                }
             }
-        }
-    }.frame(width: wide, height: 60)
-}.layoutDirection(.leftToRight)
-"##;
+        }.frame(width: wide, height: 60)
+    }.justify(.center).direction(.leftToRight)
+}
+"#;
 
 #[test]
 fn a_strip_without_width_keeps_its_place() {
@@ -413,27 +426,32 @@ fn a_strip_without_width_keeps_its_place() {
     }
 }
 
-const HEADERS: &str = r##"title "Headers"
-state rows = range(1000)
-state top = 0
-on above(count) { rows = range(0 - count, 1000) }
-on taller(by) { top = by }
-ScrollView {
-    VStack(spacing: 0) {
-        Rect().frame(width: 360, height: 70 + top).background("#ffe082")
-        List(spacing: 0) {
-            for n in rows key n {
-                if n % 10 == 0 {
-                    Text("head \(n)").frame(width: 360, height: 30).background(n % 20 == 0 ? "#b71c1c" : "#0d47a1").sticky()
-                } else {
-                    Text("row \(n)").frame(width: 360, height: 50).background(n % 2 == 0 ? "#eceff1" : "#ffffff")
+const HEADERS: &str = r#"component Page {
+    state rows = range(1000)
+    state top = 0
+    public func above(count: int) { rows = range(0 - count, 1000) }
+    public func taller(by: int) { top = by }
+
+    ScrollView {
+        VStack {
+            Rectangle().frame(width: 360, height: 70 + top).fill(#ffe082)
+            List {
+                for n in rows {
+                    if n % 10 == 0 {
+                        Text("head \(n)")
+                            .frame(width: 360, height: 30)
+                            .background(n % 20 == 0 ? #b71c1c : #0d47a1)
+                            .sticky()
+                    } else {
+                        Text("row \(n)").frame(width: 360, height: 50).background(n % 2 == 0 ? #eceff1 : #ffffff)
+                    }
                 }
-            }
-        }.padding(top: 12)
-        Rect().frame(width: 360, height: 900).background("#a5d6a7")
-    }
-}INSET
-"##;
+            }.padding(top: 12)
+            Rectangle().frame(width: 360, height: 900).fill(#a5d6a7)
+        }
+    }INSET
+}
+"#;
 
 fn headers(inset: f64) -> String {
     HEADERS.replace("INSET", &if inset > 0.0 { format!(".contentInsets(top: {inset})") } else { String::new() })
@@ -466,8 +484,25 @@ fn headers_stay_where_the_reference_has_them() {
 }
 
 #[test]
-fn a_fixed_header_is_never_pushed_away() {
-    let mut session = open(&headers(0.0).replace(".sticky()", ".sticky(n == 10 ? \"fixed\" : false)"), 1.5);
+fn a_fixed_header_of_an_old_page_is_never_pushed_away() {
+    let page = r##"ScrollView {
+    VStack(spacing: 0) {
+        Rect().frame(width: 360, height: 70).background("#ffe082")
+        List(spacing: 0) {
+            for n in range(1000) key n {
+                if n % 10 == 0 {
+                    Text("head \(n)").frame(width: 360, height: 30).background(n % 20 == 0 ? "#b71c1c" : "#0d47a1")
+                        .sticky(n == 10 ? "fixed" : false)
+                } else {
+                    Text("row \(n)").frame(width: 360, height: 50).background(n % 2 == 0 ? "#eceff1" : "#ffffff")
+                }
+            }
+        }.padding(top: 12)
+        Rect().frame(width: 360, height: 900).background("#a5d6a7")
+    }
+}
+"##;
+    let mut session = Session::open(page, WIDTH, HEIGHT, 1.5).unwrap();
     let list = session.scroll_index(0).unwrap();
     let mut failures = Vec::new();
     for to in [0.0, 500.0, 600.0, 1_100.0, 20_000.0] {
@@ -567,13 +602,13 @@ fn winui_bars() -> Vec<Pixels> {
 }
 
 fn list_of(width: u32, height: u32, extent: u32, across: bool, dark: bool) -> Session {
-    let ground = if dark { "#000000" } else { "#ffffff" };
+    let ground = if dark { "black" } else { "white" };
     let (w, h) = if across { (extent, height) } else { (width, extent) };
     let axis = if across { "(.horizontal)" } else { "" };
-    let source = format!(
-        "title \"List\"\nScrollView{axis} {{ Rect().frame(width: {w}, height: {h}).background(\"{ground}\") }}\n"
+    let page = format!(
+        "component Page {{ ScrollView{axis} {{ Rectangle().frame(width: {w}, height: {h}).fill(.{ground}) }} }}"
     );
-    let mut session = Session::open(&source, f64::from(width), f64::from(height), 1.5).unwrap();
+    let mut session = open_at(&page, f64::from(width), f64::from(height), 1.5);
     session.set_bars(Some(Bars { dark, always: false, animates: false })).unwrap();
     session
 }
@@ -648,10 +683,12 @@ fn the_bar_looks_like_winui() {
 fn the_bar_is_on_the_left_in_a_list_from_right_to_left() {
     const LOOKS: [&str; 4] = ["touch", "line", "hover", "wide"];
     let draw = |direction: &str, look: &str, scale: f64| {
-        let source = format!(
-            "ScrollView {{ Rect().frame(width: 360, height: 950).background(\"#ffffff\") }}.layoutDirection(.{direction})\n"
+        let page = format!(
+            "component Page {{
+    ScrollView {{ Rectangle().frame(width: 360, height: 950).fill(.white) }}.direction(.{direction})
+}}"
         );
-        let mut session = Session::open(&source, 360.0, 600.0, scale).unwrap();
+        let mut session = open_at(&page, 360.0, 600.0, scale);
         session.set_bars(Some(Bars { dark: false, always: false, animates: false })).unwrap();
         let index = session.scroll_index(0).unwrap();
         session.pace(0.0).unwrap();
@@ -799,9 +836,10 @@ fn a_list_without_a_bar_has_none() {
     short.hover(list, 100.0, 100.0).unwrap();
     assert_eq!((bar_of(&mut short).0, short.visual_count()), (None, visuals));
 
-    let source =
-        "ScrollView { Rect().frame(width: 360, height: 5000).background(\"#ffffff\") }.scrollIndicators(false)";
-    let mut hidden = Session::open(&format!("title \"List\"\n{source}\n"), 360.0, 600.0, 1.5).unwrap();
+    let page = "component Page {
+    ScrollView { Rectangle().frame(width: 360, height: 5000).fill(.white) }.scrollBar(.hidden)
+}";
+    let mut hidden = open_at(page, 360.0, 600.0, 1.5);
     hidden.set_bars(Some(Bars { always: true, ..Bars::default() })).unwrap();
     let list = hidden.scroll_index(0).unwrap();
     let visuals = hidden.visual_count();
@@ -810,40 +848,44 @@ fn a_list_without_a_bar_has_none() {
     assert_eq!((bar_of(&mut hidden).0, hidden.visual_count()), (None, visuals));
 }
 
-const GLIDES: &str = r##"title "Glides"
-import scroll
-on jump(n) { scroll.to("rows", n, "top") }
-on leap(to) { scroll.toOffset("rows", to) }
-ScrollView {
-    List(spacing: 0) {
-        for n in range(1000) key n {
-            Text("row \(n)").frame(height: 50).background(n % 3 == 0 ? "#eceff1" : "#ffffff")
-        }
-    }
-}.id("rows")
-"##;
+const GLIDES: &str = r#"component Page {
+    public func jump(n: int) { scroll.to("rows", row: n, .start) }
+    public func leap(to: number) { scroll.to("rows", offset: to) }
 
-const STRIP: &str = r##"title "Strip"
-import scroll
-on leap(to) { scroll.toOffset("strip", to) }
-ScrollView(.horizontal) {
-    HStack(spacing: 0) {
-        for n in range(40) key n {
-            Text("\(n)").frame(width: 60, height: 60).background(n % 3 == 0 ? "#eceff1" : "#ffffff")
+    ScrollView {
+        List {
+            for n in range(1000) {
+                Text("row \(n)").frame(height: 50).background(n % 3 == 0 ? #eceff1 : #ffffff)
+            }
         }
-    }
-}.id("strip")
-"##;
+    }.id("rows")
+}
+"#;
 
-const TURNED: &str = r##"title "Turned"
-state page = 0
-on turn(to) { page = to }
-Pager(selection: $page) {
-    for n in range(12) key n {
-        Text("\(n)").frame(width: 360, height: 600).background(n % 2 == 0 ? "#ffcdd2" : "#c8e6c9")
+const STRIP: &str = r#"component Page {
+    public func leap(to: number) { scroll.to("strip", offset: to) }
+
+    ScrollView(.horizontal) {
+        HStack {
+            for n in range(40) {
+                Text("\(n)").frame(width: 60, height: 60).background(n % 3 == 0 ? #eceff1 : #ffffff)
+            }
+        }
+    }.id("strip")
+}
+"#;
+
+const TURNED: &str = r#"component Page {
+    state page = 0
+    public func turn(to: int) { page = to }
+
+    Pager($page) {
+        for n in range(12) {
+            Text("\(n)").frame(width: 360, height: 600).background(n % 2 == 0 ? #ffcdd2 : #c8e6c9)
+        }
     }
 }
-"##;
+"#;
 
 const TICK: f64 = 0.0005;
 const EASE: LoomCurve = LoomCurve { kind: LOOM_CURVE_BEZIER, values: [0.5, 1.0 + 0.4 / 3.0, 1.0, 1.0] };
@@ -1005,7 +1047,7 @@ fn a_move_gives_way() {
 fn a_move_finds_a_row_of_unknown_height() {
     let source = GLIDES.replace("height: 50", "width: 360, height: 40 + n % 7 * 13 + (n > 500 ? 60 : 0)");
     for target in [700, 20, 970] {
-        let found = source.replace("n % 3 == 0 ? \"#eceff1\"", &format!("n == {target} ? \"#1e88e5\""));
+        let found = source.replace("n % 3 == 0 ? #eceff1", &format!("n == {target} ? #1e88e5"));
         let (mut session, list) = lively(&found, 1.0);
         session.send("jump", &[integer(target)]).unwrap();
         let (moved, _) = session.glide_until(list, 1.0, Until::Rest).unwrap();

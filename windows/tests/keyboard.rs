@@ -24,24 +24,37 @@ const DELETE: u32 = 0x2e;
 const APPS: u32 = 0x5d;
 const F10: u32 = 0x79;
 
-const PAGE: &str = r##"import ui
-ScrollView {
-    VStack(spacing: 0) {
-        HStack(spacing: 20) {
-            Text("One").frame(width: 80, height: 40).background("#ff8800").cornerRadius(8).onTap { emit("one") }
-            Text("Two").frame(width: 80, height: 40).background("#ff8800").onTap { emit("two") }
-            Text { Span("Read "); Span("these rules").link("https://a.b") }
-        }.frame(width: 360, height: 80)
-        List(spacing: 0) {
-            for n in range(1000) key n {
-                Text("").frame(width: 360, height: 50).background(n == 5 ? "#ff8800" : "#ffffff").onTap { emit("row", n) }
+const PAGE: &str = r#"component Page {
+    event one()
+    event two()
+    event row(n: int)
+
+    ScrollView {
+        VStack {
+            HStack(spacing: 20) {
+                Text("One")
+                    .frame(width: 80, height: 40)
+                    .background(#ff8800)
+                    .cornerRadius(8)
+                    .onTap { emit one() }
+                Text("Two").frame(width: 80, height: 40).background(#ff8800).onTap { emit two() }
+                Text {
+                    Span("Read ")
+                    Span("these rules").link("https://a.b")
+                }
+            }.justify(.center).frame(width: 360, height: 80)
+            List {
+                for n in range(1000) {
+                    Text("")
+                        .frame(width: 360, height: 50)
+                        .background(n == 5 ? #ff8800 : #ffffff)
+                        .onTap { emit row(n) }
+                }
             }
         }
     }
 }
-on key(name) { emit("down", name); ui.pass() }
-on keyUp(name) { emit("up", name) }
-"##;
+"#;
 
 struct Typist {
     session: Session,
@@ -49,7 +62,11 @@ struct Typist {
 }
 
 impl Typist {
-    fn at(source: &str, scale: f64) -> Typist {
+    fn at(page: &str, scale: f64) -> Typist {
+        Typist::at_source(&format!("// converted\n{page}"), scale)
+    }
+
+    fn at_source(source: &str, scale: f64) -> Typist {
         let mut session = Session::open(source, WIDTH, HEIGHT, scale).unwrap();
         let time = now();
         session.update(time).unwrap();
@@ -229,14 +246,38 @@ fn tab_goes_in_and_out() {
 
 #[test]
 fn a_page_with_nothing_to_focus_is_passed() {
-    let mut typist = Typist::at("Text(\"nothing here\")", 1.0);
+    let mut typist = Typist::at("component Page { Text(\"nothing here\") }", 1.0);
     assert!(!typist.session.enter(LOOM_FOCUS_FIRST, typist.time).unwrap());
     assert!(!typist.session.enter(LOOM_FOCUS_LAST, typist.time).unwrap());
 }
 
 #[test]
-fn a_key_is_let_go_when_the_keyboard_leaves() {
-    let mut typist = Typist::at(PAGE, 1.0);
+fn a_page_hears_the_keys_that_it_names() {
+    let page = r#"component Page {
+    event down(name: string)
+
+    Text("One").onKey("Escape") { emit down("escape") }.onKey("Mod+B") { emit down("b") }
+}"#;
+    let mut typist = Typist::at(page, 1.0);
+    typist.session.keyboard(true, typist.time).unwrap();
+    assert_eq!(typist.send(ESCAPE, 0, true, false), LOOM_KEY_USED);
+    assert_eq!(typist.session.events(), ["down escape"]);
+    assert_eq!(typist.send(u32::from(b'B'), LOOM_CONTROL, true, false), LOOM_KEY_USED);
+    assert_eq!(typist.session.events(), ["down b"]);
+    assert_eq!(typist.send(u32::from(b'C'), LOOM_CONTROL, true, false), LOOM_KEY_UNUSED);
+    typist.session.keyboard(false, typist.time).unwrap();
+    typist.send(u32::from(b'B'), LOOM_CONTROL, false, false);
+    assert!(typist.session.events().is_empty());
+}
+
+#[test]
+fn a_key_of_an_old_page_is_let_go_when_the_keyboard_leaves() {
+    let page = r#"import ui
+Text("One")
+on key(name) { emit("down", name); ui.pass() }
+on keyUp(name) { emit("up", name) }
+"#;
+    let mut typist = Typist::at_source(page, 1.0);
     typist.session.keyboard(true, typist.time).unwrap();
     assert_eq!(typist.send(ESCAPE, 0, true, false), LOOM_KEY_UNUSED);
     assert_eq!(typist.session.events(), ["down escape"]);
@@ -346,13 +387,20 @@ fn the_ring_goes_around_what_has_focus() {
 #[test]
 fn the_ring_goes_around_the_ellipsis_of_a_link() {
     let pictures = [
-        "Span(\"Notifications and all Chats\").link(\"https://a.b\")",
-        "Span(\"Notifications and all \").link(\"https://a.b\"); Span(\"Chats\").link(\"https://a.b\").underline()",
+        r#"Span("Notifications and all Chats").link("https://a.b")"#,
+        r#"Span("Notifications and all ").link("https://a.b"); Span("Chats").link("https://a.b").underline()"#,
     ]
     .map(|link| {
         let page = format!(
-            "VStack {{ Text {{ {link}; Span(\" of the sounds we have here\") }}.lineLimit(1).truncation(.middle)\
-             .font(size: 16).frame(width: 120) }}.frame(width: 160, height: 60).background(\"#ffffff\")"
+            r##"component Page {{
+    VStack(alignment: .center) {{
+        Text {{ {link}; Span(" of the sounds we have here") }}
+            .lineLimit(1)
+            .truncation(.middle)
+            .font(size: 16)
+            .frame(width: 120)
+    }}.justify(.center).frame(width: 160, height: 60).background(#ffffff)
+}}"##
         );
         let mut typist = Typist::at(&page, 1.0);
         let without = typist.session.capture().unwrap();
