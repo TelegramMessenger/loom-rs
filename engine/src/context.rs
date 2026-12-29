@@ -1374,7 +1374,7 @@ mod tests {
         let none = ptr::null();
         let (mut page, mut context, mut root, mut ports) = (ptr::null_mut(), ptr::null_mut(), 0, [0; 2]);
         let compile = LoomCompile {
-            source: text("title \"T\"\nVStack { Text(\"a\"); Text(\"b\") }\n"),
+            source: text("// converted\ncomponent Page { VStack { Text(\"a\"); Text(\"b\") } }\n"),
             name: text(""),
             prelude: text(""),
             libraries: none,

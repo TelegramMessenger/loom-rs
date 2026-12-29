@@ -1102,7 +1102,7 @@ mod tests {
         let app: LoomApp = unsafe { mem::zeroed() };
         unsafe {
             let compile = LoomCompile {
-                source: text("title \"T\"\nText(\"a\").id(\"a\")\n"),
+                source: text("// converted\ncomponent Page { Text(\"a\").id(\"a\") }\n"),
                 name: text(""),
                 prelude: text(""),
                 libraries: ptr::null(),

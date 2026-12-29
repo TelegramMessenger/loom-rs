@@ -13,10 +13,33 @@ const HOLDER: u64 = 3;
 const FAR: u64 = 4;
 const INNER: u64 = 9;
 
-const HOLDS: &str = "title \"Holds\"\nstate n = 1\non grow() { n += 1 }\n\
-VStack(spacing: 0) { Image(\"box\").id(\"box\"); Text(\"n \\(n)\"); if n > 1 { Text(\"more\") } }\n";
-const COUNTS: &str =
-    "title \"Counts\"\nstate n = 1\non grow() { n += 1; emit(\"grown\") }\nVStack { Text(\"n \\(n)\") }\n";
+const HOLDS: &str = r#"// converted
+extern image box
+
+component Page {
+    state n = 1
+    public func grow() { n += 1 }
+
+    VStack {
+        Image(.box).id("box")
+        Text("n \(n)")
+        if n > 1 { Text("more") }
+    }
+}
+"#;
+const COUNTS: &str = r#"// converted
+component Page {
+    event grown()
+    state n = 1
+
+    public func grow() {
+        n += 1
+        emit grown()
+    }
+
+    VStack { Text("n \(n)") }
+}
+"#;
 
 struct Told {
     stops: LoomFaultStops,
@@ -408,8 +431,17 @@ fn a_panic_in_the_middle_of_an_update_shows_in_that_update() {
 fn a_panic_while_an_item_goes_to_another_port_stops_one_port_or_the_root() {
     let source = |on| {
         format!(
-            "title \"Matched\"\nstate on = {on}\non turn() {{ on = !on }}\nVStack {{ Text(\"a\")\n\
-             if on {{ Rect().frame(width: 9, height: 9).matchedGeometry(\"m\").animation(1) }} }}\n"
+            r#"// converted
+component Page {{
+    state on = {on}
+    public func turn() {{ on = !on }}
+
+    VStack {{
+        Text("a")
+        if on {{ Rectangle().frame(width: 9, height: 9).matchedGeometry("m").animation(.linear(1), for: .all) }}
+    }}
+}}
+"#
         )
     };
     let mut places = BTreeSet::new();
