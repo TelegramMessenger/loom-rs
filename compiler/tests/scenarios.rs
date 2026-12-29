@@ -150,7 +150,7 @@ fn every_scenario_page_compiles() {
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
-    assert!(count >= 20, "only {count} scenarios");
+    assert!(count >= 72, "only {count} scenarios");
 }
 
 #[derive(Clone)]
@@ -169,6 +169,8 @@ struct Script {
     runs: usize,
     returns: HashMap<String, Value>,
     older: Vec<(PropKey, Value)>,
+    unsaid: Vec<(PropKey, Value)>,
+    first: Vec<(String, Value)>,
     setup: Vec<Step>,
     measured: Vec<Step>,
 }
@@ -181,6 +183,8 @@ fn script(path: &Path) -> Script {
         runs: 1,
         returns: HashMap::new(),
         older: vec![],
+        unsaid: vec![],
+        first: vec![],
         setup: vec![],
         measured: vec![],
     };
@@ -199,9 +203,10 @@ fn script(path: &Path) -> Script {
             "check" => script.check = Some(name),
             "runs" => script.runs = name.parse().unwrap(),
             "measure" => measuring = true,
-            "older" => {
+            "older" | "unsaid" => {
                 let key = PropKey::ALL.iter().find(|key| key.name() == name).expect(line);
-                script.older.push((*key, json::read(rest.as_bytes(), usize::MAX, 64, false).expect(line)));
+                let values = json::read(rest.as_bytes(), usize::MAX, 64, false).expect(line);
+                if verb == "older" { script.older.push((*key, values)) } else { script.unsaid.push((*key, values)) }
             }
             "returns" => {
                 _ = script.returns.insert(name, json::read(rest.as_bytes(), usize::MAX, 64, false).expect(line))
@@ -490,6 +495,24 @@ fn set_as_older_pages_have_it(document: &mut Document, key: PropKey, values: &Va
     }
 }
 
+fn leave_out_as_older_pages_do(document: &mut Document, key: PropKey, values: &Value) {
+    let Value::Record(values) = values else { panic!("what isn't said goes by the kind of the view") };
+    for (kind, values) in values.iter() {
+        let kind =
+            NodeKind::ALL.iter().find(|known| known.name() == &**kind).unwrap_or_else(|| panic!("no kind {kind}"));
+        let values = values.as_list().unwrap();
+        let is_said =
+            |prop: &Prop| prop.key == key && values.iter().any(|v| prop.value == PropValue::Constant(v.clone()));
+        let mut left_out = 0;
+        for node in document.nodes.iter_mut().filter(|node| node.kind == *kind) {
+            let before = node.props.len();
+            node.props.retain(|prop| !is_said(prop));
+            left_out += before - node.props.len();
+        }
+        assert!(left_out > 0, "no {} says its {}", kind.name(), key.name());
+    }
+}
+
 struct Run {
     view: View,
     now: f64,
@@ -511,6 +534,10 @@ impl Run {
         };
         let mut document = compile(&source, &options).unwrap().document;
         script.older.iter().for_each(|(key, values)| set_as_older_pages_have_it(&mut document, *key, values));
+        script.unsaid.iter().for_each(|(key, values)| leave_out_as_older_pages_do(&mut document, *key, values));
+        for (name, value) in &script.first {
+            document.state.iter_mut().find(|state| *state.name == **name).unwrap().initial = value.clone();
+        }
         Run::with(script, document)
     }
 
@@ -866,15 +893,9 @@ fn layout_differences(
     found
 }
 
-fn are_alike_but_for_guessed_lengths(rows: &str, others: &str) -> bool {
-    let is_near = |a: &str, b: &str| {
-        let (Some((start, a)), Some((other, b))) = (a.rsplit_once(' '), b.rsplit_once(' ')) else { return false };
-        let near = |a: f64, b: f64| (a - b).abs() < 0.01 * a.min(b);
-        let is_length = start.contains(" scroll: ") || start.contains(" list: ");
-        is_length && start == other && a.parse().is_ok_and(|a| b.parse().is_ok_and(|b| near(a, b)))
-    };
-    rows.lines().count() == others.lines().count()
-        && rows.lines().zip(others.lines()).all(|(a, b)| a == b || is_near(a, b))
+fn names_of_rows(script: &Script) -> impl Iterator<Item = String> {
+    let steps = script.setup.iter().chain(&script.measured).filter(|step| step.verb == "rows");
+    steps.map(|step| step.name.clone())
 }
 
 fn check_layout_differences(name: &str, found: &str, failures: &mut Vec<String>) {
@@ -910,10 +931,12 @@ fn layout_gives_swift_frames() {
                 }
             }
             let rows = layout_differences(&name, &state, &libraries, true, &mut failures);
-            if !are_alike_but_for_guessed_lengths(&rows, &found) {
+            check_layout_differences(&format!("{name}-from-an-empty-list"), &rows, &mut failures);
+            state.first = names_of_rows(&state).map(|name| (name, Value::Int(0))).collect();
+            let rows = layout_differences(&name, &state, &libraries, true, &mut failures);
+            if rows != found {
                 failures.push(format!("{name}: rows in state differ from Swift's otherwise than the app's:\n{rows}"));
             }
-            check_layout_differences(&format!("{name}-in-state"), &rows, &mut failures);
         }
         check_layout_differences(&name, &found, &mut failures);
     }
@@ -1015,6 +1038,8 @@ fn scroll_in_rows(page: &str) {
         runs: 1,
         returns: HashMap::new(),
         older: vec![],
+        unsaid: vec![],
+        first: vec![],
         setup: vec![],
         measured: vec![],
     };
@@ -5556,4 +5581,45 @@ fn opened_at(source: &str, width: f64) -> View {
     view.resize(width, 800.0, 1.0);
     view.set_theme(theme());
     view
+}
+
+fn shown_at(document: Document, width: f64) -> View {
+    let mut view = View::new(Arc::new(Logic::prepare(&document)), document);
+    view.resize(width, 400.0, 1.0);
+    view.set_theme(theme());
+    view.update(START);
+    view
+}
+
+#[test]
+fn a_shadow_without_a_color_or_a_place_takes_the_engines_own() {
+    let shadow = |key, value: Value| {
+        let mut document = document("component Page { Rectangle().frame(width: 40, height: 40) }");
+        document.nodes.iter_mut().for_each(|node| node.props.push(Prop::new(key, PropValue::Constant(value.clone()))));
+        let view = shown_at(document, 100.0);
+        let drawing = view.drawing().unwrap();
+        let mut styles = drawing.entries().iter().filter_map(|e| drawing.look(e).style.as_deref());
+        let found = styles.find_map(|style| style.shadow.as_deref()).unwrap();
+        (found.color, found.opacity, found.radius, found.x, found.y)
+    };
+    assert_eq!(shadow(PropKey::Shadow, Value::Double(12.0)), (0xff00_0000, 0.18, 12.0, 0.0, 4.0));
+    let styled =
+        |values: &str| shadow(PropKey::ShadowStyle, json::read(values.as_bytes(), usize::MAX, 64, false).unwrap());
+    assert_eq!(styled("{}"), (0xff00_0000, 0.18, 6.0, 0.0, 2.0));
+    assert_eq!(styled(r#"{"radius": 12, "x": 4}"#), (0xff00_0000, 0.18, 12.0, 4.0, 4.0));
+    assert_eq!(styled(r#"{"radius": 3, "y": 7, "opacity": 0.5}"#), (0xff00_0000, 0.5, 3.0, 0.0, 7.0));
+}
+
+#[test]
+fn a_list_in_columns_without_spacing_keeps_eight_points_apart() {
+    let frames_with = |is_said: bool| {
+        let mut document = document(
+            "component Page { List(spacing: 8, columns: 2) { for n in range(5) key n { Text(\"\\(n)\").frame(height: 20) } } }",
+        );
+        let spacings = document.nodes.iter_mut().filter(|node| node.prop(PropKey::Spacing).is_some());
+        let left_out = spacings.map(|node| node.props.retain(|prop| is_said || prop.key != PropKey::Spacing)).count();
+        assert_eq!(left_out, 1);
+        frames(&shown_at(document, 208.0))
+    };
+    assert_eq!(frames_with(false), frames_with(true));
 }

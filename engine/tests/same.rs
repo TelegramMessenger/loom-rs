@@ -49,8 +49,8 @@ unsafe fn sized(runs: *const LoomRun, count: usize, max_width: f64) -> (f64, f64
 }
 
 macro_rules! described {
-    ($item:expr, $out:expr) => {{
-        let (i, out) = ($item, $out);
+    ($item:expr, $now:expr, $out:expr) => {{
+        let (i, now, out) = ($item, $now, $out);
         let f = i.frame;
         _ = write!(out, "{} {} {:x} [{} {} {} {}]", i.id, i.kind, i.flags, f.x, f.y, f.width, f.height);
         _ = write!(out, " {}", string(i.name));
@@ -66,7 +66,8 @@ macro_rules! described {
                 _ = write!(out, " swipe {} {}", string(a.id), string(a.title));
             }
         }
-        for a in list(i.animations, i.animation_count) {
+        let is_playing = |a: &&LoomAnimation| a.start + a.duration * a.times > now;
+        for a in list(i.animations, i.animation_count).iter().filter(is_playing) {
             _ = write!(out, " plays {} {} {} {} {}", a.id, a.property, a.components, a.start, a.duration);
             for k in list(a.keys, a.key_count) {
                 _ = write!(out, " {}:{:?}", k.at, k.value);
@@ -162,25 +163,25 @@ fn changed(out: &mut String, changes: &[LoomChange], removed: &[LoomId]) {
     _ = write!(out, "without {removed:?}");
 }
 
-unsafe fn of_view(update: &views::LoomUpdate) -> String {
+unsafe fn of_view(update: &views::LoomUpdate, now: f64) -> String {
     let mut out = String::new();
     unsafe {
         for i in list(update.items, update.item_count) {
             _ = write!(out, "{} {} ", i.parent, i.end);
-            described!(i, &mut out);
+            described!(i, now, &mut out);
         }
         changed(&mut out, list(update.changes, update.change_count), list(update.removed, update.removed_count));
     }
     out
 }
 
-unsafe fn of_frame(frame: *const LoomFrame) -> String {
+unsafe fn of_frame(frame: *const LoomFrame, now: f64) -> String {
     let mut out = String::new();
     unsafe {
         let port = &*(*frame).ports;
         for p in list(port.places, port.place_count) {
             _ = write!(out, "{} {} ", p.parent, p.end);
-            described!(&*p.item, &mut out);
+            described!(&*p.item, now, &mut out);
         }
     }
     out
@@ -243,6 +244,41 @@ component Page {
                 .border(.red, 2)
                 .shadow(.black.opacity(0.18), radius: 3, y: 1)
         }
+    }
+}
+"##;
+
+const COMES_AND_GOES: &str = r##"// converted
+extern color red, text
+
+component Page {
+    state odd = false
+    state even = true
+    state rows = [1, 2, 3]
+    state next = 4
+
+    VStack {
+        Text("odd").frame(width: 200, height: 40).onTap { withAnimation(.ease(0.3)) { odd = !odd } }
+        Text("even").frame(width: 200, height: 40).onTap { even = !even }
+        Text("rows").frame(width: 200, height: 40).onTap {
+            withAnimation(.ease(0.2)) {
+                rows = rows.slice(1) + [next]
+                next += 1
+            }
+        }
+        if odd { Text("scale").frame(width: 90, height: 20).background(.red).transition(.scale(from: 0.8), .easeInOut(0.4)) }
+        if even { Text("slide").frame(width: 90, height: 20).transition(.slide(.bottom)) }
+        if odd {
+            Text("both").frame(width: 90, height: 20).transition(.slide(.leading, by: 12) + .fade, out: .fade, .easeOut(0.5))
+        }
+        if even { Rectangle().fill(.red).frame(width: 90, height: 20).transition(.none, out: .scale(from: 0.2), .linear(0.3)) }
+        if !even {
+            HStack {
+                Text("inside").transition(.scale)
+                if odd { Rectangle().fill(.text).frame(width: 20, height: 20).transition(.slide(.top) + .fade) }
+            }.transition(.slide(.trailing, by: 40))
+        }
+        for n in rows key n { Text("row \(n)").frame(width: 90, height: 20).transition(.slide(.leading), out: .scale) }
     }
 }
 "##;
@@ -345,13 +381,13 @@ unsafe fn compare_holding(name: &str, source: &str, rounds: u64, holding: Holdin
         let (mut now, mut is_down) = (1.0, false);
         let mut at = LoomPoint { x: 0.0, y: 0.0 };
         let mut keeps = Random(7);
-        let mut held: VecDeque<(*const LoomFrame, String)> = VecDeque::new();
+        let mut held: VecDeque<(*const LoomFrame, f64, String)> = VecDeque::new();
         for round in 0..rounds {
             let (mut update, mut other) = (ptr::null(), ptr::null());
             assert_eq!(loom_view_update(view, now, now, &mut update), LOOM_OK, "{name}: {}", error());
             assert_eq!(loom_root_update(context, root, now, now, &mut other), LOOM_OK, "{name}: {}", error());
-            let expected = of_view(&*update);
-            let drawn = of_frame((*other).frame);
+            let expected = of_view(&*update, now);
+            let drawn = of_frame((*other).frame, now);
             let mut found = drawn.clone();
             let told = list((*other).ports, (*other).port_count).first();
             let changes = told.map_or(&[][..], |t| list(t.changes, t.change_count));
@@ -360,14 +396,14 @@ unsafe fn compare_holding(name: &str, source: &str, rounds: u64, holding: Holdin
                 let line = found.lines().zip(expected.lines()).find(|(a, b)| a != b);
                 panic!("{name}, round {round}: the port and the view differ: {line:#?}");
             }
-            for (frame, before) in &held {
-                assert_eq!(of_frame(*frame), *before, "{name}, round {round}: a frame changed");
+            for (frame, then, before) in &held {
+                assert_eq!(of_frame(*frame, *then), *before, "{name}, round {round}: a frame changed");
             }
-            held.push_back(((*other).frame, drawn));
+            held.push_back(((*other).frame, now, drawn));
             let most = holding.most(&mut keeps);
             while held.len() > most {
                 let at = if keeps.below(2) == 0 { 0 } else { held.len() - 1 };
-                held.remove(at).inspect(|(frame, _)| loom_frame_free(*frame));
+                held.remove(at).inspect(|(frame, ..)| loom_frame_free(*frame));
             }
 
             if random.below(8) == 0 {
@@ -400,7 +436,7 @@ unsafe fn compare_holding(name: &str, source: &str, rounds: u64, holding: Holdin
             assert_eq!(loom_view_pointer(view, &pointer, &mut result), LOOM_OK, "{}", error());
             assert_eq!(loom_port_pointer(context, port, &pointer, &mut result), LOOM_OK, "{}", error());
         }
-        held.iter().for_each(|(frame, _)| loom_frame_free(*frame));
+        held.iter().for_each(|(frame, ..)| loom_frame_free(*frame));
         loom_view_free(view);
         assert_eq!(loom_context_free(context), LOOM_OK, "{}", error());
     }
@@ -411,6 +447,7 @@ unsafe fn compare_holding(name: &str, source: &str, rounds: u64, holding: Holdin
 fn a_port_draws_what_a_view_draws_and_says_the_same_changes() {
     assert!(unsafe { compare("moved", MOVED, 600) });
     assert!(unsafe { compare("moved, on an old page", OLD_MOVED, 600) });
+    assert!(unsafe { compare("comes and goes", COMES_AND_GOES, 600) });
     let mut compared = 0;
     for folder in ["motion", "layout"] {
         let pages = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests").join(folder).join("pages");
@@ -420,5 +457,5 @@ fn a_port_draws_what_a_view_draws_and_says_the_same_changes() {
             compared += u32::from(unsafe { compare(&page.to_string_lossy(), &source, 100) });
         }
     }
-    assert!(compared > 12, "{compared}");
+    assert!(compared >= 18, "{compared}");
 }

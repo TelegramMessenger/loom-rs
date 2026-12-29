@@ -1,4 +1,6 @@
 page tests/layout/pages/shrink.loom
+unsaid align {"vstack": ["center"]}
+unsaid justify {"vstack": ["center"], "hstack": ["center"]}
 size 400 800
 set width 300.0
 set width 60.0

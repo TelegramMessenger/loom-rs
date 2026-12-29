@@ -1,4 +1,8 @@
 page tests/layout/pages/containers.loom
+unsaid spacing {"vstack": [8], "hstack": [8], "grid": [8], "wrap": [6]}
+unsaid rowSpacing {"grid": [8, 4]}
+unsaid align {"vstack": ["center"]}
+unsaid justify {"vstack": ["center", "start"], "hstack": ["start"]}
 size 400 1200
 set count 8
 set wide 120.0

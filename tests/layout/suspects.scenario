@@ -1,2 +1,5 @@
 page tests/layout/pages/suspects.loom
+unsaid spacing {"hstack": [8], "wrap": [6]}
+unsaid align {"vstack": ["center"]}
+unsaid justify {"vstack": ["center", "start"], "hstack": ["start"]}
 size 400 800

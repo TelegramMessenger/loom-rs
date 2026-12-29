@@ -1,4 +1,7 @@
 page tests/layout/pages/stacks.loom
+unsaid spacing {"vstack": [8], "hstack": [8]}
+unsaid align {"vstack": ["center"]}
+unsaid justify {"vstack": ["center", "start"], "hstack": ["start"]}
 size 400 800
 set align "leading"
 set align "trailing"
