@@ -179,6 +179,8 @@ namespace loom
         bool PassOn(LoomFocus to);
         bool DrawFirst();
         bool IsHeld() const;
+        bool Owns(winrt::Windows::Foundation::IInspectable const& element) const;
+        bool HoldsGuest() const;
         bool IsUnderPopup() const;
         void Focus(LoomId item);
         void TakeKeys();
@@ -289,7 +291,7 @@ namespace loom
         bool m_arrives = false;
         LoomFocus m_passes = LOOM_FOCUS_NONE;
         uint64_t m_passed = 0;
-        bool m_strays = false;
+        LoomFocus m_strays = LOOM_FOCUS_NONE;
         bool m_arrived = false;
         bool m_stays = false;
         bool m_taking = false;

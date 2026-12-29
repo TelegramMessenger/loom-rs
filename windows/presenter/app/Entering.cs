@@ -7,6 +7,7 @@ using Loom.Views;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
 
 namespace Loom
 {
@@ -130,6 +131,9 @@ namespace Loom
             PassedAround();
             PassedAlone();
             PassedBefore();
+            AroundTheEdge();
+            MovedOn();
+            UnderTooltip();
 
             UnderMenu("a menu", null);
             UnderMenu("a menu over a page that changes", "Changed");
@@ -328,6 +332,108 @@ namespace Loom
             }
         }
 
+        private void AroundTheEdge()
+        {
+            foreach (var (page, kind, said) in new[] { (Asking, null, "first"), (OnlyMarked, "an item and a field", "pressed"), (OnlyMarked, "an item and a button", "pressed") })
+            {
+                Log($"Tab around the window's edge to a page with {kind ?? "items and a field"}");
+                Arrive(page, true);
+                Ui(() =>
+                {
+                    if (kind != null)
+                    {
+                        _arrived.Tell("show", kind);
+                    }
+
+                    _window.After.Focus(FocusState.Programmatic);
+                    _window.Before.IsEnabled = _dark.IsEnabled = false;
+                });
+                Thread.Sleep(200);
+                var moves = Moves(() => _input.Key(9));
+                Right("it ends on the page, not in its field", InPage(), $"{Focused()}, {moves} moves");
+                Expect("on the first item", () => _input.Key(13), said);
+                Ui(() => Others(true));
+            }
+
+            Log("two Tabs at once on a page that Tab passes, and nothing else to go to");
+            Arrive(OnlyMarked, true);
+            Ui(() =>
+            {
+                _window.After.Focus(FocusState.Programmatic);
+                _window.Before.IsEnabled = _dark.IsEnabled = false;
+            });
+            Thread.Sleep(200);
+            Moves(() => Ui(() =>
+            {
+                _window.After.PreviewKeyDown += Goes;
+                _input.Send(9);
+                _input.Send(9);
+            }));
+            Right("they end on the page, not in its field", InPage(), Focused()?.ToString());
+            Ui(() =>
+            {
+                _window.After.PreviewKeyDown -= Goes;
+                _window.After.IsTabStop = true;
+                Others(true);
+            });
+        }
+
+        private void MovedOn()
+        {
+            foreach (var edge in new[] { false, true })
+            {
+                Log($"the app moves the focus while Tab passes a page{(edge ? " around the window's edge" : "")}");
+                Arrive(OnlyMarked, true);
+                Ui(() =>
+                {
+                    _window.After.IsEnabled = !edge;
+                    (edge ? _window.Before : (Control)_dark).Focus(FocusState.Programmatic);
+                });
+                Thread.Sleep(200);
+                Ui(() => _window.Root.GettingFocus += Takes);
+                _input.Key(edge ? [0x10, 9] : [9]);
+                Thread.Sleep(300);
+                Ui(() => _window.Root.GettingFocus -= Takes);
+                Right("it stays where the app put it", Focused() == _window.Before, Focused()?.ToString());
+                Ui(() => Others(true));
+            }
+
+            void Takes(UIElement sender, GettingFocusEventArgs e)
+            {
+                if (IsWithin(e.NewFocusedElement, _window.Presenter.Element))
+                {
+                    _window.Root.GettingFocus -= Takes;
+                    _window.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.High, () => _window.Before.Focus(FocusState.Programmatic));
+                }
+            }
+        }
+
+        private void UnderTooltip()
+        {
+            Log("a tooltip while Tab passes a page");
+            Arrive(OnlyMarked, true);
+            var tip = Ui(() =>
+            {
+                var tip = new ToolTip { Content = "A tooltip" };
+                ToolTipService.SetToolTip(_window.After, tip);
+                tip.IsOpen = true;
+                return tip;
+            });
+            Thread.Sleep(400);
+            _input.Key(9);
+            Right("Tab leaves it", Focused() == _window.After, Focused()?.ToString());
+            Right("the tooltip is still open", Ui(() => tip.IsOpen && VisualTreeHelper.GetOpenPopupsForXamlRoot(_window.Root.XamlRoot).Count == 1), "it isn't");
+            _input.Key(0x10, 9);
+            Right("Shift Tab passes it", Focused() is ToggleSwitch, Focused()?.ToString());
+            _input.Key(9);
+            Right("Tab passes it too", Focused() == _window.After, Focused()?.ToString());
+            Ui(() =>
+            {
+                tip.IsOpen = false;
+                ToolTipService.SetToolTip(_window.After, null);
+            });
+        }
+
         private LoomPresenter Second(int at)
         {
             var second = Ui(() =>
@@ -371,14 +477,14 @@ namespace Loom
                     Others(true);
                 });
             }
+        }
 
-            void Goes(object sender, KeyRoutedEventArgs e)
+        private void Goes(object sender, KeyRoutedEventArgs e)
+        {
+            if (e.Key == Windows.System.VirtualKey.Tab)
             {
-                if (e.Key == Windows.System.VirtualKey.Tab)
-                {
-                    _window.Before.IsEnabled = _dark.IsEnabled = false;
-                    _window.After.IsTabStop = false;
-                }
+                _window.Before.IsEnabled = _dark.IsEnabled = false;
+                _window.After.IsTabStop = false;
             }
         }
 

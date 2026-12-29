@@ -1466,7 +1466,7 @@ namespace loom
     {
         m_enters = LOOM_FOCUS_NONE;
         m_arrives = false;
-        m_strays = false;
+        m_strays = LOOM_FOCUS_NONE;
         if (args.NewFocusedElement() != m_keys)
         {
             m_passes = LOOM_FOCUS_NONE;
@@ -1505,14 +1505,15 @@ namespace loom
         }
         m_enters = back ? LOOM_FOCUS_LAST : LOOM_FOCUS_FIRST;
         auto element = args.NewFocusedElement();
-        bool passes = !m_keys.IsTabStop() && ((m_fields && m_fields->Owns(element)) || (m_contents && m_contents->Owns(element)));
+        bool guest = Owns(element);
+        bool passes = guest && !m_keys.IsTabStop();
         if (passes)
         {
             m_keys.IsTabStop(true);
         }
-        if (element != m_keys && m_keys.IsTabStop())
+        if (element != m_keys && m_keys.IsTabStop() && !args.TrySetNewFocusedElement(m_keys) && guest)
         {
-            m_strays = !args.TrySetNewFocusedElement(m_keys) && passes;
+            m_strays = m_enters;
         }
         if (passes)
         {
@@ -1531,8 +1532,13 @@ namespace loom
 
     bool Presenter::PassOn(LoomFocus to)
     {
+        auto root = m_keys.XamlRoot();
+        if (!IsHeld() || !root || !root.Content())
+        {
+            return false;
+        }
         FindNextElementOptions options;
-        options.SearchRoot(m_keys.XamlRoot().Content());
+        options.SearchRoot(root.Content());
         Busy busy(passing);
         return FocusManager::TryMoveFocus(to == LOOM_FOCUS_LAST ? FocusNavigationDirection::Previous : FocusNavigationDirection::Next, options) && !IsHeld();
     }
@@ -1652,10 +1658,26 @@ namespace loom
         return m_keys.FocusState() != FocusState::Unfocused;
     }
 
+    bool Presenter::Owns(winrt::Windows::Foundation::IInspectable const& element) const
+    {
+        return element && ((m_fields && m_fields->Owns(element)) || (m_contents && m_contents->Owns(element)));
+    }
+
+    bool Presenter::HoldsGuest() const
+    {
+        auto root = m_keys.XamlRoot();
+        return root && Owns(FocusManager::GetFocusedElement(root));
+    }
+
     bool Presenter::IsUnderPopup() const
     {
         auto root = m_keys.XamlRoot();
-        return root && VisualTreeHelper::GetOpenPopupsForXamlRoot(root).Size() != 0;
+        if (!root)
+        {
+            return false;
+        }
+        auto popups = VisualTreeHelper::GetOpenPopupsForXamlRoot(root);
+        return std::any_of(begin(popups), end(popups), [](auto const& popup) { return !popup.Child().template try_as<ToolTip>(); });
     }
 
     void Presenter::Focus(LoomId item)
@@ -1862,9 +1884,10 @@ namespace loom
 
     void Presenter::Edited(LoomId item, bool has)
     {
-        if (has && std::exchange(m_strays, false))
+        if (auto enters = std::exchange(m_strays, LOOM_FOCUS_NONE); has && enters != LOOM_FOCUS_NONE && HoldsGuest())
         {
             TakeKeys();
+            m_enters = enters;
             return;
         }
         if (has)
@@ -1875,9 +1898,7 @@ namespace loom
         }
         else if (m_editing == item)
         {
-            auto root = Host().XamlRoot();
-            auto now = root ? FocusManager::GetFocusedElement(root) : nullptr;
-            if (now && m_fields && (m_fields->Owns(now) || (m_contents && m_contents->Owns(now))))
+            if (HoldsGuest())
             {
                 return;
             }
