@@ -80,7 +80,17 @@ impl Layout {
         self.lookup(e, p).unwrap_or_else(|| Answer::of(0.0, 0.0))
     }
 
-    fn lookup(&self, e: u32, p: Size) -> Option<Answer> {
+    fn lookup(&mut self, e: u32, p: Size) -> Option<Answer> {
+        let at = self.kept(e, p)?;
+        let n = &mut self.nodes[e as usize];
+        let entry = n.cache[at];
+        if entry.p.w == INF {
+            n.asked |= 1 << at;
+        }
+        Some(entry.a)
+    }
+
+    fn kept(&self, e: u32, p: Size) -> Option<usize> {
         let n = &self.nodes[e as usize];
         let s = &self.shapes[n.shape as usize];
         let fixed_w = s.width.is_some_and(f64::is_finite);
@@ -89,38 +99,31 @@ impl Layout {
         let natural = n.kind == NodeKind::Text && s.width.is_none() && s.max_width.is_none() && !boxed;
         let free_h =
             n.kind == NodeKind::Text && s.height.is_none() && s.max_height.is_none() && s.aspect.is_none() && !boxed;
-        for entry in &n.cache[..n.cached as usize] {
-            let m = entry.p;
-            if m == p {
-                return Some(entry.a);
-            }
-            if !boxed && (m.w == p.w || fixed_w) && (m.h == p.h || fixed_h) {
-                return Some(entry.a);
-            }
-            if natural && m.w == INF && p.w >= entry.a.w && (m.h == p.h || free_h) {
-                return Some(entry.a);
-            }
-            if free_h && m.w == p.w {
-                return Some(entry.a);
-            }
-        }
-        None
+        n.cache[..n.cached as usize].iter().position(|&Entry { p: m, a }| {
+            m == p
+                || !boxed && (m.w == p.w || fixed_w) && (m.h == p.h || fixed_h)
+                || natural && m.w == INF && p.w >= a.w && (m.h == p.h || free_h)
+                || free_h && m.w == p.w
+        })
     }
 
     fn remember(&mut self, e: u32, p: Size, a: Answer) {
+        let tick = self.tick;
         let n = &mut self.nodes[e as usize];
         if let Some(entry) = n.cache[..n.cached as usize].iter_mut().find(|x| x.p == p) {
             entry.a = a;
             return;
         }
-        if (n.cached as usize) < CACHED {
-            n.cache[n.cached as usize] = Entry { p, a };
+        let at = if (n.cached as usize) < CACHED {
             n.cached += 1;
+            n.cached as usize - 1
         } else {
             n.overflow = true;
-            n.cache[n.next as usize] = Entry { p, a };
-            n.next = (n.next + 1) % CACHED as u8;
-        }
+            n.make_room(tick)
+        };
+        n.cache[at] = Entry { p, a };
+        n.spared &= !(1 << at);
+        n.asked = n.asked & !(1 << at) | u8::from(p.w == INF) << at;
     }
 
     pub(super) fn drive(&mut self, env: &mut Env) {

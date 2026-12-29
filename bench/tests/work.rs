@@ -171,6 +171,49 @@ component Page {
 }
 
 #[test]
+fn a_wider_page_keeps_the_natural_sizes_of_its_items() {
+    let source = r#"
+component Page {
+    ScrollView {
+        VStack(spacing: 8) {
+            for i in range(20) {
+                HStack(spacing: 8) {
+                    VStack(spacing: 2) {
+                        Text("Setting \(i)")
+                        Text("What it does")
+                    }
+                    Spacer()
+                    HStack(spacing: 4) {
+                        Text("On")
+                        Text("›")
+                    }
+                }
+            }
+        }
+    }
+}
+"#;
+    let options = next::Options { component: Some("Page"), ..next::Options::default() };
+    let document = next::compile(source, &options).unwrap().document;
+    for scale in [1.0, 1.5] {
+        let mut view = View::with_host(Arc::new(Logic::prepare(&document)), document.clone(), Box::new(NoHost));
+        view.set_theme(Theme::default());
+        view.resize(400.0, 800.0, scale);
+        view.update(1.0);
+        let steps: Vec<u64> = (1..=12)
+            .map(|step| {
+                let before = view.work();
+                view.resize(400.0 + f64::from(step) / scale, 800.0, scale);
+                view.update(1.0);
+                assert_eq!(view.work().texts, before.texts, "step {step} at {scale}");
+                view.work().measured - before.measured
+            })
+            .collect();
+        assert_eq!(steps[1..], [164; 11], "at {scale}");
+    }
+}
+
+#[test]
 fn an_update_with_nothing_to_do_does_no_work_whatever_the_page() {
     for rows in [10, 1000] {
         let mut view = settled(rows);

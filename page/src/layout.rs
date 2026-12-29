@@ -272,6 +272,8 @@ struct Node {
     cached: u8,
     overflow: bool,
     next: u8,
+    asked: u8,
+    spared: u8,
     frame: Rect,
     laid: Size,
     shown: Rect,
@@ -283,7 +285,7 @@ struct Node {
     subtree: bool,
     placed: bool,
     tick: u32,
-    marks: u8,
+    marks: u16,
     saved: u32,
     scroll: u32,
     listed: bool,
@@ -292,14 +294,15 @@ struct Node {
     row: u64,
 }
 
-const SEEN: u8 = 1;
-const FRESH: u8 = 2;
-const MARKED: u8 = 4;
-const CHECKED: u8 = 8;
-const MOVED: u8 = 16;
-const RETEXT: u8 = 32;
-const HELD: u8 = 64;
-const FRAMED: u8 = 128;
+const SEEN: u16 = 1;
+const FRESH: u16 = 2;
+const MARKED: u16 = 4;
+const CHECKED: u16 = 8;
+const MOVED: u16 = 16;
+const RETEXT: u16 = 32;
+const HELD: u16 = 64;
+const FRAMED: u16 = 128;
+const REPLACED: u16 = 256;
 
 const TRANSPARENT: u8 = 1;
 const RIGHT_TO_LEFT: u8 = 2;
@@ -317,11 +320,23 @@ impl Node {
         self.bits = if right_to_left { self.bits | RIGHT_TO_LEFT } else { self.bits & !RIGHT_TO_LEFT };
     }
 
-    fn has(&self, tick: u32, mark: u8) -> bool {
+    fn make_room(&mut self, tick: u32) -> usize {
+        if !self.has(tick, REPLACED) {
+            self.set(tick, REPLACED);
+            self.spared = std::mem::take(&mut self.asked);
+        }
+        let next = self.next as usize;
+        let spared = self.spared | self.asked;
+        let at = (next..next + CACHED).map(|k| k % CACHED).find(|k| spared & 1 << k == 0).unwrap_or(next);
+        self.next = ((at + 1) % CACHED) as u8;
+        at
+    }
+
+    fn has(&self, tick: u32, mark: u16) -> bool {
         self.tick == tick && self.marks & mark != 0
     }
 
-    fn set(&mut self, tick: u32, mark: u8) {
+    fn set(&mut self, tick: u32, mark: u16) {
         if self.tick != tick {
             self.tick = tick;
             self.marks = 0;
@@ -379,6 +394,8 @@ impl Default for Node {
             cached: 0,
             overflow: false,
             next: 0,
+            asked: 0,
+            spared: 0,
             frame: Rect::default(),
             laid: Size { w: f64::NAN, h: f64::NAN },
             shown: Rect::default(),
