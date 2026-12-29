@@ -47,12 +47,18 @@ fn documents() -> Vec<(PathBuf, Document)> {
             documents.push((path, compiled.document));
         }
     }
-    for folder in ["runtime", "drawing_edges"] {
-        for path in loom_files(&root().join("compiler/older").join(folder)) {
+    for folder in [
+        "compiler/older/runtime",
+        "compiler/older/drawing_edges",
+        "interpreter/compiled/edge",
+        "interpreter/compiled/swift",
+    ] {
+        for path in loom_files(&root().join(folder)) {
             let document = file::read(&fs::read(path.with_extension("page")).unwrap()).unwrap();
             documents.push((path, document));
         }
     }
+    assert!(documents.len() >= 95, "{} pages", documents.len());
     documents
 }
 
@@ -235,7 +241,6 @@ fn every_page_is_on_whole_pixels_at_every_scale() {
             check(&name, &view(document, 400.0, scale), scale, &mut failures);
         }
     }
-    assert!(documents.len() > 60, "{} pages", documents.len());
     assert!(failures.is_empty(), "{} failures:\n{}", failures.len(), failures[..failures.len().min(400)].join("\n"));
 }
 

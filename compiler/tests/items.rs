@@ -141,12 +141,19 @@ fn documents() -> Vec<(PathBuf, Document)> {
             documents.push((path, compiled.document));
         }
     }
-    for folder in ["runtime", "drawing_edges", "drawing_fuzz"] {
-        for path in loom_files(&root().join("compiler/older").join(folder)) {
+    for folder in [
+        "compiler/older/runtime",
+        "compiler/older/drawing_edges",
+        "compiler/older/drawing_fuzz",
+        "interpreter/compiled/edge",
+        "interpreter/compiled/swift",
+    ] {
+        for path in loom_files(&root().join(folder)) {
             let document = file::read(&fs::read(path.with_extension("page")).unwrap()).unwrap();
             documents.push((path, document));
         }
     }
+    assert!(documents.len() >= 100, "{} pages", documents.len());
     documents
 }
 
