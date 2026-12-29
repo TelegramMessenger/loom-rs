@@ -1,19 +1,30 @@
-title "Call"
-import api
-state key = "a"
-state shown = nil
-state count = 1
+// converted
+extern string apples, plain, greeting
 
-on look() {
-    shown = api.lookup(key)
-    api.send(api.lookup("x"))
+type Found { name: string, size: int }
+
+extern library api {
+    func lookup(key: string) -> Found
+    action send(found: Found)
 }
-on rename(k) { key = k }
-on many(n) { count = n }
 
-VStack {
-    Text("\(shown)")
-    Text(l10n("Hello, %@ and %@", key, count))
-    Text(l10nPlural("apples", count, key))
-    Text(l10n("plain"))
+component Call {
+    state key = "a"
+    state shown = Found(name: "", size: 0)
+    state count = 1
+
+    public func look() {
+        shown = api.lookup(key)
+        api.send(api.lookup("x"))
+    }
+
+    public func rename(k: string) { key = k }
+    public func many(n: int) { count = n }
+
+    VStack(spacing: 8, alignment: .center) {
+        Text("\(shown.name) \(shown.size)")
+        Text(l10n("greeting", key, count))
+        Text(l10n("apples", count: count, key))
+        Text(l10n("plain"))
+    }.justify(.center)
 }

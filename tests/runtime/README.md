@@ -1,6 +1,6 @@
 # Scenarios
 
-A scenario is a page and the things that happen to it, one per line. A test runs each one through the engine and compares the results with Swift Loom's, which are in `answers`.
+A scenario is a page and the things that happen to it, one per line. A test runs each one through the engine and compares the results with those in `answers`. Most came from Swift Loom, which can't read the pages of the new language: a change to them is checked by hand. A scenario whose name starts with `old-` has a page in the old language, for what the new one can't say.
 
 ```
 page tests/runtime/pages/await.loom
@@ -15,11 +15,12 @@ Paths are from the top of the repository. Values are JSON: a number with a point
 | --- | --- |
 | `page <path>` | The page. |
 | `prelude <path>` | A prelude to compile it with. |
+| `older <property> {"<id>": <value>, …}` | The items with these `.id`s have a property as older compiled pages have it, also in place of the page's own. `"$name"` is a binding to that state. |
 | `size <width> <height>` | The size of the view. Before the first step it is the size the page starts with; after, the view is resized. |
 | `returns <function> <value>` | What one of the app's functions that answer at once returns. Others return `null`. |
 | `send <handler> [<arguments>]` | The app sends an event. |
 | `tap <id>` | The user taps the item with that `.id`. |
-| `move <id> <index>` | The row of a loop with `.onMove` that holds the item with that `.id` moves to that index, as a finished drag does: the rows reorder and the block runs with `from` and `to`. |
+| `move <id> <index>` | The row of a loop with `.onMove` that holds the item with that `.id` moves to that index, as a finished drag does: the rows reorder and the block runs with the key of the row and of the one it now stands before. |
 | `set <state> <value>` | The app sets a state slot. |
 | `time <seconds>` | Time passes: timers, `time.sleep` and the time sources run in the order they are due. |
 | `wait <seconds>` | The same, for an `await` timeout. Swift's timeouts don't follow its clock, so its harness waits that long. |
@@ -56,17 +57,6 @@ After loading and after each line, the page updates, and the answer lists:
 
 Doubles are written as their bits, so that they compare exactly. Swift's timer handles contain a random UUID, so its harness numbers them in the order they appear.
 
-## Running Swift
-
-On the Mac, with a copy of Swift Loom at the pinned commit:
-
-```sh
-cd bench/swift && LOOM_SWIFT=/path/to/loom swift build --product loom-runtime && cd ../..
-bench/swift/.build/debug/loom-runtime . tests/runtime/answers tests/runtime/*.scenario
-```
-
-It is a debug build, because it reads the runtime's elements through `@testable import`.
-
 ## Layout
 
 The scenarios in `tests/layout` have a `size`, and their answers give every item's frame instead of its properties: `x y width height`, from the top left of the page, to three decimals. Both sides measure text the same way, so that the frames compare:
@@ -77,8 +67,4 @@ The scenarios in `tests/layout` have a `size`, and their answers give every item
 - The first baseline is the font size from the top.
 - An image is 4 more than the font size on each side.
 
-The runtime's answers are in `tests/runtime/answers`, and the layout's in `tests/layout/answers`. The Swift harness writes either, by the scenario's `size`:
-
-```sh
-bench/swift/.build/debug/loom-runtime . tests/layout/answers tests/layout/*.scenario
-```
+The runtime's answers are in `tests/runtime/answers`, and the layout's in `tests/layout/answers`.

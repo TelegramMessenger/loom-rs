@@ -284,7 +284,7 @@ fn a_reader_s_actions_do_what_a_key_or_a_click_does() {
             continue;
         }
         println!("{}", path.display());
-        let source = fs::read_to_string(path).unwrap().replace(", role: \"knob\"", "");
+        let source = fs::read_to_string(path).unwrap();
         let page = Page::open(&source, SIZE);
         let all: Vec<_> = entries(&page).iter().map(offers).enumerate().collect();
         for (at, what) in all.into_iter().flat_map(|(at, acts)| acts.into_iter().map(move |a| (at, a))) {

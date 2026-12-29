@@ -1,0 +1,2 @@
+page tests/runtime/pages/old-text.loom
+send go

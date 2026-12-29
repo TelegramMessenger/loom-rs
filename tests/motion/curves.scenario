@@ -1,3 +1,4 @@
 page tests/motion/pages/curves.loom
+older animation {"true": true, "clamped": {"duration": 0.5, "curve": "cubic-bezier(2, -20, 0.5, 1)"}, "long": {"duration": 20}, "physical": {"stiffness": 300, "damping": 10}, "critical": {"stiffness": 300, "mass": 2}, "heavy": {"stiffness": 100, "damping": 60}, "played": {"stiffness": 300, "damping": 10, "springDuration": 0.5, "duration": 0.3}, "named spring": {"duration": 0.3, "curve": "spring"}}
 size 400 800
 set on true

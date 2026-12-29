@@ -1,0 +1,19 @@
+title "Call"
+import api
+state key = "a"
+state shown = nil
+state count = 1
+
+on look() {
+    shown = api.lookup(key)
+    api.send(api.lookup("x"))
+}
+on rename(k) { key = k }
+on many(n) { count = n }
+
+VStack {
+    Text("\(shown)")
+    Text(l10n("Hello, %@ and %@", key, count))
+    Text(l10nPlural("apples", count, key))
+    Text(l10n("plain"))
+}

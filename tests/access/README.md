@@ -1,6 +1,6 @@
 # Keyboard and screen reader scenarios
 
-Pages and what a user does to them with keys, clicks and a screen reader. `answers` has what Swift Loom does with each step, at the pinned commit. `differences` has where the engine does otherwise, with only the lines that differ, and `compiler/tests/keyboard` plays the scenarios and checks that nothing else differs. `LOOM_ACCESS_WRITE=1` writes the differences again. The format is the one of [`tests/runtime`](../runtime/README.md), with these lines:
+Pages and what a user does to them with keys, clicks and a screen reader. `answers` has what Swift Loom did with each step, on the same pages in the old language. `differences` has where the engine does otherwise, or where the page can't say the same any more, with only the lines that differ, and `compiler/tests/keyboard` plays the scenarios and checks that nothing else differs. `LOOM_ACCESS_WRITE=1` writes the differences again. The format is the one of [`tests/runtime`](../runtime/README.md), with these lines:
 
 | Line | What happens |
 | --- | --- |
@@ -22,13 +22,8 @@ After loading and after each line:
 - `scroll` and the new position of a list that moved.
 - What VoiceOver is given, when it changed: for each element its role, label, value, help, state and, in brackets, what can be done to it.
 
+In `rows`, Tab goes past `quiet` now, which only a click left alone before, so the steps after it are one stop ahead of the answers. In `fields`, the page isn't told of a Tab that moves the keyboard.
+
+The log in `keys` and `shortcuts` is written as the page writes it now: a key by its name, and nothing for a key that is let go or while `pass` is on.
+
 VoiceOver itself isn't running, so `role: "sensitive"` and `secretText` are left out, as Swift does without it.
-
-## Running Swift
-
-On the Mac, logged in to the desktop, with a copy of Swift Loom at the pinned commit. No window is shown.
-
-```sh
-cd bench/swift && LOOM_SWIFT=/path/to/loom swift build --product loom-access && cd ../..
-for s in tests/access/*.scenario; do bench/swift/.build/debug/loom-access . tests/access/answers $s; done
-```

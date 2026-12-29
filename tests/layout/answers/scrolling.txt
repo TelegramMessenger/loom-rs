@@ -1,7 +1,7 @@
 -- load
 state count = 20
 state page = 0
-16 vstack: 0 0 400 1200
+17 vstack: 0 0 400 1200
   3 scroll: 0 244 400 200 @ 0 476
     2 vstack: 0 244 48 476
       1 forEach
@@ -88,56 +88,57 @@ state page = 0
           4 rect: 612 444 30 30
         row key 19
           4 rect: 646 444 30 30
-  10 list: 0 484 400 422
-    9 forEach
-      row key 0
-        8 text: 0 484 400 19.2
-      row key 1
-        8 text: 0 505.2 400 19.2
-      row key 2
-        8 text: 0 526.4 400 19.2
-      row key 3
-        8 text: 0 547.6 400 19.2
-      row key 4
-        8 text: 0 568.8 400 19.2
-      row key 5
-        8 text: 0 590 400 19.2
-      row key 6
-        8 text: 0 611.2 400 19.2
-      row key 7
-        8 text: 0 632.4 400 19.2
-      row key 8
-        8 text: 0 653.6 400 19.2
-      row key 9
-        8 text: 0 674.8 400 19.2
-      row key 10
-        8 text: 0 696 400 19.2
-      row key 11
-        8 text: 0 717.2 400 19.2
-      row key 12
-        8 text: 0 738.4 400 19.2
-      row key 13
-        8 text: 0 759.6 400 19.2
-      row key 14
-        8 text: 0 780.8 400 19.2
-      row key 15
-        8 text: 0 802 400 19.2
-      row key 16
-        8 text: 0 823.2 400 19.2
-      row key 17
-        8 text: 0 844.4 400 19.2
-      row key 18
-        8 text: 0 865.6 400 19.2
-      row key 19
-        8 text: 0 886.8 400 19.2
-  15 hscroll: 0 906 400 50 @ 0 1600
-    11 text: 0 906 400 50
-    12 text: 400 906 400 50
+  11 scroll: 0 484 400 422 @ 0 422
+    10 list: 0 484 400 422
+      9 forEach
+        row key 0
+          8 text: 0 484 400 19.2
+        row key 1
+          8 text: 0 505.2 400 19.2
+        row key 2
+          8 text: 0 526.4 400 19.2
+        row key 3
+          8 text: 0 547.6 400 19.2
+        row key 4
+          8 text: 0 568.8 400 19.2
+        row key 5
+          8 text: 0 590 400 19.2
+        row key 6
+          8 text: 0 611.2 400 19.2
+        row key 7
+          8 text: 0 632.4 400 19.2
+        row key 8
+          8 text: 0 653.6 400 19.2
+        row key 9
+          8 text: 0 674.8 400 19.2
+        row key 10
+          8 text: 0 696 400 19.2
+        row key 11
+          8 text: 0 717.2 400 19.2
+        row key 12
+          8 text: 0 738.4 400 19.2
+        row key 13
+          8 text: 0 759.6 400 19.2
+        row key 14
+          8 text: 0 780.8 400 19.2
+        row key 15
+          8 text: 0 802 400 19.2
+        row key 16
+          8 text: 0 823.2 400 19.2
+        row key 17
+          8 text: 0 844.4 400 19.2
+        row key 18
+          8 text: 0 865.6 400 19.2
+        row key 19
+          8 text: 0 886.8 400 19.2
+  16 hscroll: 0 906 400 50 @ 0 1600
+    12 text: 0 906 400 50
     13 text: 400 906 400 50
     14 text: 400 906 400 50
+    15 text: 400 906 400 50
 -- set count 3
 state count = 3
-16 vstack: 0 0 400 1200
+17 vstack: 0 0 400 1200
   3 scroll: 0 424 400 200 @ 0 68
     2 vstack: 0 424 40 68
       1 forEach
@@ -156,22 +157,23 @@ state count = 3
           4 rect: 34 624 30 30
         row key 2
           4 rect: 68 624 30 30
-  10 list: 0 664 400 61.6
-    9 forEach
-      row key 0
-        8 text: 0 664 400 19.2
-      row key 1
-        8 text: 0 685.2 400 19.2
-      row key 2
-        8 text: 0 706.4 400 19.2
-  15 hscroll: 0 725.6 400 50 @ 0 1600
-    11 text: 0 725.6 400 50
-    12 text: 400 725.6 400 50
+  11 scroll: 0 664 400 61.6 @ 0 61.6
+    10 list: 0 664 400 61.6
+      9 forEach
+        row key 0
+          8 text: 0 664 400 19.2
+        row key 1
+          8 text: 0 685.2 400 19.2
+        row key 2
+          8 text: 0 706.4 400 19.2
+  16 hscroll: 0 725.6 400 50 @ 0 1600
+    12 text: 0 725.6 400 50
     13 text: 400 725.6 400 50
     14 text: 400 725.6 400 50
+    15 text: 400 725.6 400 50
 -- set page 2
 state page = 2
-16 vstack: 0 0 400 1200
+17 vstack: 0 0 400 1200
   3 scroll: 0 424 400 200 @ 0 68
     2 vstack: 0 424 40 68
       1 forEach
@@ -190,22 +192,23 @@ state page = 2
           4 rect: 34 624 30 30
         row key 2
           4 rect: 68 624 30 30
-  10 list: 0 664 400 61.6
-    9 forEach
-      row key 0
-        8 text: 0 664 400 19.2
-      row key 1
-        8 text: 0 685.2 400 19.2
-      row key 2
-        8 text: 0 706.4 400 19.2
-  15 hscroll: 0 725.6 400 50 @ 800 1600
-    11 text: 400 725.6 400 50
+  11 scroll: 0 664 400 61.6 @ 0 61.6
+    10 list: 0 664 400 61.6
+      9 forEach
+        row key 0
+          8 text: 0 664 400 19.2
+        row key 1
+          8 text: 0 685.2 400 19.2
+        row key 2
+          8 text: 0 706.4 400 19.2
+  16 hscroll: 0 725.6 400 50 @ 800 1600
     12 text: 400 725.6 400 50
-    13 text: 800 725.6 400 50
-    14 text: 1200 725.6 400 50
+    13 text: 400 725.6 400 50
+    14 text: 800 725.6 400 50
+    15 text: 1200 725.6 400 50
 -- set count 30
 state count = 30
-16 vstack: 0 0 400 1200
+17 vstack: 0 0 400 1200
   3 scroll: 0 137 400 200 @ 0 716
     2 vstack: 0 137 48 716
       1 forEach
@@ -332,70 +335,71 @@ state count = 30
           4 rect: 952 337 30 30
         row key 29
           4 rect: 986 337 30 30
-  10 list: 0 377 400 634
-    9 forEach
-      row key 0
-        8 text: 0 377 400 19.2
-      row key 1
-        8 text: 0 398.2 400 19.2
-      row key 2
-        8 text: 0 419.4 400 19.2
-      row key 3
-        8 text: 0 440.6 400 19.2
-      row key 4
-        8 text: 0 461.8 400 19.2
-      row key 5
-        8 text: 0 483 400 19.2
-      row key 6
-        8 text: 0 504.2 400 19.2
-      row key 7
-        8 text: 0 525.4 400 19.2
-      row key 8
-        8 text: 0 546.6 400 19.2
-      row key 9
-        8 text: 0 567.8 400 19.2
-      row key 10
-        8 text: 0 589 400 19.2
-      row key 11
-        8 text: 0 610.2 400 19.2
-      row key 12
-        8 text: 0 631.4 400 19.2
-      row key 13
-        8 text: 0 652.6 400 19.2
-      row key 14
-        8 text: 0 673.8 400 19.2
-      row key 15
-        8 text: 0 695 400 19.2
-      row key 16
-        8 text: 0 716.2 400 19.2
-      row key 17
-        8 text: 0 737.4 400 19.2
-      row key 18
-        8 text: 0 758.6 400 19.2
-      row key 19
-        8 text: 0 779.8 400 19.2
-      row key 20
-        8 text: 0 801 400 19.2
-      row key 21
-        8 text: 0 822.2 400 19.2
-      row key 22
-        8 text: 0 843.4 400 19.2
-      row key 23
-        8 text: 0 864.6 400 19.2
-      row key 24
-        8 text: 0 885.8 400 19.2
-      row key 25
-        8 text: 0 907 400 19.2
-      row key 26
-        8 text: 0 928.2 400 19.2
-      row key 27
-        8 text: 0 949.4 400 19.2
-      row key 28
-        8 text: 0 970.6 400 19.2
-      row key 29
-        8 text: 0 991.8 400 19.2
-  15 hscroll: 0 1011 400 50 @ 800 1600
-    11 text: 400 1011 400 50
+  11 scroll: 0 377 400 634 @ 0 634
+    10 list: 0 377 400 634
+      9 forEach
+        row key 0
+          8 text: 0 377 400 19.2
+        row key 1
+          8 text: 0 398.2 400 19.2
+        row key 2
+          8 text: 0 419.4 400 19.2
+        row key 3
+          8 text: 0 440.6 400 19.2
+        row key 4
+          8 text: 0 461.8 400 19.2
+        row key 5
+          8 text: 0 483 400 19.2
+        row key 6
+          8 text: 0 504.2 400 19.2
+        row key 7
+          8 text: 0 525.4 400 19.2
+        row key 8
+          8 text: 0 546.6 400 19.2
+        row key 9
+          8 text: 0 567.8 400 19.2
+        row key 10
+          8 text: 0 589 400 19.2
+        row key 11
+          8 text: 0 610.2 400 19.2
+        row key 12
+          8 text: 0 631.4 400 19.2
+        row key 13
+          8 text: 0 652.6 400 19.2
+        row key 14
+          8 text: 0 673.8 400 19.2
+        row key 15
+          8 text: 0 695 400 19.2
+        row key 16
+          8 text: 0 716.2 400 19.2
+        row key 17
+          8 text: 0 737.4 400 19.2
+        row key 18
+          8 text: 0 758.6 400 19.2
+        row key 19
+          8 text: 0 779.8 400 19.2
+        row key 20
+          8 text: 0 801 400 19.2
+        row key 21
+          8 text: 0 822.2 400 19.2
+        row key 22
+          8 text: 0 843.4 400 19.2
+        row key 23
+          8 text: 0 864.6 400 19.2
+        row key 24
+          8 text: 0 885.8 400 19.2
+        row key 25
+          8 text: 0 907 400 19.2
+        row key 26
+          8 text: 0 928.2 400 19.2
+        row key 27
+          8 text: 0 949.4 400 19.2
+        row key 28
+          8 text: 0 970.6 400 19.2
+        row key 29
+          8 text: 0 991.8 400 19.2
+  16 hscroll: 0 1011 400 50 @ 800 1600
     12 text: 400 1011 400 50
-    13 text: 800 1011 400 50
-    14 text: 1200 1011 400 50
+    13 text: 400 1011 400 50
+    14 text: 800 1011 400 50
+    15 text: 1200 1011 400 50

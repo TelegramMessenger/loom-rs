@@ -1,65 +1,110 @@
 -- load
-state result = null
+state result = []
 state log = []
-state error = null
-1 vstack
-  0 text: text=" [] "
+state error = ""
+5 vstack: spacing=8 align="center" justify="center"
+  0 text: text=" 0 "
+  2 button: fontSize=13 fontWeight="medium" foreground="accentText" paddingH=12 paddingV=6 background="accent" cornerRadius=8 pressScale=d3fef0a3d70a3d70a cursor="pointingHand" onTap=action 15 id="once"
+    1 text: text="Once" lineLimit=1
+  4 button: fontSize=13 fontWeight="medium" foreground="accentText" paddingH=12 paddingV=6 background="accent" cornerRadius=8 pressScale=d3fef0a3d70a3d70a cursor="pointingHand" onTap=action 17 id="nap"
+    3 text: text="Nap" lineLimit=1
 -- send load [1]
 await api.fetch #1 [1]
 -- answer api.fetch 10
 await api.fetch #2 [11]
-state result = 10
-1 vstack
-  0 text: text="10 [] "
+state result = [10]
+5 vstack: spacing=8 align="center" justify="center"
+  0 text: text="10 0 "
+  2 button: fontSize=13 fontWeight="medium" foreground="accentText" paddingH=12 paddingV=6 background="accent" cornerRadius=8 pressScale=d3fef0a3d70a3d70a cursor="pointingHand" onTap=action 15 id="once"
+    1 text: text="Once" lineLimit=1
+  4 button: fontSize=13 fontWeight="medium" foreground="accentText" paddingH=12 paddingV=6 background="accent" cornerRadius=8 pressScale=d3fef0a3d70a3d70a cursor="pointingHand" onTap=action 17 id="nap"
+    3 text: text="Nap" lineLimit=1
 -- answer api.fetch 20
 state log = [[10 20]]
-1 vstack
-  0 text: text="10 [[10, 20]] "
+5 vstack: spacing=8 align="center" justify="center"
+  0 text: text="10 1 "
+  2 button: fontSize=13 fontWeight="medium" foreground="accentText" paddingH=12 paddingV=6 background="accent" cornerRadius=8 pressScale=d3fef0a3d70a3d70a cursor="pointingHand" onTap=action 15 id="once"
+    1 text: text="Once" lineLimit=1
+  4 button: fontSize=13 fontWeight="medium" foreground="accentText" paddingH=12 paddingV=6 background="accent" cornerRadius=8 pressScale=d3fef0a3d70a3d70a cursor="pointingHand" onTap=action 17 id="nap"
+    3 text: text="Nap" lineLimit=1
 -- send guarded [2]
 await api.fetch #3 [2]
 -- fail api.fetch "offline"
 state error = "offline"
-1 vstack
-  0 text: text="10 [[10, 20]] offline"
+5 vstack: spacing=8 align="center" justify="center"
+  0 text: text="10 1 offline"
+  2 button: fontSize=13 fontWeight="medium" foreground="accentText" paddingH=12 paddingV=6 background="accent" cornerRadius=8 pressScale=d3fef0a3d70a3d70a cursor="pointingHand" onTap=action 15 id="once"
+    1 text: text="Once" lineLimit=1
+  4 button: fontSize=13 fontWeight="medium" foreground="accentText" paddingH=12 paddingV=6 background="accent" cornerRadius=8 pressScale=d3fef0a3d70a3d70a cursor="pointingHand" onTap=action 17 id="nap"
+    3 text: text="Nap" lineLimit=1
 -- send both
 await api.fetch #4 [1]
 await api.fetch #5 [2]
--- answer api.fetch "a"
--- answer api.fetch "b"
-state result = ["a" "b"]
-1 vstack
-  0 text: text="[a, b] [[10, 20]] offline"
--- send first
+-- answer api.fetch 31
+-- answer api.fetch 32
+state result = [31 32]
+5 vstack: spacing=8 align="center" justify="center"
+  0 text: text="31, 32 1 offline"
+  2 button: fontSize=13 fontWeight="medium" foreground="accentText" paddingH=12 paddingV=6 background="accent" cornerRadius=8 pressScale=d3fef0a3d70a3d70a cursor="pointingHand" onTap=action 15 id="once"
+    1 text: text="Once" lineLimit=1
+  4 button: fontSize=13 fontWeight="medium" foreground="accentText" paddingH=12 paddingV=6 background="accent" cornerRadius=8 pressScale=d3fef0a3d70a3d70a cursor="pointingHand" onTap=action 17 id="nap"
+    3 text: text="Nap" lineLimit=1
+-- send either
 await api.fetch #6 [1]
 await api.fetch #7 [2]
--- answer api.fetch#7 "second"
+-- answer api.fetch#7 42
 cancel api.fetch #6
-state result = "second"
-1 vstack
-  0 text: text="second [[10, 20]] offline"
--- answer api.fetch "late"
--- send once [1]
+state result = [42]
+5 vstack: spacing=8 align="center" justify="center"
+  0 text: text="42 1 offline"
+  2 button: fontSize=13 fontWeight="medium" foreground="accentText" paddingH=12 paddingV=6 background="accent" cornerRadius=8 pressScale=d3fef0a3d70a3d70a cursor="pointingHand" onTap=action 15 id="once"
+    1 text: text="Once" lineLimit=1
+  4 button: fontSize=13 fontWeight="medium" foreground="accentText" paddingH=12 paddingV=6 background="accent" cornerRadius=8 pressScale=d3fef0a3d70a3d70a cursor="pointingHand" onTap=action 17 id="nap"
+    3 text: text="Nap" lineLimit=1
+-- answer api.fetch 41
+-- tap once
 await api.fetch #8 [1]
--- send once [2]
+-- tap once
 -- answer api.fetch 5
-state log = [[10 20] 5]
-1 vstack
-  0 text: text="second [[10, 20], 5] offline"
--- send once [3]
-await api.fetch #9 [3]
+state log = [[10 20] [5]]
+5 vstack: spacing=8 align="center" justify="center"
+  0 text: text="42 2 offline"
+  2 button: fontSize=13 fontWeight="medium" foreground="accentText" paddingH=12 paddingV=6 background="accent" cornerRadius=8 pressScale=d3fef0a3d70a3d70a cursor="pointingHand" onTap=action 15 id="once"
+    1 text: text="Once" lineLimit=1
+  4 button: fontSize=13 fontWeight="medium" foreground="accentText" paddingH=12 paddingV=6 background="accent" cornerRadius=8 pressScale=d3fef0a3d70a3d70a cursor="pointingHand" onTap=action 17 id="nap"
+    3 text: text="Nap" lineLimit=1
+-- tap once
+await api.fetch #9 [1]
 -- answer api.fetch 6
-state log = [[10 20] 5 6]
-1 vstack
-  0 text: text="second [[10, 20], 5, 6] offline"
--- send nap
+state log = [[10 20] [5] [6]]
+5 vstack: spacing=8 align="center" justify="center"
+  0 text: text="42 3 offline"
+  2 button: fontSize=13 fontWeight="medium" foreground="accentText" paddingH=12 paddingV=6 background="accent" cornerRadius=8 pressScale=d3fef0a3d70a3d70a cursor="pointingHand" onTap=action 15 id="once"
+    1 text: text="Once" lineLimit=1
+  4 button: fontSize=13 fontWeight="medium" foreground="accentText" paddingH=12 paddingV=6 background="accent" cornerRadius=8 pressScale=d3fef0a3d70a3d70a cursor="pointingHand" onTap=action 17 id="nap"
+    3 text: text="Nap" lineLimit=1
+-- tap nap
 -- time 0.4
 -- time 0.2
-state log = [[10 20] 5 6 true]
-1 vstack
-  0 text: text="second [[10, 20], 5, 6, true] offline"
--- send nap
--- send stop
--- time 1
+state log = [[10 20] [5] [6] []]
+5 vstack: spacing=8 align="center" justify="center"
+  0 text: text="42 4 offline"
+  2 button: fontSize=13 fontWeight="medium" foreground="accentText" paddingH=12 paddingV=6 background="accent" cornerRadius=8 pressScale=d3fef0a3d70a3d70a cursor="pointingHand" onTap=action 15 id="once"
+    1 text: text="Once" lineLimit=1
+  4 button: fontSize=13 fontWeight="medium" foreground="accentText" paddingH=12 paddingV=6 background="accent" cornerRadius=8 pressScale=d3fef0a3d70a3d70a cursor="pointingHand" onTap=action 17 id="nap"
+    3 text: text="Nap" lineLimit=1
+-- tap nap
+-- time 0.3
+-- tap nap
+-- time 0.3
+-- time 0.3
+state log = [[10 20] [5] [6] [] []]
+5 vstack: spacing=8 align="center" justify="center"
+  0 text: text="42 5 offline"
+  2 button: fontSize=13 fontWeight="medium" foreground="accentText" paddingH=12 paddingV=6 background="accent" cornerRadius=8 pressScale=d3fef0a3d70a3d70a cursor="pointingHand" onTap=action 15 id="once"
+    1 text: text="Once" lineLimit=1
+  4 button: fontSize=13 fontWeight="medium" foreground="accentText" paddingH=12 paddingV=6 background="accent" cornerRadius=8 pressScale=d3fef0a3d70a3d70a cursor="pointingHand" onTap=action 17 id="nap"
+    3 text: text="Nap" lineLimit=1
 -- send ask
 await api.confirm #10 ["Delete?" "It goes"]
 -- answer api.confirm true
@@ -69,5 +114,9 @@ await api.fetch #11 [9]
 -- wait 0.1
 cancel api.fetch #11
 state error = "timeout"
-1 vstack
-  0 text: text="second [[10, 20], 5, 6, true] timeout"
+5 vstack: spacing=8 align="center" justify="center"
+  0 text: text="42 5 timeout"
+  2 button: fontSize=13 fontWeight="medium" foreground="accentText" paddingH=12 paddingV=6 background="accent" cornerRadius=8 pressScale=d3fef0a3d70a3d70a cursor="pointingHand" onTap=action 15 id="once"
+    1 text: text="Once" lineLimit=1
+  4 button: fontSize=13 fontWeight="medium" foreground="accentText" paddingH=12 paddingV=6 background="accent" cornerRadius=8 pressScale=d3fef0a3d70a3d70a cursor="pointingHand" onTap=action 17 id="nap"
+    3 text: text="Nap" lineLimit=1

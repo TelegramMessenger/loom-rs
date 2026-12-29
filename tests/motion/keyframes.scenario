@@ -1,3 +1,4 @@
 page tests/motion/pages/keyframes.loom
+older keyframes {"curves": {"x": [0, 10, 0, -10], "curves": ["easeIn", "linear", "easeOut"], "duration": 1}, "colour": {"background": ["#ff0000", "#00ff00"], "width": [40, 80], "duration": 1}}
 size 400 800
 tap shake

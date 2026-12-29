@@ -1,13 +1,15 @@
-title "Locals"
-state last = 0
-state reached = false
+// converted
+component Locals {
+    state last = 0
+    state reached = false
 
-on loop(n) {
-    for i in range(n) {
-        let v = i * 2
-        last = v
+    public func loop(n: int) {
+        for i in range(n) {
+            let v = i * 2
+            last = v
+        }
+        reached = true
     }
-    reached = true
-}
 
-VStack { Text("\(last) \(reached)") }
+    VStack(spacing: 8, alignment: .center) { Text("\(last) \(reached)") }.justify(.center)
+}

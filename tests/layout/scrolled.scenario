@@ -1,4 +1,6 @@
 page tests/layout/pages/scrolled.loom
+older text {"strip": "$tab", "centred": "$tab"}
+older justify {"centred": "center"}
 size 400 600
 set rows 30
 set top 40

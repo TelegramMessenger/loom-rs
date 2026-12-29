@@ -1,6 +1,7 @@
-title "Cycle"
-import time
-state a = 0 from time.tick(100, 0, b)
-state b = 0 from time.tick(100, 0, a)
+// converted
+component Cycle {
+    state a = 0 from time.tick(every: 0.1, limit: 0, restart: b)
+    state b = 0 from time.tick(every: 0.1, limit: 0, restart: a)
 
-VStack { Text("\(a) \(b)") }
+    VStack(spacing: 8, alignment: .center) { Text("\(a) \(b)") }.justify(.center)
+}

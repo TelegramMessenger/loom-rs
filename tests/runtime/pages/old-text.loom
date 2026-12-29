@@ -1,0 +1,19 @@
+title "Text"
+import text
+state digits = []
+state numbers = []
+state plain = []
+
+on go() {
+    for t in ["", "1,2a3 4-5", "5́ 6", "1️⃣9", "+1 (555) 010-9999", 42, nil] {
+        digits.append(text.digits(t))
+    }
+    for t in ["abc", "", "1,234", "00042", "5́78", "x9y", 7] {
+        numbers.append(text.number(t))
+    }
+    for t in ["Hello 123 #tag *star*", "Hi 😀🚀 world", "A❤️B👨‍👩‍👧‍👦C🇺🇸D", "1️⃣2#️⃣3©️4©5", "Привет 🌍", "Bot 🤖", "♥ ☺ ✈️", "🫠 melt", "ok👍🏽", "🏴󠁧󠁢󠁳󠁣󠁴󠁿!", "x⃗"] {
+        plain.append(text.withoutEmoji(t))
+    }
+}
+
+Text("\(count(plain))")

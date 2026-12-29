@@ -1,0 +1,52 @@
+title "Await"
+import api
+import time
+state result = nil
+state log = []
+state error = nil
+
+on load(id) {
+    let v = await api.fetch(id)
+    result = v
+    let w = await api.fetch(v + 1)
+    log.append([v, w])
+}
+on guarded(id) {
+    try {
+        let v = await api.fetch(id)
+        result = v
+    } catch e {
+        error = e
+    }
+}
+on both() {
+    let r = await all(api.fetch(1), api.fetch(2))
+    result = r
+}
+on first() {
+    let r = await race(api.fetch(1), api.fetch(2))
+    result = r
+}
+exclusive on once(id) {
+    let v = await api.fetch(id)
+    log.append(v)
+}
+on nap() {
+    let ok = await time.sleep(500)
+    log.append(ok)
+}
+on stop() { time.cancelAwaits() }
+on ask() {
+    let ok = await api.confirm("Delete?", "It goes")
+    if ok { api.send("deleted") }
+}
+on quick() {
+    try {
+        let v = await(timeout: 0.05) api.fetch(9)
+        result = v
+    } catch e {
+        error = e
+    }
+}
+
+VStack { Text("\(result) \(log) \(error)") }

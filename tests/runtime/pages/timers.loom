@@ -1,34 +1,40 @@
-title "Timers"
-state ticks = 0
-state log = []
-state handle = nil
-state saved = 0
-state pings = 0
+// converted
+component Timers {
+    state ticks = 0
+    state log: [string] = []
+    state handle: Timer? = nil
+    state saved = 0
+    state pings = 0
 
-on start() {
-    after(0.5) { log.append("after") }
-    handle = every(1) { ticks += 1 }
-}
-on stop() { handle.cancel() }
-on type(s) {
-    debounce("save", 0.3) {
-        saved += 1
-        log.append(s)
+    public func start() {
+        after(0.5) { log.append("after") }
+        handle = every(1) { ticks += 1 }
     }
-}
-on ping() {
-    throttle("ping", 1) { pings += 1 }
-}
-on later() {
-    let t = after(2) { log.append("never") }
-    t.cancel()
-    after(0) { log.append("zero") }
-}
-on chain() {
-    after(0.1) {
-        log.append("one")
-        after(0.1) { log.append("two") }
-    }
-}
 
-VStack { Text("\(ticks) \(saved) \(pings) \(log)") }
+    public func stop() { if let handle { handle.cancel() } }
+
+    public func type(s: string) {
+        debounce(0.3) {
+            saved += 1
+            log.append(s)
+        }
+    }
+
+    public func ping() { throttle(1) { pings += 1 } }
+
+    public func later() {
+        let t = after(2) { log.append("never") }
+        t.cancel()
+        after(0) { log.append("zero") }
+    }
+
+    public func chain() {
+        after(0.1) {
+            log.append("one")
+            after(0.1) { log.append("two") }
+        }
+    }
+
+    VStack(spacing: 8, alignment: .center) { Text("\(ticks) \(saved) \(pings) \(log.join())") }
+        .justify(.center)
+}

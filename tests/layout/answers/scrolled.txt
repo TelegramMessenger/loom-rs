@@ -1,8 +1,8 @@
 -- load
 state rows = 3
-state page = 1
 state tab = "t2"
 state top = 20
+state page = 1
 21 vstack: 0 0 400 600
   3 scroll: 0 125 400 150 @ 0 150
     2 vstack: 0 175 72 90

@@ -1,0 +1,73 @@
+-- load
+state result = null
+state log = []
+state error = null
+1 vstack
+  0 text: text=" [] "
+-- send load [1]
+await api.fetch #1 [1]
+-- answer api.fetch 10
+await api.fetch #2 [11]
+state result = 10
+1 vstack
+  0 text: text="10 [] "
+-- answer api.fetch 20
+state log = [[10 20]]
+1 vstack
+  0 text: text="10 [[10, 20]] "
+-- send guarded [2]
+await api.fetch #3 [2]
+-- fail api.fetch "offline"
+state error = "offline"
+1 vstack
+  0 text: text="10 [[10, 20]] offline"
+-- send both
+await api.fetch #4 [1]
+await api.fetch #5 [2]
+-- answer api.fetch "a"
+-- answer api.fetch "b"
+state result = ["a" "b"]
+1 vstack
+  0 text: text="[a, b] [[10, 20]] offline"
+-- send first
+await api.fetch #6 [1]
+await api.fetch #7 [2]
+-- answer api.fetch#7 "second"
+cancel api.fetch #6
+state result = "second"
+1 vstack
+  0 text: text="second [[10, 20]] offline"
+-- answer api.fetch "late"
+-- send once [1]
+await api.fetch #8 [1]
+-- send once [2]
+-- answer api.fetch 5
+state log = [[10 20] 5]
+1 vstack
+  0 text: text="second [[10, 20], 5] offline"
+-- send once [3]
+await api.fetch #9 [3]
+-- answer api.fetch 6
+state log = [[10 20] 5 6]
+1 vstack
+  0 text: text="second [[10, 20], 5, 6] offline"
+-- send nap
+-- time 0.4
+-- time 0.2
+state log = [[10 20] 5 6 true]
+1 vstack
+  0 text: text="second [[10, 20], 5, 6, true] offline"
+-- send nap
+-- send stop
+-- time 1
+-- send ask
+await api.confirm #10 ["Delete?" "It goes"]
+-- answer api.confirm true
+call api.send ["deleted"]
+-- send quick
+await api.fetch #11 [9]
+-- wait 0.1
+cancel api.fetch #11
+state error = "timeout"
+1 vstack
+  0 text: text="second [[10, 20], 5, 6, true] timeout"

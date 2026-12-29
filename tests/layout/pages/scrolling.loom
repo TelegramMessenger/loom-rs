@@ -1,31 +1,32 @@
-title "Scrolling"
-state count = 20
-state page = 0
+// converted
+component Scrolling(count: int = 20) {
+    state page = 0
 
-VStack(spacing: 0) {
-    ScrollView {
-        VStack(spacing: 4) {
-            for i in range(count) key i {
-                Text("row \(i)").frame(height: 20)
+    VStack(alignment: .center) {
+        ScrollView {
+            VStack(spacing: 4, alignment: .center) {
+                for i in range(count) {
+                    Text("row \(i)").frame(height: 20)
+                }
+            }
+        }.frame(height: 200)
+        ScrollView(.horizontal) {
+            HStack(spacing: 4) {
+                for i in range(count) {
+                    Rectangle().frame(width: 30, height: 30)
+                }
+            }
+        }.frame(height: 40)
+        List(spacing: 2) {
+            for i in range(count) {
+                Text("item \(i)")
             }
         }
-    }.frame(height: 200)
-    ScrollView(.horizontal) {
-        HStack(spacing: 4) {
-            for i in range(count) key i {
-                Rect().frame(width: 30, height: 30)
-            }
-        }
-    }.frame(height: 40)
-    List(spacing: 2) {
-        for i in range(count) key i {
-            Text("item \(i)")
-        }
-    }
-    Pager(selection: $page) {
-        Text("page 0")
-        Text("page 1")
-        Text("page 2")
-        Text("page 3")
-    }.frame(height: 50)
+        Pager($page) {
+            Text("page 0")
+            Text("page 1")
+            Text("page 2")
+            Text("page 3")
+        }.frame(height: 50)
+    }.justify(.center)
 }

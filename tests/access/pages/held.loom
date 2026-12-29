@@ -1,7 +1,14 @@
-state sent = 0
-state log = []
-VStack(spacing: 8) {
-    Button("Send") { sent += 1 }.id("send")
-    Button("Cancel") { log.append("cancel") }.id("cancel")
+// converted
+component Held {
+    state sent = 0
+    state log: [string] = []
+
+    VStack(spacing: 8, alignment: .center) {
+        Button("Send").onTap { sent += 1 }.id("send")
+        Button("Cancel").onTap { log.append("cancel") }.id("cancel")
+    }
+    .justify(.center)
+    .onKey("Enter") { log.append("return") }
+    .onKey("Down") { log.append("down") }
+    .onKey("Escape") { log.append("escape") }
 }
-on key(name, mods) { log.append(name) }

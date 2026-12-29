@@ -19,9 +19,9 @@ use loom_page::motion::{self, Running};
 use loom_page::pointer::{DOWN, LEFT, MOUSE, MOVE, Pointer, UP};
 use loom_page::transition;
 use loom_page::view::{Event, Logic, To, View, WHOLE};
-use loom_page::{Document, LongList, NodeKind, Prop, PropKey, PropValue, Record, Value, file, json};
+use loom_page::{Document, LongList, Node, NodeKind, Prop, PropKey, PropValue, Record, Value, file, json};
 
-const RUN: [&str; 16] = [
+const RUN: [&str; 23] = [
     "actions",
     "await",
     "call",
@@ -34,15 +34,22 @@ const RUN: [&str; 16] = [
     "limit",
     "locals",
     "move",
-    "shapes",
+    "old-actions",
+    "old-await",
+    "old-call",
+    "old-dateparts",
+    "old-emit",
+    "old-shapes",
+    "old-sources",
+    "old-text",
     "sources",
     "timers",
     "tree",
 ];
 const TIMED: [&str; 6] = ["counter", "debounce", "feed", "frames", "list", "typing"];
 const START: f64 = 1_750_000_000.0;
-const DIFFERENCES: [(&str, &str); 1] = [("emit", "emit deep [9]")];
-const CHANGED: [(&str, &str, &str); 1] = [("call", "  2 text: text=\"apples_other\"", "  2 text: text=\"apples\"")];
+const DIFFERENCES: [(&str, &str); 1] = [("old-emit", "emit deep [9]")];
+const CHANGED: [(&str, &str, &str); 1] = [("old-call", "  2 text: text=\"apples_other\"", "  2 text: text=\"apples\"")];
 const ENGINE_S_OWN: [&str; 3] = ["call ui.pass ", "call ui.focus ", "call ui.returnFocus "];
 const COMPARED: [&str; 9] =
     ["-- ", "state ", "call ", "emit ", "animation ", "subscribe ", "unsubscribe ", "await ", "cancel "];
@@ -121,7 +128,7 @@ fn every_scenario_page_compiles() {
     let libraries = libraries();
     let mut failures = Vec::new();
     let mut count = 0;
-    for folder in ["tests/runtime", "tests/benchmarks", "tests/layout"] {
+    for folder in ["tests/runtime", "tests/benchmarks", "tests/layout", "tests/motion", "tests/access"] {
         for path in scenarios(folder) {
             let script = fs::read_to_string(&path).unwrap();
             let page = header(&script, "page").expect("a scenario names its page");
@@ -132,7 +139,7 @@ fn every_scenario_page_compiles() {
                 prelude: prelude.as_ref(),
                 libraries: &libraries,
                 resolver: None,
-                source_id: None,
+                source_id: Some(page),
                 lints: false,
                 pixels: false,
             };
@@ -161,6 +168,7 @@ struct Script {
     check: Option<String>,
     runs: usize,
     returns: HashMap<String, Value>,
+    older: Vec<(PropKey, Value)>,
     setup: Vec<Step>,
     measured: Vec<Step>,
 }
@@ -172,6 +180,7 @@ fn script(path: &Path) -> Script {
         check: None,
         runs: 1,
         returns: HashMap::new(),
+        older: vec![],
         setup: vec![],
         measured: vec![],
     };
@@ -190,6 +199,10 @@ fn script(path: &Path) -> Script {
             "check" => script.check = Some(name),
             "runs" => script.runs = name.parse().unwrap(),
             "measure" => measuring = true,
+            "older" => {
+                let key = PropKey::ALL.iter().find(|key| key.name() == name).expect(line);
+                script.older.push((*key, json::read(rest.as_bytes(), usize::MAX, 64, false).expect(line)));
+            }
             "returns" => {
                 _ = script.returns.insert(name, json::read(rest.as_bytes(), usize::MAX, 64, false).expect(line))
             }
@@ -255,8 +268,9 @@ impl Host for Recorder {
         self.returns.get(&self.names[function as usize]).cloned().unwrap_or_default()
     }
 
-    fn string(&mut self, _: &str, _: &[Value]) -> Option<Rc<str>> {
-        None
+    fn string(&mut self, key: &str, arguments: &[Value]) -> Option<Rc<str>> {
+        let arguments: Vec<String> = arguments.iter().map(value).collect();
+        (!arguments.is_empty() && !key.contains("%@")).then(|| format!("{key}({})", arguments.join(", ")).into())
     }
 
     fn format(&mut self, _: Format, _: &[Value]) -> Option<Value> {
@@ -458,6 +472,24 @@ impl Parents {
     }
 }
 
+fn set_as_older_pages_have_it(document: &mut Document, key: PropKey, values: &Value) {
+    let Value::Record(values) = values else { panic!("older values go by the id of their view") };
+    for (id, value) in values.iter() {
+        let state = value.as_str().and_then(|name| name.strip_prefix('$'));
+        let value = match state {
+            Some(name) => {
+                let slot = document.state.iter().position(|state| *state.name == *name);
+                PropValue::Binding(slot.unwrap_or_else(|| panic!("no state {name}")) as _)
+            }
+            None => PropValue::Constant(value.clone()),
+        };
+        let has_id = |node: &&mut Node| node.prop(PropKey::Id) == Some(&PropValue::Constant(Value::String(id.clone())));
+        let node = document.nodes.iter_mut().find(has_id).unwrap_or_else(|| panic!("no view {id}"));
+        node.props.retain(|prop| prop.key != key);
+        node.props.push(Prop::new(key, value));
+    }
+}
+
 struct Run {
     view: View,
     now: f64,
@@ -466,21 +498,20 @@ struct Run {
 
 impl Run {
     fn load(script: &Script, libraries: &Libraries) -> Run {
-        Run::load_source(script, &fs::read_to_string(root().join(&script.page)).unwrap(), libraries)
-    }
-
-    fn load_source(script: &Script, source: &str, libraries: &Libraries) -> Run {
+        let source = fs::read_to_string(root().join(&script.page)).unwrap();
         let prelude =
             script.prelude.as_ref().map(|p| Prelude::parse(&fs::read_to_string(root().join(p)).unwrap()).unwrap());
         let options = Options {
             prelude: prelude.as_ref(),
             libraries,
             resolver: None,
-            source_id: None,
+            source_id: Some(&script.page),
             lints: false,
             pixels: false,
         };
-        Run::with(script, compile(source, &options).unwrap().document)
+        let mut document = compile(&source, &options).unwrap().document;
+        script.older.iter().for_each(|(key, values)| set_as_older_pages_have_it(&mut document, *key, values));
+        Run::with(script, document)
     }
 
     fn with(script: &Script, document: Document) -> Run {
@@ -835,6 +866,33 @@ fn layout_differences(
     found
 }
 
+fn are_alike_but_for_guessed_lengths(rows: &str, others: &str) -> bool {
+    let is_near = |a: &str, b: &str| {
+        let (Some((start, a)), Some((other, b))) = (a.rsplit_once(' '), b.rsplit_once(' ')) else { return false };
+        let near = |a: f64, b: f64| (a - b).abs() < 0.01 * a.min(b);
+        let is_length = start.contains(" scroll: ") || start.contains(" list: ");
+        is_length && start == other && a.parse().is_ok_and(|a| b.parse().is_ok_and(|b| near(a, b)))
+    };
+    rows.lines().count() == others.lines().count()
+        && rows.lines().zip(others.lines()).all(|(a, b)| a == b || is_near(a, b))
+}
+
+fn check_layout_differences(name: &str, found: &str, failures: &mut Vec<String>) {
+    let path = root().join(format!("tests/layout/differences/{name}.txt"));
+    if std::env::var_os("LOOM_LAYOUT_WRITE").is_some() {
+        if found.is_empty() {
+            _ = fs::remove_file(&path);
+        } else {
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(&path, found).unwrap();
+        }
+    }
+    let known = fs::read_to_string(&path).unwrap_or_default().replace("\r\n", "\n");
+    if found != known {
+        failures.push(format!("{name}: the differences from Swift aren't those in {}:\n{found}", path.display()));
+    }
+}
+
 #[test]
 fn layout_gives_swift_frames() {
     let libraries = libraries();
@@ -852,23 +910,12 @@ fn layout_gives_swift_frames() {
                 }
             }
             let rows = layout_differences(&name, &state, &libraries, true, &mut failures);
-            if rows != found {
+            if !are_alike_but_for_guessed_lengths(&rows, &found) {
                 failures.push(format!("{name}: rows in state differ from Swift's otherwise than the app's:\n{rows}"));
             }
+            check_layout_differences(&format!("{name}-in-state"), &rows, &mut failures);
         }
-        let path = root().join(format!("tests/layout/differences/{name}.txt"));
-        if std::env::var_os("LOOM_LAYOUT_WRITE").is_some() {
-            if found.is_empty() {
-                _ = fs::remove_file(&path);
-            } else {
-                fs::create_dir_all(path.parent().unwrap()).unwrap();
-                fs::write(&path, &found).unwrap();
-            }
-        }
-        let known = fs::read_to_string(&path).unwrap_or_default().replace("\r\n", "\n");
-        if found != known {
-            failures.push(format!("{name}: the differences from Swift aren't those in {}:\n{found}", path.display()));
-        }
+        check_layout_differences(&name, &found, &mut failures);
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
@@ -967,6 +1014,7 @@ fn scroll_in_rows(page: &str) {
         check: None,
         runs: 1,
         returns: HashMap::new(),
+        older: vec![],
         setup: vec![],
         measured: vec![],
     };
@@ -1334,9 +1382,7 @@ fn animations_give_swift_answers() {
     let mut failures = Vec::new();
     for name in MOTION {
         let script = script(&root().join(format!("tests/motion/{name}.scenario")));
-        let page = fs::read_to_string(root().join(&script.page)).unwrap();
-        let supported: Vec<&str> = page.lines().filter(|l| !l.contains(".blur(")).collect();
-        let mut run = Run::load_source(&script, &supported.join("\n"), &libraries);
+        let mut run = Run::load(&script, &libraries);
         run.view.set_theme(motion_theme());
         let mut steps = script.setup.iter().chain(&script.measured).peekable();
         if let Some(first) = steps.next_if(|s| s.verb == "size") {

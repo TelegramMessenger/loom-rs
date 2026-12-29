@@ -3,6 +3,7 @@
 - AXRadioButton "Dark" value 0 selected [press]
 - AXButton "Files, Open" [press]
 - AXButton "Photos, Open" [press]
+-   AXStaticText "Chat" value "Chat"
 + AXHeading "Settings"
 + AXRadioButton "Dark" selected [press]
 + AXButton "Open" [press]

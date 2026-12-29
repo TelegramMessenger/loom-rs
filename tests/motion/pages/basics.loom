@@ -1,14 +1,27 @@
-title "Basics"
-state tall = false
-state shown = true
-state dim = false
-VStack(spacing: 0) {
-    Rect().frame(height: tall ? 120 : 40).background(.accent).id("first")
-    Rect().frame(height: 40).background(.secondary).id("second")
-    Rect().frame(width: 100, height: 40).background(.text).opacity(dim ? 0.5 : 1).animation(0.3).id("own")
-    if shown {
-        Rect().frame(width: 60, height: 30).background(.accent).id("appearing")
-    }
-    Rect().frame(width: 50, height: 30).onTap { withAnimation(0.4) { tall = !tall } }.id("grow")
-    Rect().frame(width: 50, height: 30).onTap { withAnimation(0.2) { shown = !shown } }.id("hide")
+// converted
+extern color accent, secondary, text
+
+component Basics(dim: bool = false) {
+    state tall = false
+    state shown = true
+
+    VStack(alignment: .center) {
+        Rectangle().frame(height: tall ? 120 : 40).fill(.accent).id("first")
+        Rectangle().frame(height: 40).fill(.secondary).id("second")
+        Rectangle()
+            .frame(width: 100, height: 40)
+            .fill(.text)
+            .opacity(dim ? 0.5 : 1)
+            .animation(.ease(0.3), for: .all)
+            .id("own")
+        if shown { Rectangle().frame(width: 60, height: 30).fill(.accent).id("appearing") }
+        Rectangle()
+            .frame(width: 50, height: 30)
+            .onTap { withAnimation(.ease(0.4)) { tall = !tall } }
+            .id("grow")
+        Rectangle()
+            .frame(width: 50, height: 30)
+            .onTap { withAnimation(.ease(0.2)) { shown = !shown } }
+            .id("hide")
+    }.justify(.center)
 }

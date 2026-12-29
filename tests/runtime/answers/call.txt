@@ -1,33 +1,33 @@
 -- load
 state key = "a"
-state shown = null
+state shown = {"name": "" "size": 0}
 state count = 1
-4 vstack
-  0 text: text=""
-  1 text: text="Hello, a and 1"
-  2 text: text="apples_other"
+4 vstack: spacing=8 align="center" justify="center"
+  0 text: text=" 0"
+  1 text: text="greeting(\u{22}a\u{22}, 1)"
+  2 text: text="apples_other(1, \u{22}a\u{22})"
   3 text: text="plain"
 -- send look
 call api.send [{"name": "found" "size": 2}]
 state shown = {"name": "found" "size": 2}
-4 vstack
-  0 text: text="{name: found, size: 2}"
-  1 text: text="Hello, a and 1"
-  2 text: text="apples_other"
+4 vstack: spacing=8 align="center" justify="center"
+  0 text: text="found 2"
+  1 text: text="greeting(\u{22}a\u{22}, 1)"
+  2 text: text="apples_other(1, \u{22}a\u{22})"
   3 text: text="plain"
 -- send rename ["b"]
 state key = "b"
-4 vstack
-  0 text: text="{name: found, size: 2}"
-  1 text: text="Hello, b and 1"
-  2 text: text="apples_other"
+4 vstack: spacing=8 align="center" justify="center"
+  0 text: text="found 2"
+  1 text: text="greeting(\u{22}b\u{22}, 1)"
+  2 text: text="apples_other(1, \u{22}b\u{22})"
   3 text: text="plain"
 -- send many [3]
 state count = 3
-4 vstack
-  0 text: text="{name: found, size: 2}"
-  1 text: text="Hello, b and 3"
-  2 text: text="apples_other"
+4 vstack: spacing=8 align="center" justify="center"
+  0 text: text="found 2"
+  1 text: text="greeting(\u{22}b\u{22}, 3)"
+  2 text: text="apples_other(3, \u{22}b\u{22})"
   3 text: text="plain"
 -- send look
 call api.send [{"name": "found" "size": 2}]

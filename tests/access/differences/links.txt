@@ -1,0 +1,9 @@
+0. load
+- AXGroup "Read the terms and the policy first"
++ AXStaticText "Read the terms and the policy first" value "Read the terms and the policy first"
+2. key tab
+- focus #after
++ focus #text link 1
+3. key tab
+- focus #before
++ focus #text link 3

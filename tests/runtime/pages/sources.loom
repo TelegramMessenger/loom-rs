@@ -1,11 +1,15 @@
-title "Sources"
-import api
-import time
-state topic = "news"
-state feed = nil from api.feed(topic)
-state ticks = 0 from time.tick(500)
-state changes = []
+// converted
+extern library api {
+    source feed(topic: string) -> string
+}
 
-on change(name) { changes.append(name) }
+component Sources(topic: string = "news") {
+    state feed: string? = nil from api.feed(topic)
+    state ticks = 0 from time.tick(every: 0.5)
+    state changes: [string] = []
+    on change(of: feed) { changes.append("feed") }
+    on change(of: ticks) { changes.append("ticks") }
 
-VStack { Text("\(topic) \(feed) \(ticks) \(changes)") }
+    VStack(spacing: 8, alignment: .center) { Text("\(topic) \(feed ?? "") \(ticks) \(changes.join())") }
+        .justify(.center)
+}

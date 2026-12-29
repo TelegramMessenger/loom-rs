@@ -2,5 +2,5 @@
 - AXScrollArea "Line 0"
 + AXGroup
 15. key tab
-- state log += "tab" []
+- state log += "tab"
 + leaves forward

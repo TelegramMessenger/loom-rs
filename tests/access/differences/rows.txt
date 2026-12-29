@@ -7,19 +7,28 @@
 + AXGroup "Hold" [press]
 3. key space
 + state log += "long"
+5. key tab
+- focus #quiet
++ focus #more
+6. key tab
+- focus #more
++ focus #row
+7. key tab
+- focus #row
++ focus #bare
 8. key tab
 - focus #gone
-+ focus #bare
++ focus #hold
 9. key space
 - state log += "gone"
-+ state log += "bare"
++ state log += "hold"
 10. key tab
 - focus #bare
-+ focus #hold
-11. key tab
-- focus #hold
 + focus nothing
 + leaves forward
+11. key tab
+- focus #hold
++ focus #text
 13. click gone
 - state log += "gone"
 16. do press long

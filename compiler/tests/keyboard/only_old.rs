@@ -157,6 +157,14 @@ fn a_text_with_a_name_of_its_own_says_its_words_as_the_value() {
 }
 
 #[test]
+fn a_group_with_children_says_its_name_and_what_is_in_it() {
+    says(
+        r#"HStack { Text("Ann"); Text("3 new") }.accessibility("Chat", role: "groupWithChildren")"#,
+        "AXGroup \"Chat\"\n  AXStaticText \"Ann\" value \"Ann\"\n  AXStaticText \"3 new\" value \"3 new\"",
+    );
+}
+
+#[test]
 fn a_role_that_does_not_exist_is_refused() {
     let compiled = |role: &str| {
         let source = format!("Text(\"a\").accessibility(\"b\", role: \"{role}\")");

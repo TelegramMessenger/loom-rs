@@ -1,10 +1,29 @@
-import ui
-state log = []
-state pass = false
-ScrollView {
-    VStack(spacing: 0) {
-        for i in range(20) { Text("Line \(i)").frame(width: 300, height: 60) }
+// converted
+component KeysPage {
+    state log: [string] = []
+    state pass = false
+
+    ScrollView {
+        VStack(alignment: .center) {
+            for i in range(20) {
+                Text("Line \(i)").frame(width: 300, height: 60)
+            }
+        }
     }
-}.id("page")
-on key(name, mods) { log.append([name, mods]); if pass { ui.pass() } }
-on keyUp(name) { log.append("up " + name) }
+    .id("page")
+    .onKey("Left", when: !pass) { log.append("left") }
+    .onKey("Right", when: !pass) { log.append("right") }
+    .onKey("Up", when: !pass) { log.append("up") }
+    .onKey("Down", when: !pass) { log.append("down") }
+    .onKey("Escape", when: !pass) { log.append("escape") }
+    .onKey("Enter", when: !pass) { log.append("return") }
+    .onKey("Space", when: !pass) { log.append("space") }
+    .onKey("Backspace", when: !pass) { log.append("delete") }
+    .onKey("Delete", when: !pass) { log.append("forwardDelete") }
+    .onKey("PageUp", when: !pass) { log.append("pageUp") }
+    .onKey("PageDown", when: !pass) { log.append("pageDown") }
+    .onKey("Home", when: !pass) { log.append("home") }
+    .onKey("End", when: !pass) { log.append("end") }
+    .onKey("Ctrl+K", when: !pass) { log.append("ctrl+k") }
+    .onKey("Shift+Down", when: !pass) { log.append("shift+down") }
+}

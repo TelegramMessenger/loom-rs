@@ -1,8 +1,17 @@
-state log = []
-VStack(spacing: 8) {
-    Button("Before") { log.append("before") }.id("before")
-    Text("Read the [terms](https://t.me/tos) and the [policy](https://t.me/privacy) first").markdown().id("text")
-    Text("[Only a link](https://t.me)").markdown().id("only")
-    Button("After") { log.append("after") }.id("after")
+// converted
+component Links {
+    state log: [string] = []
+
+    VStack(spacing: 8, alignment: .center) {
+        Button("Before").onTap { log.append("before") }.id("before")
+        Text {
+            Span("Read the ")
+            Span("terms").link("https://t.me/tos")
+            Span(" and the ")
+            Span("policy").link("https://t.me/privacy")
+            Span(" first")
+        }.id("text")
+        Text { Span("Only a link").link("https://t.me") }.id("only")
+        Button("After").onTap { log.append("after") }.id("after")
+    }.justify(.center).onLink { url => log.append(url) }
 }
-on link(url) { log.append(url) }

@@ -1,51 +1,71 @@
-title "Actions"
-state count = 0
-state flag = false
-state items = [1, 2, 3]
-state person = [name: "Ann", age: 30]
-state people = [[name: "Ann", age: 30], [name: "Bob", age: 40]]
-state table = [a: 1]
-state text = ""
+// converted
+type Person { name: string, age: int }
 
-on bump(n) { count += n }
-on flip() { flag.toggle() }
-on push(x) { items.append(x) }
-on drop(i) { items.remove(at: i) }
-on rename(s) { person.name = s }
-on age(i, a) { people[i].age = a }
-on put(i, v) { items[i] = v }
-on key(k, v) { table[k] = v }
-on branch(n) {
-    if n > 10 { text = "big" } else if n > 0 { text = "small" } else { text = "none" }
-}
-on locals(n) {
-    let a = n * 2
-    var b = a + 1
-    b += 3
-    text = "\(a) \(b)"
-}
-on many(n) {
-    count = 0
-    for i in range(n) { count += i }
-}
-on early(n) {
-    text = "start"
-    if n > 0 { return }
-    text = "end"
-}
-on same() { count = count }
-on copy() { person = [name: person.name, age: person.age] }
-on fade() { withAnimation(0.25) { flag.toggle() } }
-on both() {
-    count += 1
-    count += 1
-    text = "\(count)"
-}
+component Actions {
+    state count: number = 0
+    state flag = false
+    state items = [1, 2, 3]
+    state person = Person(name: "Ann", age: 30)
+    state people = [Person(name: "Ann", age: 30), Person(name: "Bob", age: 40)]
+    state table = ["a": 1]
+    state text = ""
 
-VStack {
-    Text("\(count) \(flag) \(text)")
-    Text("\(items)")
-    Text(person.name)
-    for p in people key p.name { Text("\(p.name) \(p.age)") }
-    Text("\(table)")
+    public func bump(n: number) { count += n }
+    public func flip() { flag = !flag }
+    public func push(x: int) { items.append(x) }
+    public func drop(i: int) { items.remove(at: i) }
+    public func rename(s: string) { person.name = s }
+    public func age(i: int, a: int) { people[i].age = a }
+    public func put(i: int, v: int) { items[i] = v }
+    public func key(k: string, v: int) { table[k] = v }
+
+    public func branch(n: int) {
+        if n > 10 {
+            text = "big"
+        } else if n > 0 {
+            text = "small"
+        } else {
+            text = "none"
+        }
+    }
+
+    public func locals(n: int) {
+        let a = n * 2
+        var b = a + 1
+        b += 3
+        text = "\(a) \(b)"
+    }
+
+    public func many(n: int) {
+        count = 0
+        for i in range(n) {
+            count += i
+        }
+    }
+
+    public func early(n: int) {
+        text = "start"
+        if n > 0 { return }
+        text = "end"
+    }
+
+    public func same() { count = count }
+    public func copy() { person = Person(name: person.name, age: person.age) }
+    public func fade() { withAnimation(.ease(0.25)) { flag = !flag } }
+
+    public func both() {
+        count += 1
+        count += 1
+        text = "\(count)"
+    }
+
+    VStack(spacing: 8, alignment: .center) {
+        Text("\(count) \(flag) \(text)")
+        Text(items.map(item => "\(item)").join(", "))
+        Text(person.name)
+        for p in people key p.name {
+            Text("\(p.name) \(p.age)")
+        }
+        Text(table.keys().map(key => "\(key): \(table[key] ?? 0)").join(", "))
+    }.justify(.center)
 }

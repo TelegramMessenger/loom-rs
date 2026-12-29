@@ -1,23 +1,34 @@
-title "Move"
-meta structuralAnimation = 0.2
-state rows = [[id: 1], [id: 2], [id: 3], [id: 4]]
-state fixed = [[id: 1], [id: 2], [id: 3]]
-state moves = 0
-func moved(l, from, to) {
-    let rest = slice(l, 0, from) + slice(l, from + 1, count(l))
-    return slice(rest, 0, to) + [l[from]] + slice(rest, to, count(rest))
+// converted
+type Row { id: int }
+
+func moved(l: [Row], from: int, to: int) -> [Row] {
+    let rest = l.slice(0, from) + l.slice(from + 1, l.count())
+    return rest.slice(0, to) + [l[from]] + rest.slice(to, rest.count())
 }
-VStack(spacing: 0) {
-    for r in rows key r.id {
-        Rect().frame(height: 30).id("row-\(r.id)")
-    }.onMove {
-        moves += 1
-        rows = moved(rows, from, to)
-    }
-    Rect().frame(width: 40 + moves * 10, height: 20).id("count")
-    for f in fixed key f.id {
-        Rect().frame(height: 30).id("fixed-\(f.id)")
-    }.onMove {
-        fixed = moved(fixed, from, to)
-    }
+
+component MovePage {
+    state rows = [Row(id: 1), Row(id: 2), Row(id: 3), Row(id: 4)]
+    state fixed = [Row(id: 1), Row(id: 2), Row(id: 3)]
+    state moves = 0
+
+    VStack(alignment: .center) {
+        for r in rows key r.id {
+            Rectangle().frame(height: 30).id("row-\(r.id)")
+        }.onMove { e =>
+            let from = rows.findIndex(item => item.id == e.key)
+            let next = rows.findIndex(item => item.id == e.before)
+            let to = next < 0 ? rows.count() - 1 : next > from ? next - 1 : next
+            moves += 1
+            rows = moved(rows, from, to)
+        }
+        Rectangle().frame(width: 40 + moves * 10, height: 20).id("count")
+        for f in fixed key f.id {
+            Rectangle().frame(height: 30).id("fixed-\(f.id)")
+        }.onMove { e =>
+            let from = fixed.findIndex(item => item.id == e.key)
+            let next = fixed.findIndex(item => item.id == e.before)
+            let to = next < 0 ? fixed.count() - 1 : next > from ? next - 1 : next
+            fixed = moved(fixed, from, to)
+        }
+    }.justify(.center).contentAnimation(.easeOut(0.2))
 }

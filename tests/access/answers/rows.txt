@@ -42,3 +42,7 @@ state log = ["gone" "quiet" "gone" "text"]
 -- do menu more
 state log = ["gone" "quiet" "gone" "text" "menu"]
 -- do press long
+-- focus bare
+focus #bare, with a ring; the view has the keyboard
+-- key space
+state log = ["gone" "quiet" "gone" "text" "menu" "bare"]

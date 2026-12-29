@@ -1,5 +1,5 @@
 -- load
-state rows = 0
+state rows = []
 3 scroll: 0 0 400 800 @ 0 0
   2 list: 0 0 400 0
     1 forEach

@@ -1,21 +1,37 @@
-title "Tree"
-state mode = 0
-state rows = [[id: 1, name: "a"], [id: 2, name: "b"], [id: 3, name: "c"]]
-state grid = [[1, 2], [3]]
+// converted
+type Row { id: int, name: string }
 
-component Badge(label: string, count = 0) {
-    HStack {
+component Badge(label: string, count: int = 0) {
+    HStack(spacing: 8) {
         Text(label)
         if count > 1 { Text("\(count)") }
     }
 }
 
-VStack {
-    if mode == 0 { Text("zero") } else if mode == 1 { Text("one") } else { Text("many") }
-    for r in rows key r.id { Badge(label: r.name, count: r.id) }
-    for line, i in grid {
-        HStack { for cell in line { Text("\(i):\(cell)") } }
-    }
-    let total = count(rows)
-    Text("\(total)")
+component Tree(
+    mode: int = 0,
+    rows: [Row] = [Row(id: 1, name: "a"), Row(id: 2, name: "b"), Row(id: 3, name: "c")],
+    grid: [[int]] = [[1, 2], [3]]
+) {
+    VStack(spacing: 8, alignment: .center) {
+        if mode == 0 {
+            Text("zero")
+        } else if mode == 1 {
+            Text("one")
+        } else {
+            Text("many")
+        }
+        for r in rows key r.id {
+            Badge(label: r.name, count: r.id)
+        }
+        for line, i in grid key i {
+            HStack(spacing: 8) {
+                for cell in line {
+                    Text("\(i):\(cell)")
+                }
+            }
+        }
+        let total = rows.count()
+        Text("\(total)")
+    }.justify(.center)
 }

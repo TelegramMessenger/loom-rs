@@ -1,2 +1,7 @@
 page tests/runtime/pages/dateparts.loom
-send go
+send go [1750000000]
+send go [-86401.5]
+send go [951782400]
+send go [253402300799]
+send go [999999999999]
+send go [1000000000000]

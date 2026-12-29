@@ -1,0 +1,10 @@
+-- load
+state digits = []
+state numbers = []
+state plain = []
+0 text: text="0"
+-- send go
+state digits = ["" "12345" "6" "9" "15550109999" "42" ""]
+state numbers = [null null 1234 42 78 9 7]
+state plain = ["Hello 123 #tag *star*" "Hi  world" "ABCD" "234\u{a9}5" "\u{41f}\u{440}\u{438}\u{432}\u{435}\u{442} " "Bot " "\u{2665} \u{263a} " " melt" "ok" "!" "x\u{20d7}"]
+0 text: text="11"

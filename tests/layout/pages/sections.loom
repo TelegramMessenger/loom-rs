@@ -1,9 +1,18 @@
-title "Sections"
-state rows = 0
-ScrollView {
-    LazyGrid(columns: 3, spacing: 4) {
-        for r in rows key r.id {
-            Text("cell \(r.n)").frame(height: 40 + r.n % 3 * 10).section(r.n % 7 == 0).sticky(r.n == 10)
+// converted
+type Row { id: int, n: int }
+
+component Sections(rows: [Row] = []) {
+    ScrollView {
+        List(spacing: 4, columns: 3) {
+            for r in rows key r.id {
+                if r.n % 7 == 0 {
+                    Text("cell \(r.n)").frame(height: 40 + r.n % 3 * 10).id("head")
+                } else if r.n == 10 {
+                    Text("cell \(r.n)").frame(height: 40 + r.n % 3 * 10).sticky()
+                } else {
+                    Text("cell \(r.n)").frame(height: 40 + r.n % 3 * 10)
+                }
+            }
         }
     }
 }

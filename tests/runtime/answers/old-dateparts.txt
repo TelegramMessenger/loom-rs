@@ -1,0 +1,6 @@
+-- load
+state parts = []
+0 text: text="0"
+-- send go
+state parts = [{"day": 15 "hour": 15 "minute": 6 "month": 6 "second": 40 "tzOffset": 0 "weekday": 1 "year": 2025} {"day": 30 "hour": 23 "minute": 59 "month": 12 "second": 58 "tzOffset": 0 "weekday": 3 "year": 1969} {"day": 29 "hour": 0 "minute": 0 "month": 2 "second": 0 "tzOffset": 0 "weekday": 3 "year": 2000} {"day": 31 "hour": 23 "minute": 59 "month": 12 "second": 59 "tzOffset": 0 "weekday": 6 "year": 9999} {"day": 27 "hour": 1 "minute": 46 "month": 9 "second": 39 "tzOffset": 0 "weekday": 6 "year": 33658} null null null]
+0 text: text="8"

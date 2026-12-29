@@ -12,7 +12,6 @@ use crate::spoken;
 type Step = (String, Vec<String>, Option<Vec<String>>);
 
 const COMPARED: [&str; 6] = ["call ", "state ", "scroll ", "unused ", "not done", "focus "];
-const NEED_LATER: [&str; 1] = ["links"];
 const ENGINE_S_OWN: [&str; 3] = ["call ui.pass ", "call ui.focus ", "call ui.returnFocus "];
 
 fn swift(name: &str) -> Vec<Step> {
@@ -127,7 +126,7 @@ fn play(name: &str) -> Vec<Step> {
             _ => {}
         }
         let page = page.get_or_insert_with(|| {
-            let mut page = Page::open(&source.replace(", role: \"knob\"", ""), size);
+            let mut page = Page::open(&source, size).find_links();
             record(&mut page, "load", "");
             page
         });
@@ -211,7 +210,6 @@ fn the_keyboard_differs_from_swift_only_where_we_say() {
         .unwrap()
         .filter_map(|f| f.unwrap().file_name().to_str()?.strip_suffix(".scenario").map(str::to_owned))
         .collect();
-    names.retain(|n| !NEED_LATER.contains(&&**n));
     names.sort();
     assert!(!names.is_empty());
     for name in &names {

@@ -24,38 +24,37 @@ AXScrollArea "Line 0"
   AXStaticText "Line 18" value "Line 18"
   AXStaticText "Line 19" value "Line 19"
 -- key left
-state log = [["left" []]]
+state log = ["left"]
 -- key right
-state log = [["left" []] ["right" []]]
+state log = ["left" "right"]
 -- key up
-state log = [["left" []] ["right" []] ["up" []]]
+state log = ["left" "right" "up"]
 -- key down
-state log = [["left" []] ["right" []] ["up" []] ["down" []]]
+state log = ["left" "right" "up" "down"]
 -- key escape
-state log = [["left" []] ["right" []] ["up" []] ["down" []] ["escape" []]]
+state log = ["left" "right" "up" "down" "escape"]
 -- key return
-state log = [["left" []] ["right" []] ["up" []] ["down" []] ["escape" []] ["return" []]]
+state log = ["left" "right" "up" "down" "escape" "return"]
 -- key space
-state log = [["left" []] ["right" []] ["up" []] ["down" []] ["escape" []] ["return" []] ["space" []]]
+state log = ["left" "right" "up" "down" "escape" "return" "space"]
 -- key delete
-state log = [["left" []] ["right" []] ["up" []] ["down" []] ["escape" []] ["return" []] ["space" []] ["delete" []]]
+state log = ["left" "right" "up" "down" "escape" "return" "space" "delete"]
 -- key forwardDelete
-state log = [["left" []] ["right" []] ["up" []] ["down" []] ["escape" []] ["return" []] ["space" []] ["delete" []] ["forwardDelete" []]]
+state log = ["left" "right" "up" "down" "escape" "return" "space" "delete" "forwardDelete"]
 -- key pageUp
-state log = [["left" []] ["right" []] ["up" []] ["down" []] ["escape" []] ["return" []] ["space" []] ["delete" []] ["forwardDelete" []] ["pageUp" []]]
+state log = ["left" "right" "up" "down" "escape" "return" "space" "delete" "forwardDelete" "pageUp"]
 -- key pageDown
-state log = [["left" []] ["right" []] ["up" []] ["down" []] ["escape" []] ["return" []] ["space" []] ["delete" []] ["forwardDelete" []] ["pageUp" []] ["pageDown" []]]
+state log = ["left" "right" "up" "down" "escape" "return" "space" "delete" "forwardDelete" "pageUp" "pageDown"]
 -- key home
-state log = [["left" []] ["right" []] ["up" []] ["down" []] ["escape" []] ["return" []] ["space" []] ["delete" []] ["forwardDelete" []] ["pageUp" []] ["pageDown" []] ["home" []]]
+state log = ["left" "right" "up" "down" "escape" "return" "space" "delete" "forwardDelete" "pageUp" "pageDown" "home"]
 -- key end
-state log = [["left" []] ["right" []] ["up" []] ["down" []] ["escape" []] ["return" []] ["space" []] ["delete" []] ["forwardDelete" []] ["pageUp" []] ["pageDown" []] ["home" []] ["end" []]]
+state log = ["left" "right" "up" "down" "escape" "return" "space" "delete" "forwardDelete" "pageUp" "pageDown" "home" "end"]
 -- key a
 unused key
 -- key tab
-state log = [["left" []] ["right" []] ["up" []] ["down" []] ["escape" []] ["return" []] ["space" []] ["delete" []] ["forwardDelete" []] ["pageUp" []] ["pageDown" []] ["home" []] ["end" []] ["tab" []]]
+state log = ["left" "right" "up" "down" "escape" "return" "space" "delete" "forwardDelete" "pageUp" "pageDown" "home" "end" "tab"]
 -- key ctrl+k
-state log = [["left" []] ["right" []] ["up" []] ["down" []] ["escape" []] ["return" []] ["space" []] ["delete" []] ["forwardDelete" []] ["pageUp" []] ["pageDown" []] ["home" []] ["end" []] ["tab" []] ["k" ["ctrl"]]]
+state log = ["left" "right" "up" "down" "escape" "return" "space" "delete" "forwardDelete" "pageUp" "pageDown" "home" "end" "tab" "ctrl+k"]
 -- key shift+down
-state log = [["left" []] ["right" []] ["up" []] ["down" []] ["escape" []] ["return" []] ["space" []] ["delete" []] ["forwardDelete" []] ["pageUp" []] ["pageDown" []] ["home" []] ["end" []] ["tab" []] ["k" ["ctrl"]] ["down" ["shift"]]]
+state log = ["left" "right" "up" "down" "escape" "return" "space" "delete" "forwardDelete" "pageUp" "pageDown" "home" "end" "tab" "ctrl+k" "shift+down"]
 -- up down
-state log = [["left" []] ["right" []] ["up" []] ["down" []] ["escape" []] ["return" []] ["space" []] ["delete" []] ["forwardDelete" []] ["pageUp" []] ["pageDown" []] ["home" []] ["end" []] ["tab" []] ["k" ["ctrl"]] ["down" ["shift"]] "up down"]

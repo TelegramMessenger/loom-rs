@@ -1,4 +1,5 @@
 page tests/motion/pages/transitions.loom
+older transition {"fade": "fade", "pop": "pop", "scale": "scale", "slide": "slide", "bounce": "bounce", "slideLeading": "slideLeading", "none": "none", "grow": "grow|shrink", "grow at": "grow@0.9|shrink@0.9", "springGrow": "springGrow|springShrink", "softGrow": "softGrow|softShrink", "sides": "fade/0.25/easeOut|fade/0.25/spring", "slideRight": "slideRight/0.4/spring|slideRight/0.4/spring", "slideBottomFade": "slideBottomFade|slideTopFade@40", "drift": "fade|shrink@0.01+x20", "exit only": "|shrink", "exit as appear": "shrink", "fade number": "fade", "fade curve": "fade", "owner bezier": "grow|shrink", "owner spring": "grow|shrink"}
 size 400 800
 tap toggle
 tap toggle
