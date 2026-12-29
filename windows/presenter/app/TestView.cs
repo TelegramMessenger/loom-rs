@@ -22,6 +22,8 @@ namespace Loom
 
         public string Watched { get; init; }
 
+        public Action<TestView> Starting { get; init; }
+
         protected override LoomPage Page => _page;
 
         protected override ILoomContents Contents => _contents;
@@ -53,6 +55,8 @@ namespace Loom
                 Watch(&watched, 1);
             }
         }
+
+        protected override void Update() => Starting?.Invoke(this);
 
         protected override void OnUpdateFailed(LoomStatus status, string error) => UpdateFailed?.Invoke($"{status}: {error}");
 

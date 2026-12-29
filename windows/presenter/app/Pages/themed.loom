@@ -1,0 +1,13 @@
+title "Themed"
+import motion
+
+state still = false from motion.reduced()
+state told = ""
+state times = 0
+
+on change(name) { if name == "still" { times += 1; told = l10n("changing", times) } }
+
+VStack(spacing: 4, alignment: .leading) {
+    HStack {}.frame(width: 300, height: 20).background("mark")
+    Text("told \(told)")
+}.padding(16)

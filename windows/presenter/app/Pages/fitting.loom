@@ -1,11 +1,15 @@
-title "Fitting"
-import ui
-state rows = 3
-state text = "one"
-state shown = true
-if shown {
-    VStack(spacing: 0, alignment: .leading) {
-        for n in range(rows) key n { Text("\(text) \(n)").frame(width: 120, height: 20) }
-        Text("a text that goes on and on, so that it takes more lines in a page that is narrow, and fewer in a page that is wide").fillWidth()
-    }.fillWidth().background("#c5e1f5").onTap { emit("tap", rows) }
+// converted
+component Fitting(rows: int = 3, text: string = "one", shown: bool = true) {
+    event tap(rows: int)
+
+    if shown {
+        VStack {
+            for n in range(rows) {
+                Text("\(text) \(n)").frame(width: 120, height: 20)
+            }
+            Text(
+                "a text that goes on and on, so that it takes more lines in a page that is narrow, and fewer in a page that is wide"
+            ).fillWidth()
+        }.justify(.center).fillWidth().background(#c5e1f5).onTap { emit tap(rows) }
+    }
 }

@@ -1,0 +1,17 @@
+// converted
+component Line {
+    HStack(spacing: 8) { content }.frame(height: 60)
+}
+
+component Texts($typed: string) {
+    VStack {
+        Line { Text("").font(.fileIcon) }
+        Line { Text("Notifications").font(.body) }
+        Line { Text("Notifications").font(.subtitle) }
+        Line { Text("Notifications").font(.caption) }
+        Line { Text("Notifications").font(size: 24) }
+        Line { Text(" and ").font(.mixed) }
+        Line { TextField($typed, placeholder: "").font(.typed).padding(v: 4).frame(width: 180) }
+        Spacer()
+    }.padding(leading: 10)
+}

@@ -13,7 +13,7 @@ namespace Loom
 {
     internal sealed partial class Check
     {
-        private const string Asking = "Pages/entering.loom", Still = "Pages/still.loom", Returned = "Pages/returned.loom", Typed = "Pages/typing.loom", Below = "Pages/below.loom", Passed = "Pages/passed.loom", OnlyMarked = "Pages/marked.loom", Sending = "Pages/sending.loom";
+        private const string Asking = "Pages/entering.loom", Still = "Pages/still.loom", Returned = "Pages/returned.loom", Typed = "Pages/typing.loom", Below = "Pages/below.loom", Passed = "Pages/passed.loom", OnlyMarked = "Pages/marked.loom", Own = "Pages/own.loom", Sending = "Pages/sending.loom";
         private const double FirstTop = 60, SecondTop = 104;
 
         public void Entering()
@@ -149,7 +149,7 @@ namespace Loom
             Log("a page opened behind another");
             Arrive(Asking, true, asks: "second");
             var front = Ui(() => _window.Presenter);
-            Ui(() => _window.Arrive(new TestView(LoomPage.Compile(Asking, Prelude), _window.Contents), null, null, 0));
+            Ui(() => _window.Arrive(new TestView(LoomPage.Compile(Asking), _window.Contents), null, null, 0));
             Thread.Sleep(400);
             Right("the focus stays in front", Ui(() => IsWithin(Focus(), front.Element)), Focused()?.ToString());
             Expect("Return presses what had it", () => _input.Key(13), "second");
@@ -165,7 +165,7 @@ namespace Loom
             Arrive(Asking, true);
             Ui(() =>
             {
-                var view = new TestView(LoomPage.Compile(Asking, Prelude), _window.Contents);
+                var view = new TestView(LoomPage.Compile(Asking), _window.Contents);
                 _window.Open(view);
                 view.Tell("ask", "second");
             });
@@ -264,9 +264,13 @@ namespace Loom
         private void PassedBy(string kind)
         {
             Log($"a page with only {(kind == "own" ? "a button of the app's" : kind == "field" ? "a field" : kind)} that Tab passes");
-            Arrive(OnlyMarked, true);
-            Ui(() => _arrived.Tell("show", kind));
-            Thread.Sleep(200);
+            Arrive(kind == "own" ? Own : OnlyMarked, true);
+            if (kind != "own")
+            {
+                Ui(() => _arrived.Tell("show", kind));
+                Thread.Sleep(200);
+            }
+
             _input.Key(9);
             Right("Tab leaves it", Focused() == _window.After, Focused()?.ToString());
             _input.Key(0x10, 9);
@@ -334,7 +338,7 @@ namespace Loom
 
         private void AroundTheEdge()
         {
-            foreach (var (page, kind, said) in new[] { (Asking, null, "first"), (OnlyMarked, "an item and a field", "pressed"), (OnlyMarked, "an item and a button", "pressed") })
+            foreach (var (page, kind, said) in new[] { (Asking, null, "first"), (OnlyMarked, "an item and a field", "pressed"), (Own, "an item and a button", "pressed") })
             {
                 Log($"Tab around the window's edge to a page with {kind ?? "items and a field"}");
                 Arrive(page, true);
@@ -442,7 +446,7 @@ namespace Loom
                 presenter.Theme(false, Look.Colors(false), Look.Fonts);
                 presenter.Element.Margin = new Thickness(0, 300, 0, 0);
                 Grid.SetColumn(presenter.Element, 1);
-                presenter.Open(new TestView(LoomPage.Compile(OnlyMarked, Prelude), _window.Contents));
+                presenter.Open(new TestView(LoomPage.Compile(OnlyMarked), _window.Contents));
                 _window.Root.Children.Insert(at, presenter.Element);
                 return presenter;
             });
@@ -614,8 +618,6 @@ namespace Loom
             _uia.RemoveAllEventHandlers();
         }
 
-        private const string Prelude = "Pages/unigram.prelude.loom";
-
         private static bool IsInSandbox => Environment.UserName == "WDAGUtilityAccount";
 
         private MenuFlyout _menu;
@@ -635,7 +637,7 @@ namespace Loom
                 var from = new UserControl { Content = new Grid { Children = { button } } };
                 button.Click += (_, _) =>
                 {
-                    var view = new TestView(LoomPage.Compile(page, Prelude), _window.Contents);
+                    var view = new TestView(LoomPage.Compile(page), _window.Contents);
                     _arrived = view;
                     if (hides)
                     {

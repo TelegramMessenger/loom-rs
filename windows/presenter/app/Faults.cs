@@ -80,7 +80,7 @@ namespace Loom
             }
 
             Ui(() => OpenFaults("row 3", "text", "number", "glyph first", "make box", "measure"));
-            Page("a page opens around what throws", ["value 1", "live 1", "amount none", "InAppSounds", "row 1", "row 2", "row 4", "row 5", "row 6"], ["row 3"],
+            Page("a page opens around what throws", ["value 1", "live 1", "amount", "InAppSounds", "row 1", "row 2", "row 4", "row 5", "row 6"], ["row 3"],
                 "glyph first", "make box", "measure", "number", "row 3", "text");
 
             Ui(() => { _faults.Faults.Clear(); _faults.Reads.Clear(); _faulty.RowsRowChanged(2); _faulty.LocaleChanged(); _faulty.Ask(2); _faulty.Follow(2); _faulty.Place("other"); _faulty.Draw("second"); });
@@ -350,7 +350,7 @@ namespace Loom
             });
 
             var animated = Ui(() => new Windows.UI.ViewManagement.UISettings().AnimationsEnabled);
-            Ui(() => { OpenFaults(); Theme(0xffff0000, 0); });
+            Ui(() => { OpenFaults(); _window.Open(new TestView(LoomPage.Compile("Pages/themed.loom"), _window.Contents)); Theme(0xffff0000, 0); });
             Right("a page shows its theme", Shows(0xffff0000), seen);
             Shot("theme");
 
@@ -500,7 +500,7 @@ namespace Loom
             {
                 if (how == "async")
                 {
-                    _faulty.Delay();
+                    _faulty.Hold();
                 }
                 else
                 {
@@ -533,19 +533,23 @@ namespace Loom
             var libraries = new LoomLibraries();
             var model = _faults = new FaultsViewModel();
             model.Faults.UnionWith(faults);
-            LoomView.Localize = (key, count) => { model.Try("text"); return Strings.Get(key, count); };
-            LoomView.Glyph = name => { model.Try($"glyph {name}"); return new LoomGlyph("\uE001", null, 24); };
-            LoomView.Formatter = new FaultyFormatter(model);
-            libraries.Implement("faults.value", arguments =>
+            LoomView.Localize = (key, count) =>
             {
-                _valued++;
-                if (arguments[0].ToInt64() == 100)
+                if (key == "changing")
                 {
                     var changing = model.Changing;
                     model.Changing = null;
                     changing?.Invoke();
                 }
 
+                model.Try("text");
+                return Strings.Get(key, count);
+            };
+            LoomView.Glyph = name => { model.Try($"glyph {name}"); return new LoomGlyph("\uE001", null, 24); };
+            LoomView.Formatter = new FaultyFormatter(model);
+            libraries.Implement("faults.value", arguments =>
+            {
+                _valued++;
                 model.Try($"value {arguments[0].ToInt64()}");
                 return arguments[0];
             });

@@ -65,12 +65,12 @@ namespace Loom.Views
             await Task.Delay(200);
             right("an action reaches the app", noted == "hi", noted);
 
-            view.Find("Bo");
+            view.Search("Bo");
             await Task.Delay(200);
             right("an await reaches the app", finding is { Id: not 0 }, "it doesn't");
             await Says("an await is answered from another thread", () => new Thread(() => finding.Reply("Bo Smith")).Start(),
                 "Hello, Ann 11 Bo Smith  1,234.5 1.5 MB 1:05");
-            view.Find("Cy");
+            view.Search("Cy");
             await Task.Delay(200);
             await Says("and fails into the page's catch", () => finding.Fail("no Cy"),
                 "Hello, Ann 11 Bo Smith no Cy 1,234.5 1.5 MB 1:05");
@@ -83,7 +83,7 @@ namespace Loom.Views
                 "Hello, Ann 20 Bo Smith no Cy 1,234.5 1.5 MB 1:05");
 
             view.Hang();
-            view.Find("Di");
+            view.Search("Di");
             await Task.Delay(200);
             var late = finding;
             presenter.Close();
@@ -106,7 +106,7 @@ namespace Loom.Views
             presenter.Open(view);
             view.Hang();
             await Task.Delay(200);
-            view.Stop();
+            finding.Reply("enough");
             await Task.Delay(200);
             right("a cancelled await closes its own page", !view.IsOpen, "the view is open");
 

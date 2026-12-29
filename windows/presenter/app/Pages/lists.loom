@@ -1,48 +1,114 @@
-title "Lists"
-import ui
-state first = ""
-state second = ""
-state third = ""
-state fourth = ""
-state shown = true
-state moved = false
-state wide = false
-state slid = false
-state plain = false
-component Rows(word, text: string, app: bool) {
-    List(spacing: 0) {
-        for n in range(50) key n {
+// converted
+component Rows(word: string, $text: string, app: bool) {
+    event row(word: string, n: int, now: string)
+
+    List {
+        for n in range(50) {
             HStack(spacing: 8) {
-                Text("Row \(n)").frame(width: 60, alignment: .leading)
+                Text("Row \(n)").frame(width: 60)
                 if app {
-                    Media("button").frame(width: 120, height: 32).id("\(word) \(n)")
+                    Surface("button").frame(width: 120, height: 32).id("\(word) \(n)")
                 } else {
-                    TextField("\(word) \(n)", text: $text).padding(h: 8, v: 4).background("#ffffff").frame(width: 120).onChange { emit("row", word, n, newValue) }
+                    TextField($text, placeholder: "\(word) \(n)")
+                        .padding(h: 8, v: 4)
+                        .background(#ffffff)
+                        .frame(width: 120)
+                        .onChange { now => emit row(word, n, now) }
                 }
-                Rect().frame(width: 4 * n, height: 10).background("#2e7d32")
+                Rectangle().frame(width: 4 * n, height: 10).fill(#2e7d32)
                 Spacer()
-            }.padding(h: 12).frame(height: 44).background(n % 2 == 0 ? "#c5e1f5" : "#f5f5f5")
+            }.padding(h: 12).frame(height: 44).background(n % 2 == 0 ? #c5e1f5 : #f5f5f5)
         }
     }
 }
-VStack(spacing: 8, alignment: .leading) {
-    HStack(spacing: 8) {
-        Text("fade").frame(width: 56, height: 34).background("#cfd8dc").onTap { withAnimation(0.5) { shown = !shown } emit("fade") }.id("fade")
-        Text("move").frame(width: 56, height: 34).background("#cfd8dc").onTap { withAnimation(0.5) { moved = !moved } emit("move") }.id("move")
-        Text("widen").frame(width: 56, height: 34).background("#cfd8dc").onTap { withAnimation(0.5) { wide = !wide } emit("widen") }.id("widen")
-        Text("content").frame(width: 56, height: 34).background("#cfd8dc").onTap { withAnimation(0.5) { slid = !slid } emit("content") }.id("content")
-        Text("plain").frame(width: 56, height: 34).background("#cfd8dc").onTap { withAnimation(0.5) { plain = !plain } emit("plain") }.id("plain")
-    }
-    VStack {
-        if shown { ScrollView { Rows(word: "fade", text: $first, app: false) }.frame(width: 300, height: 88).transition(.fade) }
-    }.frame(width: 300, height: 88)
-    VStack { ScrollView { Rows(word: "move", text: $second, app: false) }.frame(width: 300, height: 88) }.offset(x: moved ? 16 : 0)
-    ScrollView { Rows(word: "widen", text: $third, app: false) }.frame(width: wide ? 340 : 240, height: 88)
-    VStack { ScrollView { Rows(word: "content", text: $fourth, app: true) }.frame(width: 300, height: 88) }.offset(x: slid ? 16 : 0)
-    VStack {
-        if plain {
-            ScrollView { List(spacing: 0) { for n in range(50) key n { Text("Row \(n)").padding(h: 12).frame(height: 44) } } }.frame(width: 300, height: 88).transition(.fade)
+
+component Lists {
+    event content()
+    event fade()
+    event move()
+    event plain()
+    event widen()
+    state first = ""
+    state second = ""
+    state third = ""
+    state fourth = ""
+    state shown = true
+    state moved = false
+    state wide = false
+    state plain = false
+    state slid = false
+
+    VStack(spacing: 8) {
+        HStack(spacing: 8) {
+            Text("fade")
+                .frame(width: 56, height: 34)
+                .background(#cfd8dc)
+                .onTap {
+                    withAnimation(.ease(0.5)) { shown = !shown }
+                    emit fade()
+                }
+                .id("fade")
+            Text("move")
+                .frame(width: 56, height: 34)
+                .background(#cfd8dc)
+                .onTap {
+                    withAnimation(.ease(0.5)) { moved = !moved }
+                    emit move()
+                }
+                .id("move")
+            Text("widen")
+                .frame(width: 56, height: 34)
+                .background(#cfd8dc)
+                .onTap {
+                    withAnimation(.ease(0.5)) { wide = !wide }
+                    emit widen()
+                }
+                .id("widen")
+            Text("content")
+                .frame(width: 56, height: 34)
+                .background(#cfd8dc)
+                .onTap {
+                    withAnimation(.ease(0.5)) { slid = !slid }
+                    emit content()
+                }
+                .id("content")
+            Text("plain")
+                .frame(width: 56, height: 34)
+                .background(#cfd8dc)
+                .onTap {
+                    withAnimation(.ease(0.5)) { plain = !plain }
+                    emit plain()
+                }
+                .id("plain")
         }
-    }.frame(width: 300, height: 88, alignment: .leading)
-    Spacer()
-}.padding(16).frame(width: 372, alignment: .topLeading)
+        VStack(spacing: 8, alignment: .center) {
+            if shown {
+                ScrollView { Rows(word: "fade", text: $first, app: false) }
+                    .frame(width: 300, height: 88)
+                    .transition(.fade, .linear(0.5))
+            }
+        }.justify(.center).frame(width: 300, height: 88)
+        VStack(spacing: 8, alignment: .center) {
+            ScrollView { Rows(word: "move", text: $second, app: false) }
+                .frame(width: 300, height: 88)
+        }.offset(x: moved ? 16 : 0)
+        ScrollView { Rows(word: "widen", text: $third, app: false) }
+            .frame(width: wide ? 340 : 240, height: 88)
+        VStack(spacing: 8, alignment: .center) {
+            ScrollView { Rows(word: "content", text: $fourth, app: true) }
+                .frame(width: 300, height: 88)
+        }.offset(x: slid ? 16 : 0)
+        VStack(spacing: 8) {
+            if plain {
+                ScrollView {
+                    List {
+                        for n in range(50) {
+                            Text("Row \(n)").padding(h: 12).frame(height: 44)
+                        }
+                    }
+                }.frame(width: 300, height: 88).transition(.fade, .linear(0.5))
+            }
+        }.justify(.center).frame(width: 300, height: 88)
+        Spacer()
+    }.padding(16).frame(width: 372)
+}

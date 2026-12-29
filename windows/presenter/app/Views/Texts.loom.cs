@@ -9,6 +9,6 @@ namespace Loom.Views
         public string Typed { get; set; } = "\uE001 Typed";
     }
 
-    [LoomPage("Text.loom")]
+    [LoomPage("Texts.loom")]
     public sealed partial class TextLoom : LoomView<TextViewModel>;
 }

@@ -22,7 +22,7 @@ namespace Loom
         private void Choosing()
         {
             Log("a drop-down list");
-            Ui(() => _window.Open(new TestView(LoomPage.Compile("Pages/choices.loom", "Pages/unigram.prelude.loom"), _window.Contents) { Watched = "span" }));
+            Ui(() => _window.Open(new TestView(LoomPage.Compile("Pages/choices.loom", "Pages/unigram.prelude.loom"), _window.Contents) { Watched = "span", Starting = view => view.Give("span", 1) }));
             Thread.Sleep(400);
             Choosing("");
             if (Environment.UserName == "WDAGUtilityAccount")

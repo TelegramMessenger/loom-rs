@@ -17,6 +17,7 @@ namespace Loom
             var localize = LoomView.Localize;
             LoomPresenter first = null, second = null;
             TestView left = null, right = null;
+            TestView Made() => new(page, null) { Starting = view => view.Give("told", "") };
             Grid side = null;
 
             string Shows(LoomPresenter presenter) => Ui(() =>
@@ -40,7 +41,7 @@ namespace Loom
                 (first, second) = (new LoomPresenter(_window.Loom), new LoomPresenter(_window.Loom));
                 Put(first, 0);
                 Put(second, 1);
-                (left, right) = (new TestView(page, null), new TestView(page, null));
+                (left, right) = (Made(), Made());
                 first.Open(left);
                 second.Open(right);
             });
@@ -49,7 +50,7 @@ namespace Loom
             Right("and each shows its own values", Comes(() => Shows(first).Contains("name one") && Shows(second).Contains("name two")), $"{Shows(first)} and {Shows(second)}");
             Shot("shared");
 
-            Ui(() => { second.Element.Width = 0; second.Open(right = new TestView(page, null)); });
+            Ui(() => { second.Element.Width = 0; second.Open(right = Made()); });
             Thread.Sleep(300);
             Ui(() => left.Give("name", "alone"));
             Right("a page without a size doesn't stop the other", Comes(() => Shows(first).Contains("name alone")), Shows(first));
@@ -65,7 +66,7 @@ namespace Loom
                 left.Give("on", true);
             });
             Right("values given inside a call of the engine's arrive, in order", Comes(() => Shows(first).Contains("name kept later") && Shows(second).Contains("told from the left")), $"{Shows(first)} and {Shows(second)}");
-            Right("and the call had its answer", Shows(first).Contains("shared.words 1"), Shows(first));
+            Right("and the call had its answer", Shows(first).Contains("sharedWords 1"), Shows(first));
 
             string refused = null, posted = null;
             bool wasOpen = true;
@@ -79,8 +80,8 @@ namespace Loom
                 {
                     second.Close();
                     wasOpen = right.IsOpen || second.View != null;
-                    refused = Refusal(() => second.Open(new TestView(page, null)));
-                    DispatcherQueue.GetForCurrentThread().TryEnqueue(() => posted = Refusal(() => second.Open(right = new TestView(page, null))) ?? "opened");
+                    refused = Refusal(() => second.Open(Made()));
+                    DispatcherQueue.GetForCurrentThread().TryEnqueue(() => posted = Refusal(() => second.Open(right = Made())) ?? "opened");
                 };
                 left.Give("name", "closes the other");
             });
@@ -113,13 +114,13 @@ namespace Loom
                 right.UpdateFailed += failures.Add;
                 var root = left.Engine.Root;
                 left.Engine.EndRoot();
-                first.Open(left = new TestView(page, null));
+                first.Open(left = Made());
                 left.Give("name", "new");
                 return root;
             });
             Right("a page opens after the window's root has ended", Comes(() => Shows(first).Contains("name new")) && Ui(() => left.Engine.Root != ended), Shows(first));
             Right("the other page is told once", Comes(() => Ui(() => failures.Count > 0)) && Ui(() => failures.Count == 1), Ui(() => string.Join(" | ", failures)));
-            Ui(() => { second.Open(right = new TestView(page, null)); right.Give("name", "new too"); });
+            Ui(() => { second.Open(right = Made()); right.Give("name", "new too"); });
             Right("and opens again beside the first", Comes(() => Shows(second).Contains("name new too")) && Ui(() => left.Engine.Root == right.Engine.Root), Shows(second));
 
             Ui(() => { first.Close(); second.Close(); side.Children.Clear(); });
@@ -130,7 +131,7 @@ namespace Loom
                 var libraries = new LoomLibraries();
                 var presenter = new LoomPresenter(new LoomWindow(libraries));
                 var none = Refusal(() => presenter.Open(new LibraryLoom(new LibraryViewModel())));
-                Refusal(() => libraries.Implement("people.greet", arguments => "late"));
+                Refusal(() => libraries.ImplementSource("people.ticks", (arguments, call, push) => null));
                 return (None: none, Told: Refusal(() => presenter.Open(new LibraryLoom(new LibraryViewModel()))), Own: Refusal(() => new LoomPresenter().Open(new TestView(page, null))));
             });
             Right("a page whose functions are missing doesn't open", late.None?.Contains("people.") == true, late.None);

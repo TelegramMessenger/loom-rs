@@ -1,15 +1,27 @@
-title "Pair"
-import ui
+// converted
 component Rows(name: string, moves: bool) {
+    event moved(name: string, from: int, to: int)
+    event row(name: string, n: int)
+
     ScrollView {
-        List(spacing: 0) {
-            for n in range(100) key n {
-                Text("\(name) \(n)").frame(width: 160, height: 44).background(n % 2 == 0 ? "#c5e1f5" : "#f5f5f5").onTap { emit("tap", name, n) }.moveDisabled(!moves)
-            }.onMove { emit("moved", name, from, to) }
+        List {
+            for n in range(100) {
+                Text("\(name) \(n)")
+                    .frame(width: 160, height: 44)
+                    .background(n % 2 == 0 ? #c5e1f5 : #f5f5f5)
+                    .onTap { emit row(name, n) }
+                    .movable(moves)
+            }.onMove { e =>
+                let before = e.before ?? 100
+                emit moved(name, e.key, before > e.key ? before - 1 : before)
+            }
         }
     }.frame(width: 160, height: 480)
 }
-HStack(spacing: 20, alignment: .top) {
-    Rows(name: "a", moves: false)
-    Rows(name: "b", moves: true)
-}.padding(8)
+
+component Pair {
+    HStack(spacing: 20, alignment: .top) {
+        Rows(name: "a", moves: false)
+        Rows(name: "b", moves: true)
+    }.justify(.center).padding(8)
+}

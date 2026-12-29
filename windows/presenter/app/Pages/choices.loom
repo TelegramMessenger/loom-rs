@@ -1,18 +1,23 @@
-title "Choices"
-state titles = ["Month", "Week", "Year", "Never"]
-state span = 1
-
-component Choice(title, titles, chosen) {
+// converted
+component Choice(title: string, titles: [string], $chosen: int) {
     HStack(spacing: 12) {
         Text(title)
-        ComboBox(titles: titles, binding: chosen).frame(width: 160).accessibilityLabel(title)
+        ComboBox($chosen) {
+            for title, i in titles key i {
+                Option(i) { Text(title) }
+            }
+        }.frame(width: 160).accessibility(title)
     }
 }
 
-ScrollView {
-    VStack(spacing: 12, alignment: .leading) {
-        Text("Chosen \(span)")
-        Choice(title: "Away for", titles: titles, chosen: $span)
-        Choice(title: "Back for", titles: titles, chosen: $span).layoutDirection(.rightToLeft)
-    }.padding(16)
+component Choices($span: int) {
+    let titles = ["Month", "Week", "Year", "Never"]
+
+    ScrollView {
+        VStack(spacing: 12) {
+            Text("Chosen \(span)")
+            Choice(title: "Away for", titles: titles, chosen: $span)
+            Choice(title: "Back for", titles: titles, chosen: $span).direction(.rightToLeft)
+        }.padding(16)
+    }
 }

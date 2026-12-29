@@ -37,7 +37,7 @@
     <LoomPage Include="Views\Notifications.loom" />
     <LoomPage Include="Views\Exceptions.loom" />
     <LoomPage Include="Views\Kinds.loom" />
-    <LoomPage Include="Views\Text.loom" />
+    <LoomPage Include="Views\Texts.loom" />
     <LoomPage Include="Views\Library.loom" />
     <LoomPage Include="Views\Materials.loom" />
     <LoomPage Include="Views\Faults.loom" />
@@ -65,14 +65,17 @@
     <None Include="Pages\glide.loom" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Pages\lists.loom" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Pages\marked.loom" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Pages\own.loom" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Pages\pair.loom" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Pages\passed.loom" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Pages\rest.loom" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Pages\returned.loom" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Pages\searching.loom" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Pages\shared.loom" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Pages\sending.loom" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Pages\still.loom" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Pages\swiping.loom" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Pages\themed.loom" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Pages\touch.loom" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Pages\touched.loom" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Pages\turned.loom" CopyToOutputDirectory="PreserveNewest" />

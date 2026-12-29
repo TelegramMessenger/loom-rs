@@ -1,37 +1,64 @@
+// converted
 enum Kind { plain, secret, topLevel }
+
 type Place { city: string, floor: int? }
 type Person { name: string, age: int, kind: Kind, home: Place, work: Place? }
 
-state name = ""
-state note: string? = null
-state count = 0
-state share = 0.0
-state small: int? = null
-state kind: Kind = .plain
-state level = 0.5
-state tags: [string] = []
-state weights: [string: double] = [:]
-state people: [Person] = []
-state lines: [string] = []
-state pressed = 0
+component Kinds(
+    $name: string,
+    $note: string?,
+    count: int = 0,
+    share: number = 0.0,
+    $small: int?,
+    $kind: Kind,
+    $level: number,
+    tags: [string] = [],
+    weights: [string: number] = [:],
+    people: [Person] = [],
+    lines: [string] = []
+) {
+    event said(value: string)
+    event sent(kind: Kind, small: int?, level: number, note: string?)
+    state pressed = 0
 
-on flip(to, all) {
-    name = to
-    if all { note = null; small = null } else { note = "kept"; small = 7 }
-    kind = .topLevel
-    level = 0.25
-    pressed += 1
-}
+    func word(kind: Kind) -> string {
+        return kind == .plain ? "plain" : kind == .secret ? "secret" : "topLevel"
+    }
 
-on tell() {
-    let first = people[0]
-    emit("said", "\(name) \(note ?? "none") \(count) \(share) \(small ?? 0) \(kind) \(level) \(tags.count) \(tags[1]) \(weights["b"]) \(first.name) \(first.age) \(first.kind) \(first.home.city) \(first.home.floor ?? 0) \(first.work == null) \(people.count) \(lines.count)")
-    emit("sent", kind, small, level, note)
-}
+    public func flip(to: string, all: bool) {
+        name = to
+        if all {
+            note = nil
+            small = nil
+        } else {
+            note = "kept"
+            small = 7
+        }
+        kind = .topLevel
+        level = 0.25
+        pressed += 1
+    }
 
-ScrollView {
-    VStack(spacing: 0) {
-        List { for line, i in lines key i { Text(line).frame(height: 30).id(line) } }
-        VStack(spacing: 0) { for line, i in lines key i { Text(line).id("all \(line)") } }
+    public func tell() {
+        let first = people[0]
+        emit said(
+            "\(name) \(note ?? "none") \(count) \(share) \(small ?? 0) \(word(kind)) \(level) \(tags.count()) \(tags[1]) \(weights["b"] ?? 0) \(first.name) \(first.age) \(word(first.kind)) \(first.home.city) \(first.home.floor ?? 0) \(first.work == nil) \(people.count()) \(lines.count())"
+        )
+        emit sent(kind, small, level, note)
+    }
+
+    ScrollView {
+        VStack(alignment: .center) {
+            List {
+                for line, i in lines key i {
+                    Text(line).frame(height: 30).id(line)
+                }
+            }
+            VStack(alignment: .center) {
+                for line, i in lines key i {
+                    Text(line).id("all \(line)")
+                }
+            }
+        }
     }
 }

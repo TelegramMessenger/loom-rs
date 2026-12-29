@@ -1,16 +1,15 @@
-title "Around"
-import faults
-import motion
+// converted
+component Around {
+    let reduced = env.reducedMotion
 
-state reduced = false from motion.reduced()
-
-VStack(spacing: 0, alignment: .leading) {
-    HStack {}.frame(width: 140, height: 20).background("mark")
-    HStack {}.frame(width: 140, height: 20).background("other")
-    Text("asked \(faults.value(1) ?? "none")").frame(height: 20)
-    Text(l10n("InAppSounds")).frame(height: 20)
-    Image("picture").frame(width: 30, height: 30)
-    Text("").font("fileIcon").frame(width: 30, height: 30)
-    Text(reduced ? "less motion" : "all motion")
-    Spacer()
+    VStack {
+        HStack(spacing: 8).frame(width: 140, height: 20).background(.mark)
+        HStack(spacing: 8).frame(width: 140, height: 20).background(.other)
+        Text("asked \(faults.value(1))").frame(height: 20)
+        Text(l10n("InAppSounds")).frame(height: 20)
+        Image(.picture).frame(width: 30, height: 30)
+        Text("").font(.fileIcon).frame(width: 30, height: 30)
+        Text(reduced ? "less motion" : "all motion")
+        Spacer()
+    }
 }

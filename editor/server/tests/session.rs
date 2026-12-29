@@ -96,19 +96,20 @@ impl Editor {
 fn an_editor_is_served() {
     let page = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../windows/presenter/app/Views/Notifications.loom");
     let text = std::fs::read_to_string(&page).unwrap().replace("\r\n", "\n").trim_end().to_owned();
-    let lines = text.lines().count();
+    let typed = text.lines().count() - 1;
     let mut editor = Editor::open(&page);
     let about = editor.ask("initialize", 0, 0);
     assert_eq!(field(&about, "capabilities.hoverProvider"), &Value::Bool(true));
     editor.tell(&text, true);
     assert_eq!(editor.mistakes(), Value::list(vec![]));
 
-    editor.tell(&format!("{text}\nText(l10n(\"\").pad"), false);
+    let open = text.strip_suffix("\n}").unwrap();
+    editor.tell(&format!("{open}\nText(l10n(\"\").pad\n}}"), false);
     let mistakes = editor.mistakes();
     assert_eq!(field(&mistakes, "0.severity").as_int(), Some(1));
-    assert!(field(&mistakes, "0.range.start.line").as_int() >= Some(lines as i64));
+    assert!(field(&mistakes, "0.range.start.line").as_int() >= Some(typed as i64));
 
-    let keys = editor.ask("textDocument/completion", lines, 11);
+    let keys = editor.ask("textDocument/completion", typed, 11);
     let labels: Vec<&str> = keys.as_list().unwrap().iter().filter_map(|i| field(i, "label").as_str()).collect();
     assert!(labels.contains(&"InAppSounds"), "{labels:?}");
 

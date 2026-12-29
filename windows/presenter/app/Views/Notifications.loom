@@ -1,38 +1,54 @@
-title "NotificationsAndSounds"
-
+// converted
 type Scope { title: string, glyph: string, exceptions: string }
 
-state scopes: [Scope] = []
-state inAppSounds = true
-state inAppPreview = true
-state isContactEnabled = true
-state isPinnedEnabled = true
-state includeMutedChats = false
-state includeMutedChatsInFolderCounters = false
-state countUnreadMessages = true
+component Notifications(
+    scopes: [Scope] = [],
+    $inAppSounds: bool,
+    $inAppPreview: bool,
+    $isContactEnabled: bool,
+    $isPinnedEnabled: bool,
+    $includeMutedChats: bool,
+    $includeMutedChatsInFolderCounters: bool,
+    $countUnreadMessages: bool
+) {
+    event openExceptions(i: int)
+    event reset()
 
-ScrollView {
-    VStack(spacing: 16) {
-        Section {
-            for scope, i in slice(scopes, 0, 3) key i {
-                SettingsButton(title: scope.title, icon: scope.glyph, description: scope.exceptions).onTap { emit("openExceptions", i) }
+    ScrollView {
+        VStack(spacing: 16, alignment: .center) {
+            Section {
+                for scope, i in scopes.slice(0, 3) key i {
+                    SettingsButton(
+                        title: scope.title,
+                        icon: scope.glyph,
+                        description: scope.exceptions
+                    ).onTap { emit openExceptions(i) }
+                }
             }
-        }
-        Section(header: "InAppNotifications", footer: "InAppPreviewInfo") {
-            SettingsCheckBox(title: l10n("InAppSounds"), isOn: $inAppSounds)
-            SettingsCheckBox(title: l10n("InAppPreview"), isOn: $inAppPreview)
-        }
-        Section(header: "Events") {
-            SettingsCheckBox(title: l10n("ContactJoined"), isOn: $isContactEnabled)
-            SettingsCheckBox(title: l10n("PinnedMessages"), isOn: $isPinnedEnabled)
-        }
-        Section(header: "BadgeNumber") {
-            SettingsCheckBox(title: l10n("BadgeNumberMutedChats"), isOn: $includeMutedChats)
-            SettingsCheckBox(title: l10n("BadgeNumberMutedChatsFolders"), isOn: $includeMutedChatsInFolderCounters)
-            SettingsCheckBox(title: l10n("BadgeNumberUnread"), isOn: $countUnreadMessages)
-        }
-        Section(footer: "UndoAllCustom") {
-            SettingsButton(title: l10n("ResetAllNotifications"), icon: "", tint: .danger, chevron: false).onTap { emit("reset") }
-        }
-    }.padding(h: 24, v: 16).maxWidth(1000)
+            Section(header: l10n("InAppNotifications"), footer: l10n("InAppPreviewInfo")) {
+                SettingsCheckBox(title: l10n("InAppSounds"), isOn: $inAppSounds)
+                SettingsCheckBox(title: l10n("InAppPreview"), isOn: $inAppPreview)
+            }
+            Section(header: l10n("Events")) {
+                SettingsCheckBox(title: l10n("ContactJoined"), isOn: $isContactEnabled)
+                SettingsCheckBox(title: l10n("PinnedMessages"), isOn: $isPinnedEnabled)
+            }
+            Section(header: l10n("BadgeNumber")) {
+                SettingsCheckBox(title: l10n("BadgeNumberMutedChats"), isOn: $includeMutedChats)
+                SettingsCheckBox(
+                    title: l10n("BadgeNumberMutedChatsFolders"),
+                    isOn: $includeMutedChatsInFolderCounters
+                )
+                SettingsCheckBox(title: l10n("BadgeNumberUnread"), isOn: $countUnreadMessages)
+            }
+            Section(footer: l10n("UndoAllCustom")) {
+                SettingsButton(
+                    title: l10n("ResetAllNotifications"),
+                    icon: "",
+                    tint: .danger,
+                    chevron: false
+                ).onTap { emit reset() }
+            }
+        }.padding(h: 24, v: 16).frame(maxWidth: 1000)
+    }
 }

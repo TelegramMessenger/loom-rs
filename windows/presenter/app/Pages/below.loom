@@ -1,11 +1,14 @@
-title "Below"
-import scroll
-on ask(id) { scroll.to(id, "top") }
-ScrollView {
-    VStack(spacing: 0, alignment: .leading) {
-        Rect().fill("#eceff1").frame(width: 200, height: 600)
-        Rect().fill("#cfd8dc").frame(width: 200, height: 1400).id("on")
-        Text("first").frame(width: 120, height: 36).background("#cfd8dc").onTap { emit("first") }
-        Rect().fill("#eceff1").frame(width: 200, height: 2000).id("end")
-    }
-}.frame(width: 372)
+// converted
+component Below {
+    event first()
+    public func ask(id: string) { scroll.to(id, .start) }
+
+    ScrollView {
+        VStack {
+            Rectangle().fill(#eceff1).frame(width: 200, height: 600)
+            Rectangle().fill(#cfd8dc).frame(width: 200, height: 1400).id("on")
+            Text("first").frame(width: 120, height: 36).background(#cfd8dc).onTap { emit first() }
+            Rectangle().fill(#eceff1).frame(width: 200, height: 2000).id("end")
+        }
+    }.frame(width: 372)
+}

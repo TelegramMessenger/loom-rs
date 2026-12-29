@@ -1,20 +1,40 @@
-title "Touched"
-state on = false
-VStack(spacing: 8, alignment: .leading) {
-    Text("move").frame(width: 60, height: 34).background("#cfd8dc").onTap { withAnimation(0.5) { on = !on } emit("move", on) }.id("move")
-    ScrollView {
-        List(spacing: 0) {
-            for name in ["touched", "rating", "button", "figure"] key name {
-                HStack {
-                    Media(name).frame(width: 120, height: 32).id(name)
-                    Spacer()
-                }.padding(h: 12).frame(width: 340, height: 44).opacity(on ? (name == "figure" ? 0.5 : 0.1) : 1).offset(x: on ? 40 : 0)
+// converted
+component Touched {
+    event move(on: bool)
+    state on = false
+
+    VStack(spacing: 8) {
+        Text("move")
+            .frame(width: 60, height: 34)
+            .background(#cfd8dc)
+            .onTap {
+                withAnimation(.ease(0.5)) { on = !on }
+                emit move(on)
             }
-            HStack {
-                Media("rating").frame(width: 120, height: 32).id("mirrored")
-                Spacer()
-            }.padding(h: 12).frame(width: 340, height: 44).layoutDirection(.rightToLeft).opacity(on ? 0.1 : 1).offset(x: on ? 40 : 0)
-        }
-    }.frame(width: 340, height: 220)
-    Spacer()
-}.padding(16).frame(width: 372, alignment: .topLeading)
+            .id("move")
+        ScrollView {
+            List {
+                for name in ["touched", "rating", "button", "figure"] {
+                    HStack(spacing: 8) {
+                        Surface(name).frame(width: 120, height: 32).id(name)
+                        Spacer()
+                    }
+                    .padding(h: 12)
+                    .frame(width: 340, height: 44)
+                    .opacity(on ? name == "figure" ? 0.5 : 0.1 : 1)
+                    .offset(x: on ? 40 : 0)
+                }
+                HStack(spacing: 8) {
+                    Surface("rating").frame(width: 120, height: 32).id("mirrored")
+                    Spacer()
+                }
+                .padding(h: 12)
+                .frame(width: 340, height: 44)
+                .direction(.rightToLeft)
+                .opacity(on ? 0.1 : 1)
+                .offset(x: on ? 40 : 0)
+            }
+        }.frame(width: 340, height: 220)
+        Spacer()
+    }.padding(16).frame(width: 372)
+}

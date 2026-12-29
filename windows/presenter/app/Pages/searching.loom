@@ -1,0 +1,6 @@
+title "Searching"
+state query = ""
+VStack(spacing: 8, alignment: .leading) {
+    SearchField("Search", text: $query).frame(width: 320).onChange { emit("query", newValue) }
+    Spacer()
+}.padding(16).frame(width: 372, alignment: .topLeading)

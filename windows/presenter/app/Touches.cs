@@ -174,14 +174,14 @@ namespace Loom
                 fingers.Hold(700);
                 fingers.Up();
                 Thread.Sleep(500);
-            }, "tap 5");
+            }, "row 5");
             Quietly($"{name} taps the same place after that", () =>
             {
                 fingers.Down(_left + 250, RowsTop + 5 * RowHigh + 22);
                 fingers.Hold(60);
                 fingers.Up();
                 Thread.Sleep(500);
-            }, "tap 5");
+            }, "row 5");
             Quietly($"{name} holds a row with neither, and then moves", () =>
             {
                 fingers.Down(_left + 250, 400);
@@ -224,7 +224,7 @@ namespace Loom
                         fingers.Hold(40);
                         fingers.Up();
                         Thread.Sleep(1300);
-                    }, "tap 5");
+                    }, "row 5");
                 }
             }
 
@@ -248,7 +248,7 @@ namespace Loom
                     fingers.Hold(60);
                     fingers.Up();
                     Thread.Sleep(500);
-                }, "tap 5");
+                }, "row 5");
             }
         }
 
@@ -450,7 +450,7 @@ namespace Loom
                 fingers.Hold(60);
                 fingers.Up();
                 Thread.Sleep(700);
-            }, "tap 191");
+            }, "row 191");
             Agree();
         }
 
@@ -488,8 +488,8 @@ namespace Loom
                     }
 
                     Tap(first);
-                }, $"tap {first} 3");
-                Quietly($"and then a tap on {second}", () => Tap(second), $"tap {second} 3");
+                }, $"row {first} 3");
+                Quietly($"and then a tap on {second}", () => Tap(second), $"row {second} 3");
             }
 
             Ui(() => _window.Open("Pages/touch.loom"));
@@ -511,7 +511,7 @@ namespace Loom
                 pen.Hold(60);
                 pen.Rise();
                 pen.Hold(200);
-            }, "tap 5");
+            }, "row 5");
             Right("the button is pressed", _clicked == 1, $"{_clicked} times");
             Quietly("a pen taps a row, stays near and taps the app's button in the page", () =>
             {
@@ -520,7 +520,7 @@ namespace Loom
                 pen.Hold(60);
                 pen.Rise();
                 Thread.Sleep(100);
-                Right("it taps", Heard().SequenceEqual(["tap 5"]), string.Join(", ", Heard()));
+                Right("it taps", Heard().SequenceEqual(["row 5"]), string.Join(", ", Heard()));
                 lock (_said)
                 {
                     _said.Clear();
@@ -807,7 +807,7 @@ namespace Loom
                 Tap(at.X, at.Y);
             }
 
-            Ui(() => _window.Open(new TestView(LoomPage.Compile("Pages/choices.loom", "Pages/unigram.prelude.loom"), _window.Contents) { Watched = "span" }));
+            Ui(() => _window.Open(new TestView(LoomPage.Compile("Pages/choices.loom", "Pages/unigram.prelude.loom"), _window.Contents) { Watched = "span", Starting = view => view.Give("span", 1) }));
             Thread.Sleep(400);
             Quietly($"{name} taps a box with a drop-down list", () => Tap(_left + 180, 62), null);
             Right("the list opens", Ui(() => OpenedList() != null), "it isn't open");

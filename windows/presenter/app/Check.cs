@@ -254,7 +254,7 @@ namespace Loom
             Once("a click on a moved switch", () => Click(250, 163), "moved");
 
             Log("in the list");
-            Once("a click on a row's switch", () => Click(RowSwitch, Rows()[1]), "switch 1 true");
+            Once("a click on a row's switch", () => Click(RowSwitch, Rows()[1]), "flipped 1 true");
             Expect("a drag of a row's slider", () => Drag(RowSlider, Rows()[0], RowSlider + 1, RowSlider + 1), "level 0 0.5");
             Once("a click on the row", () => Click(40, Rows()[4]), "row 4");
             Expect("the wheel over a switch, then a click", () =>
@@ -263,11 +263,11 @@ namespace Loom
                 _input.Wheel(-5);
                 Shot("rows");
                 Click(RowSwitch, Rows()[3]);
-            }, "switch");
+            }, "flipped");
             _input.Move(_left + 100, 500);
             _input.Wheel(-120);
             Shot("far");
-            Once("a click far down", () => Click(RowSwitch, Rows()[3]), "switch");
+            Once("a click far down", () => Click(RowSwitch, Rows()[3]), "flipped");
             _input.Move(_left + RowSwitch, Rows()[3]);
             Once("a press on a moving list", () => { _input.Spin(-20); Shot("spinning"); _input.Button(true); _input.Button(false); Thread.Sleep(800); }, null);
 
@@ -307,9 +307,9 @@ namespace Loom
             Thread.Sleep(200);
 
             Log("typing");
-            Expect("a click on a field", () => Click(60, 76), "name focus true");
+            Expect("a click on a field", () => Click(60, 76), "nameFocus true");
             Expect("typing in it", () => _input.Type("hello"), "name hello");
-            Expect("Return", () => { Click(60, 76); _input.Key(0x11, 'A'); _input.Type("one two"); _input.Key(13); }, "name return one two");
+            Expect("Return", () => { Click(60, 76); _input.Key(0x11, 'A'); _input.Type("one two"); _input.Key(13); }, "nameReturn one two");
             Expect("Backspace", () => _input.Key(8), "name one tw");
             Shot("typed");
             Expect("a letter not in ASCII", () => _input.Type("\u00e9\U0001F600"), "name one tw\u00e9\U0001F600");
@@ -328,7 +328,7 @@ namespace Loom
             Thread.Sleep(200);
             var higher = Ui(() => Editing()?.ActualHeight ?? 0);
             Right("the field grows", higher > high + 10, $"{high} then {higher}");
-            Expect("Return in it", () => _input.Key(13), "note return a\nb\nc");
+            Expect("Return in it", () => _input.Key(13), "noteReturn a\nb\nc");
             Shot("lines");
             for (int i = 0; i < 4; i++)
             {
@@ -360,7 +360,7 @@ namespace Loom
             Kept("the field shows that", "ABCDEF", 6);
             Expect("and less again", () => { _input.Key(0x11, 'A'); _input.Type("ab"); }, "upper AB");
             Expect("Tab to the search", () => { _input.Key(9); _input.Type("x"); }, "query x");
-            Expect("Escape clears it", () => _input.Key(27), "query");
+            Expect("and empty again", () => _input.Key(8), "query");
             Shot("search");
             _input.Key(9);
             Right("Tab goes into the list", Ui(() => (Editing() as TextBox)?.PlaceholderText) == "Field 0", "another field");
@@ -385,11 +385,11 @@ namespace Loom
             Click(60, 76);
             Once("a finger that goes on to scroll leaves the field the keyboard", () => { Tap(30, 30, false); _input.Type("k"); }, "name ");
             Right("and it is still edited", Ui(() => Editing()) != null, Focused()?.ToString());
-            Expect("a finger's tap takes it", () => Tap(30, 30), "name focus false");
+            Expect("a finger's tap takes it", () => Tap(30, 30), "nameFocus false");
             Right("XAML's focus is on the keys", Focused() is UserControl, Focused()?.ToString());
             Expect("Return presses what was tapped", () => _input.Key(13), "set");
             Expect("a tap that moves the keyboard itself", () => { Tap(80, 30); _input.Type("y"); }, "note");
-            Expect("a click elsewhere ends it", () => { Click(60, 76); Ui(() => _window.Before.Focus(FocusState.Programmatic)); Thread.Sleep(200); }, "name focus false");
+            Expect("a click elsewhere ends it", () => { Click(60, 76); Ui(() => _window.Before.Focus(FocusState.Programmatic)); Thread.Sleep(200); }, "nameFocus false");
 
             Log("turned and gone");
             Click(135, 30);
@@ -430,6 +430,13 @@ namespace Loom
             Thread.Sleep(3000);
             var spent = (Process.GetCurrentProcess().TotalProcessorTime - before).TotalMilliseconds;
             Right("it rests", spent < 60, $"{spent:0} ms in 3 s");
+
+            Log("a search field of an old page");
+            Ui(() => _window.Open(new TestView(LoomPage.Compile("Pages/searching.loom"), _window.Contents)));
+            Thread.Sleep(400);
+            Expect("a click on it, then typing", () => { Click(150, 32); _input.Type("x"); }, "query x");
+            Expect("Escape clears it", () => _input.Key(27), "query");
+            Shot("searching");
         }
 
         public void Lists(string only)
@@ -1358,9 +1365,9 @@ namespace Loom
             Right("a check box is off", !Ui(() => settings.InAppSounds), "it is on");
             _input.Move(5, 5);
             Shot("before");
-            Save(page, "VStack(spacing: 16)", "VStack(spacing: 40)");
+            Save(page, "VStack(spacing: 16", "VStack(spacing: 40");
             Shot("spaced");
-            Save(page, "VStack(spacing: 40)", "VStack(spacing: 16)");
+            Save(page, "VStack(spacing: 40", "VStack(spacing: 16");
             Shot("after");
             Right("no mistake is shown", Mistake() == null, Mistake());
             Save(page, "isOn: $inAppSounds", "isOn: $isContactEnabled");
@@ -1368,7 +1375,7 @@ namespace Loom
             Right("the new page is the one that is pressed", !Ui(() => settings.IsContactEnabled || settings.InAppSounds), "it isn't");
 
             Log("a mistake");
-            Save(page, "Section(header: \"Events\")", "Sektion(header: \"Events\")");
+            Save(page, "Section(header: l10n(\"Events\"))", "Sektion(header: l10n(\"Events\"))");
             Shot("mistake");
             Log(Mistake());
             Right("the mistake has its line", Mistake()?.Contains("Notifications.loom:") == true, Mistake());
@@ -1387,7 +1394,7 @@ namespace Loom
             Click(200, 400);
             var chat = Heard().Last();
             Shot("list");
-            Save(exceptions, "lineLimit(1)", "lineLimit(1).color(.danger)");
+            Save(exceptions, "lineLimit(1)", "lineLimit(1).foreground(.danger)");
             Shot("list after");
             Expect("the same chat is there", () => Click(200, 400), chat);
 
@@ -1403,11 +1410,11 @@ namespace Loom
             Ui(() => _window.Open("Pages/fields.loom"));
             Thread.Sleep(400);
             Expect("typing", () => { Click(60, 76); _input.Type("hello"); }, "name hello");
-            Save(fields, "TextField(\"Name\", text: $name).padding(h: 10, v: 8)", "TextField(\"Name\", text: $name).padding(h: 10, v: 16)");
+            Save(fields, "TextField($name, placeholder: \"Name\")", "TextField($name, placeholder: \"Name\").margin(top: 8)");
             Shot("typed");
             Expect("going on", () => _input.Type(" you"), "name hello you");
             Save(fields, "name = \"From the page\"", "for i in range(1000000000) { name = \"\\(i)\" }");
-            Expect("a handler that never ends is stopped, and the page goes on", () => { Click(30, 30); Click(60, 76); }, "name focus true");
+            Expect("a handler that never ends is stopped, and the page goes on", () => { Click(30, 30); Click(60, 76); }, "nameFocus true");
             Save(fields, "for i in range(1000000000) { name = \"\\(i)\" }", "name = \"From the page\"");
             Expect("and the page as it was", () => Click(30, 30), "set");
             Shot("last");

@@ -1,38 +1,28 @@
-import people
-import format
-import time
+// converted
+component Library {
+    event said(value: string)
+    state start = 10
+    state ticks = 0 from people.ticks(start)
+    state found = ""
+    state failed = ""
 
-state start = 10
-state ticks = 0 from people.ticks(start)
-state found = ""
-state failed = ""
+    public func note(text: string) { people.note(text) }
 
-on note(text) {
-    people.note(text)
-}
-
-on find(text) {
-    try {
-        found = await people.find(text)
-    } catch error {
-        failed = "\(error)"
+    public async func search(text: string) {
+        try {
+            found = await people.find(text)
+        } catch error {
+            failed = "\(error)"
+        }
     }
-}
 
-on hang() {
-    found = await people.wait()
-}
+    public async func hang() { found = await race(people.wait(), people.find("stop")) }
+    public func restart(to: int) { start = to }
+    public func tell() {
+        emit said(
+            "\(people.greet("Ann")) \(ticks) \(found) \(failed) \(format.number(1234.5)) \(format.fileSize(1500000)) \(format.duration(65, .clock))"
+        )
+    }
 
-on stop() {
-    time.cancelAwaits()
+    Text(people.greet("Bo"))
 }
-
-on restart(to) {
-    start = to
-}
-
-on tell() {
-    emit("said", "\(people.greet("Ann")) \(ticks) \(found) \(failed) \(format.number(1234.5) ?? "none") \(format.fileSize(1500000) ?? "none") \(format.duration(65, "clock") ?? "none")")
-}
-
-Text(people.greet("Bo"))

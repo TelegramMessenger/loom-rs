@@ -1,16 +1,29 @@
-title "Glide"
-state rows = range(30)
-ScrollView {
-    VStack(spacing: 0) {
-        List(spacing: 0) {
-            for n in rows key n {
-                Text("Row \(n)").frame(width: 360, height: 48).background(n % 2 == 0 ? "#f5f7f8" : "#ffffff")
-                    .onTap { emit("row", n) }
-            }.onMove {
-                rows.move(from: from, to: to)
-                emit("moved", from, to)
+// converted
+component Glide {
+    event after()
+    event moved(from: int, to: int)
+    event row(n: int)
+    state rows = range(30)
+
+    ScrollView {
+        VStack(alignment: .center) {
+            List {
+                for n in rows {
+                    Text("Row \(n)")
+                        .frame(width: 360, height: 48)
+                        .background(n % 2 == 0 ? #f5f7f8 : #ffffff)
+                        .onTap { emit row(n) }
+                }.onMove { e =>
+                    let from = rows.findIndex(row => row == e.key)
+                    let before = e.before == nil ? rows.count() : rows.findIndex(row => row == e.before)
+                    rows.move(from: from, before: before)
+                    emit moved(from, before > from ? before - 1 : before)
+                }
             }
+            Text("After the list")
+                .frame(width: 360, height: 400)
+                .background(#cfd8dc)
+                .onTap { emit after() }
         }
-        Text("After the list").frame(width: 360, height: 400).background("#cfd8dc").onTap { emit("after") }
     }
 }

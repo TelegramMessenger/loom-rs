@@ -1,12 +1,14 @@
-title "Flying"
-
-state on = false
-state down = 0
-
-VStack(spacing: 0, alignment: .leading) {
-    HStack {}.frame(width: 1, height: down)
-    if on {
-        Rect().fill("#ff0000").frame(width: 40, height: 40).matchedGeometry("card").animation(duration: 1.2, curve: "linear")
+// converted
+component Flying(on: bool = false, down: number = 0) {
+    VStack {
+        HStack(spacing: 8).frame(width: 1, height: down)
+        if on {
+            Rectangle()
+                .fill(#ff0000)
+                .frame(width: 40, height: 40)
+                .matchedGeometry("card")
+                .animation(.linear(1.2), for: .all)
+        }
+        Spacer()
     }
-    Spacer()
 }

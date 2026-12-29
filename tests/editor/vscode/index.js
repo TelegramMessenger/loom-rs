@@ -36,16 +36,16 @@ async function run() {
         lines.push(`definition: ${path.basename(place.uri.fsPath)}:${place.range.start.line + 1}`);
         assert.deepEqual(vscode.languages.getDiagnostics(page), []);
 
-        const end = document.lineAt(document.lineCount - 1).range.end;
-        await editor.edit(edit => edit.insert(end, "\nText(l10n(\"\")).pad"));
-        await editor.edit(edit => edit.insert(document.positionAt(0), "state broken = = 1\n"));
+        const end = document.positionAt(document.getText().trimEnd().lastIndexOf("}"));
+        await editor.edit(edit => edit.insert(end, "Text(l10n(\"\")).pad\n"));
+        await editor.edit(edit => edit.insert(new vscode.Position(1, 0), "let broken = = 1\n"));
         const mistakes = await until("a mistake", () => {
             const found = vscode.languages.getDiagnostics(page);
-            return found.some(mistake => mistake.range.start.line === 0) && found;
+            return found.some(mistake => mistake.range.start.line === 1) && found;
         });
         lines.push(`mistake: ${mistakes[0].range.start.line + 1}: ${mistakes[0].message}`);
 
-        const last = document.lineCount - 1;
+        const last = document.positionAt(document.getText().indexOf("Text(l10n(\"\")).pad")).line;
         const complete = async character => {
             const position = new vscode.Position(last, character);
             const list = await vscode.commands.executeCommand("vscode.executeCompletionItemProvider", page, position);

@@ -1,20 +1,23 @@
-title "NotificationsExceptions"
-
+// converted
 type Chat { id: int, title: string, isMuted: bool }
 
-state chats: [Chat] = []
+component Exceptions(chats: [Chat] = []) {
+    event open(id: int)
 
-ScrollView {
-    List {
-        for chat in chats key chat.id {
-            HStack(spacing: 12) {
-                Image("chat:\(chat.id)").frame(width: 36, height: 36).cornerRadius(18)
-                VStack(spacing: 2, alignment: .leading) {
-                    Text(chat.title).lineLimit(1)
-                    Text(l10n(chat.isMuted ? "NotificationsOff" : "NotificationsOn")).font(.caption).color(.secondary)
-                }
-                Spacer()
-            }.padding(h: 16, v: 8).onTap { emit("open", chat.id) }
+    ScrollView {
+        List {
+            for chat in chats key chat.id {
+                HStack(spacing: 12) {
+                    Image("chat:\(chat.id)").frame(width: 36, height: 36).cornerRadius(18)
+                    VStack(spacing: 2) {
+                        Text(chat.title).lineLimit(1)
+                        Text(l10n(chat.isMuted ? "NotificationsOff" : "NotificationsOn"))
+                            .font(.caption)
+                            .foreground(.secondary)
+                    }
+                    Spacer()
+                }.padding(h: 16, v: 8).onTap { emit open(chat.id) }
+            }
         }
     }
 }

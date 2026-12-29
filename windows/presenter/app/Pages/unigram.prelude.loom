@@ -1,50 +1,145 @@
-component Section(header = "", footer = "") {
-    VStack(alignment: .leading, spacing: 0) {
-        if header != "" { Text(l10n(header)).font(.subtitle).padding(bottom: 8) }
-        VStack(spacing: 3) { content }.fillWidth()
-        if footer != "" { Text(l10n(footer)).font(.caption).color(.secondary).padding(top: 8) }
+// converted
+extern color bubble,
+    card,
+    cardLine,
+    cardLineOver,
+    cardLinePressed,
+    cardOver,
+    cardPressed,
+    danger,
+    disabled,
+    header,
+    mark,
+    other,
+    secondary,
+    text
+extern font body, caption, fileIcon, icon, iconSmall, mixed, subtitle, title, typed
+extern image first, picture
+extern string BadgeNumberMutedChats,
+    BadgeNumberMutedChatsFolders,
+    BadgeNumberUnread,
+    ContactJoined,
+    BadgeNumber,
+    Events,
+    InAppNotifications,
+    InAppPreview,
+    InAppPreviewInfo,
+    InAppSounds,
+    NotificationsOff,
+    NotificationsOn,
+    PinnedMessages,
+    ResetAllNotifications,
+    UndoAllCustom
+extern string sharedWords
+
+extern library faults {
+    async func fetch(text: string) -> string
+    source live(of: int) -> int
+    action run(text: string)
+    func value(of: int) -> int
+    async func wait() -> string
+}
+
+extern library people {
+    async func find(text: string) -> string
+    func greet(name: string) -> string
+    action note(text: string)
+    source ticks(start: int) -> int
+    async func wait() -> string
+}
+
+component Section(header: string = "", footer: string = "") {
+    VStack {
+        if header != "" { Text(header).font(.subtitle).padding(bottom: 8) }
+        VStack(spacing: 3, alignment: .center) { content }.fillWidth()
+        if footer != "" { Text(footer).font(.caption).foreground(.secondary).padding(top: 8) }
     }.padding(top: 16)
 }
 
-component SettingsRow(enabled = true) {
-    HStack(spacing: 0) { content }.padding(1).fillWidth().frame(minHeight: 48).background(.card).hoverColor(.cardOver).pressColor(.cardPressed).cornerRadius(4).border(.cardLine, width: 1, background: .inner).hoverBorder(.cardLineOver).pressBorder(.cardLinePressed).colorAnimation(duration: 0.083).disabled(!enabled)
+component SettingsRow(enabled: bool = true) {
+    HStack { content }
+        .padding(1)
+        .fillWidth()
+        .frame(minHeight: 48)
+        .background(.card, hover: .cardOver, press: .cardPressed)
+        .cornerRadius(4)
+        .border(.cardLine, background: .inner, hover: .cardLineOver, press: .cardLinePressed)
+        .animation(.ease(0.083), for: .color)
+        .disabled(!enabled)
 }
 
-component SettingsText(title, description = "", tint = .text, enabled = true) {
-    VStack(alignment: .leading, spacing: 2) {
-        Text(title).color(enabled ? tint : .disabled)
-        if description != "" { Text(description).font(.caption).color(enabled ? .secondary : .disabled) }
+component SettingsText(
+    title: string,
+    description: string = "",
+    tint: color = .text,
+    enabled: bool = true
+) {
+    VStack(spacing: 2) {
+        Text(title).foreground(enabled ? tint : .disabled)
+        if description != "" {
+            Text(description).font(.caption).foreground(enabled ? .secondary : .disabled)
+        }
     }.padding(top: 11, bottom: 12, trailing: 12)
 }
 
-component SettingsButton(title, icon = "", description = "", tint = .text, chevron = true, enabled = true) {
+component SettingsButton(
+    title: string,
+    icon: string = "",
+    description: string = "",
+    tint: color = .text,
+    chevron: bool = true,
+    enabled: bool = true
+) {
     SettingsRow(enabled: enabled) {
         if icon != "" {
-            HStack { Text(icon).font(.icon).color(enabled ? tint : .disabled).frame(width: 24, height: 24) }.padding(leading: 16, trailing: 18)
+            HStack(spacing: 8) {
+                Text(icon)
+                    .font(.icon)
+                    .foreground(enabled ? tint : .disabled)
+                    .frame(width: 24, height: 24)
+            }.padding(leading: 16, trailing: 18)
         } else {
-            Rect().frame(width: 16, height: 1)
+            Rectangle().frame(width: 16, height: 1)
         }
         SettingsText(title: title, description: description, tint: tint, enabled: enabled)
         Spacer()
-        if chevron { Text("").font(.iconSmall).color(enabled ? .text : .disabled).padding(trailing: 16) }
+        if chevron {
+            Text("").font(.iconSmall).foreground(enabled ? .text : .disabled).padding(trailing: 16)
+        }
     }
 }
 
-component SettingsCheckBox(title, isOn, description = "", enabled = true) {
-    SettingsCheckBoxItem(title: title, selected: isOn, description: description, enabled: enabled).onTap { isOn = !isOn }
+component SettingsCheckBox(
+    title: string,
+    $isOn: bool,
+    description: string = "",
+    enabled: bool = true
+) {
+    SettingsCheckBoxItem(title: title, selected: isOn, description: description, enabled: enabled)
+        .onTap { isOn = !isOn }
 }
 
-component SettingsCheckBoxItem(title, selected, description = "", enabled = true) {
+component SettingsCheckBoxItem(
+    title: string,
+    selected: bool,
+    description: string = "",
+    enabled: bool = true
+) {
     SettingsRow(enabled: enabled) {
-        CheckBox(value: selected).padding(leading: 18, trailing: 20)
+        CheckBox(selected).padding(leading: 18, trailing: 20)
         SettingsText(title: title, description: description, enabled: enabled)
         Spacer()
     }
 }
 
-component SettingsRadioButton(title, selected, description = "", enabled = true) {
+component SettingsRadioButton(
+    title: string,
+    selected: bool,
+    description: string = "",
+    enabled: bool = true
+) {
     SettingsRow(enabled: enabled) {
-        RadioButton(value: selected).padding(leading: 18, trailing: 20)
+        RadioButton(selected, true).padding(leading: 18, trailing: 20)
         SettingsText(title: title, description: description, enabled: enabled)
         Spacer()
     }

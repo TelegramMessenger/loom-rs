@@ -1,7 +1,14 @@
-title "Typing"
-state query = ""
-VStack(spacing: 8, alignment: .leading) {
-    SearchField("Search", text: $query).frame(width: 320).onChange { emit("query", newValue) }
-    Text("first").frame(width: 120, height: 36).background("#cfd8dc").onTap { emit("first") }
-    Spacer()
-}.padding(16).frame(width: 372, alignment: .topLeading)
+// converted
+component Typing {
+    event first()
+    event query(now: string)
+    state query = ""
+
+    VStack(spacing: 8) {
+        TextField($query, placeholder: "Search")
+            .frame(width: 320, height: 32)
+            .onChange { now => emit query(now) }
+        Text("first").frame(width: 120, height: 36).background(#cfd8dc).onTap { emit first() }
+        Spacer()
+    }.padding(16).frame(width: 372)
+}
