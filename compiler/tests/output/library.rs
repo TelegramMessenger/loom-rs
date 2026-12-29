@@ -99,7 +99,7 @@ fn the_app_s_language_writes_numbers() {
     ]);
 }
 
-pub fn shown_each(document: Document, wait: f64, times: usize) -> String {
+fn shown_each(document: Document, wait: f64, times: usize) -> String {
     let mut page = Shown::open(document, &[]);
     let shown = (0..times).map(|_| {
         let shown = format!("at {}\n{}", page.now, brief(&page));

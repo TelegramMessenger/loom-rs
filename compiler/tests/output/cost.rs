@@ -44,13 +44,21 @@ fn live() -> isize {
 type Given<'a> = &'a [(&'a str, Value)];
 
 #[derive(Debug)]
-pub struct Cost {
+struct Cost {
     pub bytes: usize,
     pub held: isize,
     pub later: usize,
 }
 
 impl Cost {
+    fn told(&self) -> String {
+        format!("bytes {}\nheld {}\nlater {}\n", self.bytes, self.held, self.later)
+    }
+
+    fn or_more(&self, kept: &Cost) -> Cost {
+        Cost { bytes: self.bytes.max(kept.bytes), held: self.held.max(kept.held), later: self.later.max(kept.later) }
+    }
+
     fn read(told: &str) -> Cost {
         let numbers: Vec<isize> = told.lines().map(|line| line.split_once(' ').unwrap().1.parse().unwrap()).collect();
         let [bytes, held, later] = numbers[..] else { panic!("{told}") };
@@ -75,15 +83,15 @@ fn cost(document: &Document, given: Given, before: &dyn Fn(&mut Shown), act: &dy
     Cost { bytes: bytes.len(), held, later }
 }
 
-pub fn cost_of_first(document: &Document) -> Cost {
+fn cost_of_first(document: &Document) -> Cost {
     cost(document, &[("title", Value::string("Cats"))], &|_| {}, &|page| page.click_at(60.0, 40.0))
 }
 
-pub fn cost_of_counter(document: &Document) -> Cost {
+fn cost_of_counter(document: &Document) -> Cost {
     cost(document, &[("title", Value::string("Cats"))], &|_| {}, &|page| page.click("Add"))
 }
 
-pub fn cost_of_tasks(document: &Document) -> Cost {
+fn cost_of_tasks(document: &Document) -> Cost {
     let hide_or_show = |page: &mut Shown| {
         let hides = state(page, "hidesDone").is_truthy();
         page.set("hidesDone", Value::Bool(!hides));
@@ -91,15 +99,15 @@ pub fn cost_of_tasks(document: &Document) -> Cost {
     cost(document, &[("list", Value::Int(3))], &|page| page.deliver(some_tasks()), &hide_or_show)
 }
 
-pub fn file_of_costs() -> String {
+fn file_of_costs() -> String {
     format!("a_page_costs_no_more_than_the_old_one_on_{}_bits", usize::BITS)
 }
 
-pub const FIRST_COSTS: &str =
+const FIRST_COSTS: &str =
     "the first page, which may hold 160 bytes more to know its needs and have 9 more in the file for its name";
-pub const COUNTER_COSTS: &str =
+const COUNTER_COSTS: &str =
     "the counter, which may hold 160 bytes more to know its needs and have 9 more in the file for its name";
-pub const TASKS_COST: &str =
+const TASKS_COST: &str =
     "the tasks, which may hold 160 bytes more to know their needs and have 40 more in the file for a curve";
 
 #[test]
@@ -111,7 +119,9 @@ fn a_page_costs_no_more_than_the_old_one() {
         (TASKS_COST, new(&tasks::page()), cost_of_tasks),
     ] {
         cost(&page);
-        let (cost, most) = (cost(&page), Cost::read(&kept.answer(case).unwrap()));
+        let cost = cost(&page);
+        let new = |kept: Option<&str>| kept.map_or_else(|| cost.told(), |kept| cost.or_more(&Cost::read(kept)).told());
+        let most = Cost::read(&kept.answer(case, new).unwrap());
         println!("{case}: {cost:?}, at most {most:?}");
         assert!(cost.bytes <= most.bytes, "{case} {cost:?} {most:?}");
         assert!(cost.held <= most.held, "{case} {cost:?} {most:?}");

@@ -304,7 +304,7 @@ fn a_view_tells_its_frame() {
     assert!(shown(&page).iter().any(|line| line.contains("\"1 2 0 0\"")), "{}", page.told());
 }
 
-pub fn meta_of(document: &Document) -> String {
+fn meta_of(document: &Document) -> String {
     document.meta.iter().map(|(name, value)| format!("{name} {}\n", value_of(value))).collect()
 }
 

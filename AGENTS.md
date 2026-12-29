@@ -36,6 +36,7 @@ For anyone, person or agent, changing this repository. What Loom is and how to u
 The scenarios in `tests/` are checked against files. `answers` has a result for each of them, and `differences`, where a suite has that folder, the lines in which the engine's result is another one.
 
 - **A test that no longer matches them means that the engine behaves differently.** Find out why before you change a file there.
+- `LOOM_OUTPUT_WRITE=1` rewrites `compiler/tests/output/answers` from the current run. Run it on 64 and on 32 bits. A size that an answer names as the most stays, unless the page needs more now.
 - `LOOM_LAYOUT_WRITE=1` and `LOOM_MOTION_WRITE=1` rewrite the `differences` of `tests/layout` and `tests/motion` from the current run. Read the diff before committing it.
 
 [`docs/FEATURES.md`](docs/FEATURES.md) lists every view, modifier and function with its status. `compiler/build.rs` parses it, so each modifier appears in one row only.

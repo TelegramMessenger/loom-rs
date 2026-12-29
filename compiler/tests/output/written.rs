@@ -75,7 +75,7 @@ state part = Double(0.25)
 state all = List([Int(3), Int(5), Int(8)])
 ";
 
-pub fn documented(document: &Document) -> String {
+fn documented(document: &Document) -> String {
     let told = told(document);
     told.strip_prefix(TOLD_STATES).map_or_else(|| format!("other states\n{told}"), str::to_owned)
 }
@@ -88,19 +88,19 @@ pub fn moved(document: Document) -> String {
     format!("{}{}", moving(&document), drawn(document))
 }
 
-pub fn line_of(line: &str) -> String {
+fn line_of(line: &str) -> String {
     format!("Text(\"\\({line})\")")
 }
 
-pub fn document_case(page: &str) -> String {
+fn document_case(page: &str) -> String {
     format!("the document of {page}")
 }
 
-pub fn drawing_case(page: &str) -> String {
+fn drawing_case(page: &str) -> String {
     format!("the drawing of {page}")
 }
 
-pub fn movement_case(page: &str) -> String {
+fn movement_case(page: &str) -> String {
     format!("the movement of {page}")
 }
 

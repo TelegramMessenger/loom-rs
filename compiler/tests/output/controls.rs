@@ -38,7 +38,7 @@ fn a_radio_button_chooses_its_option() {
     assert_eq!(state(&page, "n"), Value::Int(1));
 }
 
-pub const THREE: &str = "Option(0) { Text(\"a\") } Option(1) { Text(\"b\") } Option(2) { Text(words) }";
+const THREE: &str = "Option(0) { Text(\"a\") } Option(1) { Text(\"b\") } Option(2) { Text(words) }";
 
 #[test]
 fn a_chooser_shows_its_titles() {
@@ -415,7 +415,7 @@ fn heard(page: &Shown) -> ReadOut {
     said.map(|one| (one.role, one.label.to_string(), one.value_text.to_string(), one.flags)).collect()
 }
 
-pub fn read_out(document: Document) -> (String, [ReadOut; 2]) {
+fn read_out(document: Document) -> (String, [ReadOut; 2]) {
     let mut steps = Steps::open(document, &[]);
     let first = heard(&steps.page);
     steps.add(&format!("reads {first:?}"));

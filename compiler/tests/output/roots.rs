@@ -295,7 +295,7 @@ fn in_runs(mut frames: Vec<[f64; 4]>) -> Vec<String> {
     runs
 }
 
-pub fn top_level_case(views: &str, right_to_left: bool) -> String {
+fn top_level_case(views: &str, right_to_left: bool) -> String {
     format!("{views} {}", if right_to_left { "from right to left" } else { "from left to right" })
 }
 
@@ -306,16 +306,19 @@ fn a_page_s_top_level_is_laid_out_as_in_the_old_language() {
     for views in TOP_LEVELS {
         for right_to_left in [false, true] {
             let case = top_level_case(views, right_to_left);
-            let answer = kept.answer(&case).unwrap_or_else(|| panic!("no answer for {case}"));
-            for (state, main, others) in FORMS_OF_A_TOP_LEVEL {
+            let found = FORMS_OF_A_TOP_LEVEL.iter().map(|(state, main, others)| {
                 let page = format!(
                     "{}\ncomponent Main {{\n{state}\n{}\n}}",
                     others.replace("VIEWS", views),
                     main.replace("VIEWS", views)
                 );
-                let found = placed(document(&page), right_to_left);
-                wrong.extend(difference(&format!("{case} in {main}"), &found, &answer));
-            }
+                (main, placed(document(&page), right_to_left))
+            });
+            let found: Vec<_> = found.collect();
+            let answer = kept.answer(&case, |_| found[0].1.clone()).unwrap_or_else(|| panic!("no answer for {case}"));
+            wrong.extend(
+                found.iter().filter_map(|(main, found)| difference(&format!("{case} in {main}"), found, &answer)),
+            );
         }
     }
     assert!(wrong.is_empty(), "{} are different\n{}", wrong.len(), wrong.join("\n"));

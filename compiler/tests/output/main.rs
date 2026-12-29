@@ -29,7 +29,6 @@ mod lazy;
 mod library;
 mod looks;
 mod names;
-mod old;
 mod ordered;
 mod pixels;
 mod roots;
