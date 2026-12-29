@@ -14,7 +14,6 @@ Paths are from the top of the repository. Values are JSON: a number with a point
 | Line | What happens |
 | --- | --- |
 | `page <path>` | The page, or a compiled one if it ends in `.page`. |
-| `prelude <path>` | A prelude to compile it with. |
 | `older <property> {"<id>": <value>, …}` | The items with these `.id`s have a property as older compiled pages have it, also in place of the page's own. `"$name"` is a binding to that state. |
 | `unsaid <property> {"<kind>": [<value>, …], …}` | The views of a kind lose a property that has one of these values, as in older compiled pages, where the engine fills it in. |
 | `size <width> <height>` | The size of the view. Before the first step it is the size the page starts with; after, the view is resized. |

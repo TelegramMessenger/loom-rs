@@ -43,8 +43,8 @@ A warning looks the same, with `warning:`. The page still compiles. It names wha
 | Status | Means |
 | --- | --- |
 | 0 | Every page compiled, maybe with warnings |
-| 1 | A page has a mistake, or a file couldn't be read or written. The other pages are compiled all the same. |
-| 2 | The command itself is wrong. It prints its options. |
+| 1 | A page has a mistake, or it couldn't be read or written. The other pages are compiled all the same. |
+| 2 | The command itself is wrong, or the shared file couldn't be read. It prints its options. |
 
 ## The compiled page
 
