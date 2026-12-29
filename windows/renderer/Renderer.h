@@ -173,6 +173,7 @@ namespace loom
         {
             Track const* track = nullptr;
             int component = 0;
+            bool is_opacity = false;
         };
 
         struct Node

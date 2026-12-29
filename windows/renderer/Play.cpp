@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <numbers>
 
 namespace loom
 {
@@ -72,6 +73,48 @@ namespace loom
             char text[32];
             std::snprintf(text, sizeof text, "%.9g", v);
             return text;
+        }
+
+        bool IsShare(double v)
+        {
+            return v >= 0 && v <= 1;
+        }
+
+        double Overshoot(LoomCurve const& curve)
+        {
+            double mass = std::max(curve.values[0], 0.001);
+            double ratio = std::max(curve.values[2], 0.0) / (2 * std::sqrt(std::max(curve.values[1], 0.0) * mass));
+            double past = ratio < 1 ? std::exp(-std::numbers::pi * ratio / std::sqrt(1 - ratio * ratio)) : 0;
+            return past > 1e-8 ? past : 0;
+        }
+
+        bool StaysAShare(Track const& track, int c, double a, double b)
+        {
+            for (size_t j = 1; j < track.keys.size(); ++j)
+            {
+                auto const& curve = track.keys[j - 1].curve;
+                double from = track.keys[j - 1].value[c];
+                double to = track.keys[j].value[c];
+                double low = 0;
+                double high = 1;
+                if (curve.kind == LOOM_CURVE_BEZIER)
+                {
+                    low = std::min({ curve.values[1], curve.values[3], low });
+                    high = std::max({ curve.values[1], curve.values[3], high });
+                }
+                else if (curve.kind == LOOM_CURVE_SPRING)
+                {
+                    high += Overshoot(curve);
+                }
+                for (double at : { 0.0, 1.0, low, high })
+                {
+                    if (!IsShare(a * (from + (to - from) * at) + b))
+                    {
+                        return false;
+                    }
+                }
+            }
+            return true;
         }
 
         TimeSpan Seconds(double seconds)
@@ -375,8 +418,12 @@ namespace loom
             found += with.size();
         }
         std::string text = p + "<=0?(a*v+b):(" + done + "?o:" + at + ")";
-        auto expression = m_window.Expression(text);
         int c = use.component;
+        if (use.is_opacity && !StaysAShare(track, c, a, b))
+        {
+            text = "Clamp((" + text + "),0,1)";
+        }
+        auto expression = m_window.Expression(text);
         double decay = ratio < 1 ? ratio * natural : natural;
         double damped = ratio < 1 ? natural * std::sqrt(1 - ratio * ratio) : 0;
         expression.SetScalarParameter(L"s", float(track.start - m_window.m_clock.Origin()));
@@ -413,7 +460,18 @@ namespace loom
         auto animation = m_compositor.CreateScalarKeyFrameAnimation();
         ++m_window.m_created;
         animation.Duration(Seconds(Long));
-        auto value = [&](double v) { return float(a * v + b); };
+        bool clamps = use.is_opacity && !StaysAShare(track, c, a, b);
+        auto value = [&](double v) { return float(clamps ? std::clamp(a * v + b, 0.0, 1.0) : a * v + b); };
+        auto sample = [&](LoomCurve const& curve, double from, double to, double at0, double at1) {
+            int steps = m_window.SpringSteps(curve, std::abs(a * (to - from)), Precision(property));
+            for (int i = 1; i < steps; ++i)
+            {
+                double u = double(i) / steps;
+                double f = loom_curve_at(&curve, u);
+                animation.InsertKeyFrame(float(at0 + (at1 - at0) * u), value(from + (to - from) * f), m_window.m_linear);
+            }
+            animation.InsertKeyFrame(float(at1), value(to), m_window.m_linear);
+        };
         animation.InsertKeyFrame(0, value(keys[0].value[c]));
         for (size_t j = 1; j < keys.size(); ++j)
         {
@@ -425,6 +483,11 @@ namespace loom
             switch (curve.kind)
             {
             case LOOM_CURVE_BEZIER:
+                if (clamps && !(IsShare(curve.values[1]) && IsShare(curve.values[3])))
+                {
+                    sample(curve, from.value[c], to.value[c], at0, at1);
+                    break;
+                }
                 animation.InsertKeyFrame(float(at1), value(to.value[c]),
                     m_compositor.CreateCubicBezierEasingFunction(
                         { float(curve.values[0]), float(curve.values[1]) }, { float(curve.values[2]), float(curve.values[3]) }));
@@ -433,17 +496,8 @@ namespace loom
                 animation.InsertKeyFrame(float(at1), value(to.value[c]), m_window.m_step);
                 break;
             case LOOM_CURVE_SPRING:
-            {
-                int steps = m_window.SpringSteps(curve, std::abs(a * (to.value[c] - from.value[c])), Precision(property));
-                for (int i = 1; i < steps; ++i)
-                {
-                    double u = double(i) / steps;
-                    double f = loom_curve_at(&curve, u);
-                    animation.InsertKeyFrame(float(at0 + (at1 - at0) * u), value(from.value[c] + (to.value[c] - from.value[c]) * f), m_window.m_linear);
-                }
-                animation.InsertKeyFrame(float(at1), value(to.value[c]), m_window.m_linear);
+                sample(curve, from.value[c], to.value[c], at0, at1);
                 break;
-            }
             default:
                 animation.InsertKeyFrame(float(at1), value(to.value[c]), m_window.m_linear);
                 break;
@@ -1040,7 +1094,7 @@ namespace loom
                 {
                     if (track->components & (1 << c))
                     {
-                        Drive(node, shadow, names[c], { track, c }, scales[c], 0, owns[c]);
+                        Drive(node, shadow, names[c], { track, c, c == 0 }, scales[c], 0, owns[c]);
                     }
                 }
             }

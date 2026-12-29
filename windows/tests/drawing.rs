@@ -5,8 +5,8 @@ use std::path::{Path, PathBuf};
 
 use loom_engine::ffi::{LOOM_VALUE_BOOL, LOOM_VALUE_INT, LoomRect, LoomValue, LoomValueAs};
 use loom_windows::{
-    Controls, Difference, Material, MaterialShape, Picture, Restyle, Session, ThemeColor, compare_near,
-    software_adapter,
+    Controls, Difference, Material, MaterialShape, Picture, Restyle, Session, SpringWay, ThemeColor, compare_near,
+    set_spring_way, software_adapter,
 };
 
 const WIDTH: f64 = 360.0;
@@ -1542,4 +1542,95 @@ fn a_visual_of_the_app_keeps_its_place_while_a_width_glides() {
         session.update(NOW + 3.0).unwrap();
         look(&mut session, 2.0, 0..40, "at rest");
     }
+}
+
+const BEYOND: &str = "duration: 0.3, curve: cubicBezier(0.3, -0.4, 0.7, 1.4)";
+const BELOW_FIRST: &str = "duration: 0.3, curve: cubicBezier(0.3, -0.4, 0.7, 1)";
+const ABOVE_LAST: &str = "duration: 0.3, curve: cubicBezier(0.3, 0, 0.7, 1.4)";
+const BOUNCY: &str = "spring: 0.3, bounce: 0.6";
+
+fn bouncing_shadow(opacity: &str, animation: &str) -> Session {
+    let source = format!(
+        r##"state on = false
+ZStack(alignment: .topLeading) {{
+    Rect().fill("#ffffff").frame(width: 200, height: 120)
+    VStack {{
+        HStack {{ }}.frame(width: 120, height: 48).background("#e53935").shadow(color: "#000000", radius: 12, y: 4, opacity: {opacity}).animation({animation})
+    }}.padding(leading: 40, top: 32)
+}}
+"##
+    );
+    let mut session = open_source(&source, 200.0, 120.0, 1.0).unwrap_or_else(|e| panic!("{source}: {e}"));
+    session.update(NOW).unwrap();
+    session
+}
+
+fn turn(session: &mut Session, on: bool, now: f64) {
+    session.set("on", &boolean(on)).unwrap();
+    session.update(now).unwrap();
+}
+
+fn darkness_over(session: &mut Session, from: f64, seconds: f64) -> Vec<[i32; 2]> {
+    let looks = (seconds / 0.025).round() as usize;
+    let look = |k| {
+        session.seek(from + 0.025 * k as f64).unwrap();
+        darkness(session, BELOW, 1.0)
+    };
+    (0..looks).map(look).collect()
+}
+
+fn is_another_shadow(seen: &[[i32; 2]]) -> bool {
+    seen.iter().any(|now| now[0].abs_diff(now[1]) > 3 + now[1].unsigned_abs() / 10)
+}
+
+#[test]
+fn a_shadow_that_overshoots_stays_between_nothing_and_its_whole_strength() {
+    let mut failures = Vec::new();
+    let (out, into) = ("on ? 0 : 0.25", "on ? 1 : 0");
+    for (opacity, curve, way) in [
+        (out, "spring: 0.3, bounce: 0.2", SpringWay::Expression),
+        (out, "spring: 0.3, bounce: 0.2", SpringWay::Keys),
+        (out, BOUNCY, SpringWay::Expression),
+        (out, BEYOND, SpringWay::Expression),
+        (out, ABOVE_LAST, SpringWay::Expression),
+        (into, BOUNCY, SpringWay::Expression),
+        (into, BOUNCY, SpringWay::Keys),
+        (into, BEYOND, SpringWay::Expression),
+        (into, BELOW_FIRST, SpringWay::Expression),
+    ] {
+        set_spring_way(way, 0);
+        let name = format!("shadow {opacity}, {curve}, {way:?}");
+        let mut session = bouncing_shadow(opacity, curve);
+        turn(&mut session, true, NOW + 1.0);
+        let seen = darkness_over(&mut session, NOW + 1.0, 0.7);
+        if is_another_shadow(&seen) {
+            failures.push(format!("{name}: {seen:?}"));
+        }
+        if opacity == out {
+            is_gone(&mut session, &name, 1.0);
+        }
+    }
+    set_spring_way(SpringWay::Expression, 0);
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn a_shadow_turned_back_below_nothing_waits_unseen() {
+    let mut failures = Vec::new();
+    for way in [SpringWay::Expression, SpringWay::Keys] {
+        set_spring_way(way, 0);
+        for turned in [0.2, 0.25] {
+            let name = format!("shadow turned back after {turned}, {way:?}");
+            let mut session = bouncing_shadow("on ? 0 : 0.25", &format!("{BOUNCY}, delay: on ? 0 : 0.4"));
+            turn(&mut session, true, NOW + 1.0);
+            let back = NOW + 1.0 + turned;
+            turn(&mut session, false, back);
+            let seen = darkness_over(&mut session, back, 0.9);
+            if is_another_shadow(&seen) || seen[..15].iter().any(|now| now[1] != 0) || seen.last().unwrap()[0] < 30 {
+                failures.push(format!("{name}: {seen:?}"));
+            }
+        }
+    }
+    set_spring_way(SpringWay::Expression, 0);
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
