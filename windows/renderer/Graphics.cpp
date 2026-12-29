@@ -1,5 +1,6 @@
 #include "Renderer.h"
 
+#include <d2d1_3.h>
 #include <d3d11_4.h>
 #include <d3d11on12.h>
 #include <d3d12.h>
@@ -11,6 +12,18 @@ namespace loom
     bool IsLoss(HRESULT result)
     {
         return result == DXGI_ERROR_DEVICE_REMOVED || result == DXGI_ERROR_DEVICE_RESET || result == D2DERR_RECREATE_TARGET;
+    }
+
+    bool EndDraw(winrt::UICompositionInterop::ICompositionDrawingSurfaceInterop& surface)
+    {
+        constexpr auto device_replaced_while_drawing = HRESULT(0x80131509);
+        HRESULT ended = surface.EndDraw();
+        if (IsLoss(ended) || ended == device_replaced_while_drawing)
+        {
+            return false;
+        }
+        winrt::check_hresult(ended);
+        return true;
     }
 
     CompositionDrawingSurface MakeSurface(
@@ -46,24 +59,29 @@ namespace loom
             return false;
         }
         winrt::check_hresult(began);
-        winrt::com_ptr<ID3D11DeviceContext> context;
-        graphics.d3d->GetImmediateContext(context.put());
-        D3D11_BOX area{ UINT(offset.x), UINT(offset.y), 0, UINT(offset.x) + width, UINT(offset.y) + height, 1 };
-        context->UpdateSubresource(target.as<ID3D11Resource>().get(), 0, &area, pixels, stride, 0);
-        HRESULT ended = interop->EndDraw();
-        if (IsLoss(ended))
+        winrt::com_ptr<ID3D11Device> drawn;
+        winrt::check_hresult(target->GetDevice(IID_PPV_ARGS(drawn.put())));
+        bool same = drawn.as<::IUnknown>() == graphics.d3d.as<::IUnknown>();
+        if (same)
         {
-            return false;
+            winrt::com_ptr<ID2D1Factory> factory;
+            graphics.device->GetFactory(factory.put());
+            auto turns = factory.as<ID2D1Multithread>();
+            winrt::com_ptr<ID3D11DeviceContext> context;
+            graphics.d3d->GetImmediateContext(context.put());
+            D3D11_BOX area{ UINT(offset.x), UINT(offset.y), 0, UINT(offset.x) + width, UINT(offset.y) + height, 1 };
+            turns->Enter();
+            context->UpdateSubresource(target.as<ID3D11Resource>().get(), 0, &area, pixels, stride, 0);
+            turns->Leave();
         }
-        winrt::check_hresult(ended);
-        return true;
+        return EndDraw(*interop) && same;
     }
 
-    std::shared_ptr<Graphics> Graphics::Create(Compositor const& compositor, bool removable)
+    std::shared_ptr<Graphics> Graphics::Create(Compositor const& compositor, bool removable, D2D1_FACTORY_TYPE threads)
     {
         auto graphics = std::make_shared<Graphics>();
         graphics->removable = removable;
-        winrt::check_hresult(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, graphics->factory.put()));
+        winrt::check_hresult(D2D1CreateFactory(threads, graphics->factory.put()));
         graphics->imaging = winrt::create_instance<IWICImagingFactory>(CLSID_WICImagingFactory);
         graphics->Devices();
         auto interop = compositor.as<winrt::UICompositionInterop::ICompositorInterop>();
@@ -75,18 +93,40 @@ namespace loom
         winrt::check_hresult(interop->CreateGraphicsDevice(graphics->device.get(),
             reinterpret_cast<winrt::UICompositionInterop::ICompositionGraphicsDevice**>(winrt::put_abi(graphics->composition))));
 #endif
+        graphics->Listen();
+        return graphics;
+    }
+
+    std::shared_ptr<Graphics> Graphics::On(CompositionGraphicsDevice const& given, Compositor const& compositor)
+    {
+        if (given.Compositor() != compositor)
+        {
+            throw winrt::hresult_invalid_argument(L"The app's graphics device belongs to another compositor.");
+        }
+        auto graphics = std::make_shared<Graphics>();
+        graphics->given = true;
+        graphics->composition = given;
+        winrt::check_hresult(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, graphics->factory.put()));
+        graphics->imaging = winrt::create_instance<IWICImagingFactory>(CLSID_WICImagingFactory);
+        graphics->Take();
+        if (!graphics->d3d)
+        {
+            throw winrt::hresult_invalid_argument(L"The app's graphics device draws with something else than Direct2D on Direct3D 11.");
+        }
+        graphics->Listen();
         return graphics;
     }
 
     Graphics::~Graphics()
     {
-        if (auto four = d3d ? d3d.try_as<ID3D11Device4>() : nullptr; four && cookie)
+        Forget();
+        if (swaps)
         {
-            four->UnregisterDeviceRemoved(cookie);
+            composition.RenderingDeviceReplaced(swaps);
         }
     }
 
-    void Graphics::Devices()
+    void Graphics::Forget()
     {
         if (auto four = d3d ? d3d.try_as<ID3D11Device4>() : nullptr; four && cookie)
         {
@@ -98,6 +138,72 @@ namespace loom
         queue = nullptr;
         d3d12 = nullptr;
         fails = false;
+    }
+
+    void Graphics::Watch()
+    {
+        if (auto four = d3d.try_as<ID3D11Device4>())
+        {
+            four->RegisterDeviceRemovedEvent(removed.get(), &cookie);
+        }
+        if (Lost())
+        {
+            SetEvent(removed.get());
+        }
+    }
+
+    void Graphics::Listen()
+    {
+        auto thread = winrt::UIDispatching::DispatcherQueue::GetForCurrentThread();
+        swaps = composition.RenderingDeviceReplaced([graphics = weak_from_this(), thread](auto&&, auto&&) {
+            thread.TryEnqueue([graphics] {
+                if (auto here = graphics.lock())
+                {
+                    here->Swapped();
+                }
+            });
+        });
+    }
+
+    void Graphics::Swapped()
+    {
+        if (given)
+        {
+            Take();
+            if (!d3d)
+            {
+                SetEvent(removed.get());
+            }
+        }
+        if (!Lost())
+        {
+            replaced();
+        }
+    }
+
+    void Graphics::Take()
+    {
+        Forget();
+        try
+        {
+            winrt::com_ptr<::IUnknown> drawn;
+            auto interop = composition.as<winrt::UICompositionInterop::ICompositionGraphicsDeviceInterop>();
+            winrt::check_hresult(interop->GetRenderingDevice(drawn.put()));
+            device = drawn.as<ID2D1Device>();
+            winrt::com_ptr<IDXGIDevice> lower;
+            winrt::check_hresult(device.as<ID2D1Device2>()->GetDxgiDevice(lower.put()));
+            d3d = lower.as<ID3D11Device>();
+            Watch();
+        }
+        catch (...)
+        {
+            Forget();
+        }
+    }
+
+    void Graphics::Devices()
+    {
+        Forget();
         if (removable)
         {
             winrt::com_ptr<ID3D12Device> twelve;
@@ -128,15 +234,17 @@ namespace loom
             winrt::check_hresult(created);
         }
         winrt::check_hresult(factory->CreateDevice(d3d.as<IDXGIDevice>().get(), device.put()));
-        if (auto four = d3d.try_as<ID3D11Device4>())
-        {
-            four->RegisterDeviceRemovedEvent(removed.get(), &cookie);
-        }
+        Watch();
     }
 
     bool Graphics::Lost() const
     {
-        return fails || !d3d || d3d->GetDeviceRemovedReason() != S_OK;
+        return fails || Removed();
+    }
+
+    bool Graphics::Removed() const
+    {
+        return !d3d || d3d->GetDeviceRemovedReason() != S_OK;
     }
 
     void Graphics::Lose()
@@ -150,6 +258,20 @@ namespace loom
 
     bool Graphics::Replace()
     {
+        if (given)
+        {
+            if (!d3d)
+            {
+                Take();
+            }
+            if (Removed())
+            {
+                return false;
+            }
+            fails = false;
+            replaced();
+            return true;
+        }
         try
         {
             Devices();

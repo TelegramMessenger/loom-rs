@@ -134,6 +134,7 @@ namespace Loom
             _native = context;
             if (isFirst)
             {
+                LoomNative.loom_presenter_graphics(_native, GraphicsCallback);
                 _dispatcher = DispatcherQueue.GetForCurrentThread();
                 lock (_all)
                 {

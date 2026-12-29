@@ -99,6 +99,27 @@ namespace loom
         return status;
     }
 
+    void ContextPart::AskForGraphics(void* (*graphics)(void* context, void* compositor))
+    {
+        m_graphics.reset();
+        if (!graphics)
+        {
+            return;
+        }
+        m_graphics = std::make_shared<Devices::Given>(
+            [part = weak_from_this(), graphics](winrt::UIComposition::Compositor const& compositor) -> winrt::UIComposition::CompositionGraphicsDevice {
+                auto here = part.lock();
+                if (!here)
+                {
+                    return nullptr;
+                }
+                Inside inside(*here, Phase::Working);
+                winrt::Windows::Foundation::IInspectable given{ graphics(here->m_owner.context, winrt::get_abi(compositor)),
+                    winrt::take_ownership_from_abi };
+                return given.try_as<winrt::UIComposition::CompositionGraphicsDevice>();
+            });
+    }
+
     void ContextPart::Watch()
     {
         auto hears = [this](void (ContextPart::*changed)()) {

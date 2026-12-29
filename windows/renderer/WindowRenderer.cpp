@@ -20,7 +20,7 @@ namespace loom
         catch (winrt::hresult_error const&)
         {
         }
-        m_replaced = m_graphics->composition.RenderingDeviceReplaced([this](auto&&, auto&&) {
+        m_replaced = m_graphics->replaced.add([this] {
             m_lost = false;
             Repaint();
         });
@@ -38,13 +38,7 @@ namespace loom
 
     WindowRenderer::~WindowRenderer()
     {
-        try
-        {
-            m_graphics->composition.RenderingDeviceReplaced(m_replaced);
-        }
-        catch (...)
-        {
-        }
+        m_graphics->replaced.remove(m_replaced);
     }
 
     void WindowRenderer::Rescale(double scale)

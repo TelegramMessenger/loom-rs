@@ -8,6 +8,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
+using Microsoft.UI.Composition;
 using Microsoft.UI.Dispatching;
 
 namespace Loom
@@ -51,6 +52,8 @@ namespace Loom
         public static Func<string, long?, string?> Localize { get; set; } = (key, count) => key;
 
         public static Func<string, LoomGlyph?> Glyph { get; set; } = name => null;
+
+        public static Func<CompositionGraphicsDevice?>? GraphicsDevice { get; set; }
 
         public static CultureInfo? Culture { get; set; }
 
@@ -101,7 +104,8 @@ namespace Loom
                 _context.Begin();
                 if (LoomNative.loom_presenter_open(presenter.Handle, _shown, (ulong)handle, &host, &root, &port) != LoomStatus.Ok)
                 {
-                    throw new InvalidOperationException(_context.Explain(LoomNative.loom_error().ToString()));
+                    var why = LoomNative.loom_presenter_error();
+                    throw new InvalidOperationException(_context.Explain((why.Size > 0 ? why : LoomNative.loom_error()).ToString()));
                 }
             }
             catch

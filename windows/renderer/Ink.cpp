@@ -359,13 +359,11 @@ namespace loom
             D2D1::Matrix3x2F::Scale(float(sx), float(sy)) * D2D1::Matrix3x2F::Translation(float(offset.x - x0), float(offset.y - y0)));
         m_texts->Draw(context.get(), text, size, { 0, 0 }, coverage, m_window.m_images);
         context->PopAxisAlignedClip();
-        HRESULT ended = interop->EndDraw();
-        if (IsLoss(ended))
+        if (!EndDraw(*interop))
         {
             m_window.Lose();
             return false;
         }
-        winrt::check_hresult(ended);
         inked = { surface, x0 / sx, y0 / sy, pw / sx, ph / sy };
         return true;
     }

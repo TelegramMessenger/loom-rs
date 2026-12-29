@@ -73,6 +73,22 @@ namespace Loom
 
         public static nint ToNative(object? value) => LoomNative.ToNative(value);
 
+        internal static nint GraphicsNow()
+        {
+            Exception fault;
+            try
+            {
+                return ToNative(GraphicsDevice?.Invoke());
+            }
+            catch (Exception error) when (UnhandledException != null)
+            {
+                fault = error;
+            }
+
+            Report(null, fault);
+            return 0;
+        }
+
         private static void Report(LoomView? view, Exception error)
         {
             var args = new LoomUnhandledExceptionEventArgs(error);

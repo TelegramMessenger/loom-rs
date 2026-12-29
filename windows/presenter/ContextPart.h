@@ -2,6 +2,7 @@
 
 #include "XamlFlavor.h"
 
+#include "Devices.h"
 #include "Engine.h"
 #include "Text.h"
 #include "loom_presenter.h"
@@ -32,6 +33,12 @@ namespace loom
 
         LoomStatus Surround(LoomPresenterSurroundings const& surroundings);
         LoomStatus Begin(LoomApp const& app, LoomPresenterAssets const& assets);
+        void AskForGraphics(void* (*graphics)(void* context, void* compositor));
+
+        std::shared_ptr<Devices::Given> const& Graphics() const
+        {
+            return m_graphics;
+        }
 
         LoomContext* Handle() const
         {
@@ -150,6 +157,7 @@ namespace loom
         void Arrange();
 
         LoomPresenterOwner m_owner;
+        std::shared_ptr<Devices::Given> m_graphics;
         LoomContext* m_context = nullptr;
         LoomApp m_app{};
         LoomPresenterAssets m_assets{};

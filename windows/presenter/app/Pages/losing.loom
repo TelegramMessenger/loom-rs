@@ -1,0 +1,15 @@
+// converted
+extern image first, second, third
+
+component Losing(on: bool = false, turn: int = 0) {
+    VStack(spacing: 8) {
+        Text("Before")
+        if on {
+            Text(l10n(turn == 0 ? "first" : turn == 1 ? "second" : "third"))
+            Text { Span("A picture ") Span(image: turn == 0 ? .first : turn == 1 ? .second : .third) Span(" in a text") }
+            HStack(spacing: 8).frame(width: 120, height: 30).background(.linear([#e53935, #1e88e5]))
+        }
+        Text("After")
+        Spacer()
+    }.padding(8)
+}

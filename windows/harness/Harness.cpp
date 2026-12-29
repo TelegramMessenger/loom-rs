@@ -15,6 +15,7 @@
 #include <winternl.h>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -26,6 +27,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <unordered_map>
 #include <vector>
 
@@ -43,6 +45,7 @@ namespace loom::harness
         thread_local int spring_steps = 0;
         thread_local bool removable = false;
         thread_local bool shares_device = false;
+        thread_local LoomWindowsGiven gives_device = LOOM_WINDOWS_GIVES_NO_FUNCTION;
         thread_local bool settles = true;
 
         struct Refuses : winrt::implements<Refuses, winrt::Windows::Foundation::IInspectable,
@@ -295,6 +298,78 @@ namespace
     };
 }
 
+struct AppWithDevice
+{
+    std::shared_ptr<Graphics> graphics;
+    CompositionGraphicsDevice device{ nullptr };
+    std::shared_ptr<Devices::Given> answers;
+    std::shared_ptr<Devices::Given> also_answers;
+    bool has = true;
+    uint32_t asked = 0;
+    bool replaces_in_a_picture = false;
+    std::thread draws;
+    std::atomic<bool> stops{ false };
+    std::atomic<uint32_t> drawn{ 0 };
+    std::atomic<uint32_t> failed{ 0 };
+
+    ~AppWithDevice()
+    {
+        Rest();
+    }
+
+    std::shared_ptr<Devices::Given> Answers()
+    {
+        return std::make_shared<Devices::Given>([this](Compositor const&) -> CompositionGraphicsDevice {
+            ++asked;
+            return has ? device : nullptr;
+        });
+    }
+
+    void DropDirect2D()
+    {
+        auto interop = device.as<winrt::UICompositionInterop::ICompositionGraphicsDeviceInterop>();
+        winrt::check_hresult(interop->SetRenderingDevice(graphics->d3d.get()));
+    }
+
+    void Draw()
+    {
+        draws = std::thread([this, device = graphics->device] {
+            winrt::com_ptr<ID2D1DeviceContext> context;
+            winrt::com_ptr<ID2D1Bitmap1> target;
+            winrt::com_ptr<ID2D1SolidColorBrush> brush;
+            auto properties =
+                D2D1::BitmapProperties1(D2D1_BITMAP_OPTIONS_TARGET, D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED));
+            if (FAILED(device->CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE, context.put())) ||
+                FAILED(context->CreateBitmap(D2D1::SizeU(256, 256), nullptr, 0, properties, target.put())) ||
+                FAILED(context->CreateSolidColorBrush(D2D1::ColorF(0xff0000), brush.put())))
+            {
+                ++failed;
+                return;
+            }
+            context->SetTarget(target.get());
+            while (!stops)
+            {
+                context->BeginDraw();
+                for (int i = 0; i < 50; ++i)
+                {
+                    context->FillEllipse(D2D1::Ellipse({ 128, 128 }, float(i), 90), brush.get());
+                }
+                ++(SUCCEEDED(context->EndDraw()) ? drawn : failed);
+            }
+        });
+    }
+
+    void Rest()
+    {
+        stops = true;
+        if (draws.joinable())
+        {
+            draws.join();
+        }
+        stops = false;
+    }
+};
+
 struct LoomWindowsSession
 {
     winrt::Windows::System::DispatcherQueueController controller{ nullptr };
@@ -302,6 +377,7 @@ struct LoomWindowsSession
     SpriteVisual root{ nullptr };
     ContainerVisual page{ nullptr };
     SpriteVisual guest{ nullptr };
+    std::shared_ptr<AppWithDevice> gives;
     std::shared_ptr<Devices> devices;
     std::shared_ptr<Graphics> graphics;
     winrt::com_ptr<IUnknown> removed;
@@ -403,6 +479,21 @@ namespace
         return false;
     }
 
+    Images ImagesOf(LoomWindowsSession const& session)
+    {
+        if (!session.gives)
+        {
+            return FolderImages();
+        }
+        return [app = session.gives, images = FolderImages()](std::string const& name) {
+            if (std::exchange(app->replaces_in_a_picture, false))
+            {
+                app->graphics->Replace();
+            }
+            return images(name);
+        };
+    }
+
     std::unique_ptr<LoomWindowsSession> Prepare(double width, double height, double scale)
     {
         auto session = std::make_unique<LoomWindowsSession>();
@@ -427,7 +518,30 @@ namespace
         session->page.Scale({ float(scale), float(scale), 1.0f });
         session->root.Children().InsertAtTop(session->page);
 
-        if (shares_device)
+        if (gives_device)
+        {
+            session->gives = std::make_shared<AppWithDevice>();
+            session->gives->graphics = Graphics::Create(session->compositor, removable, D2D1_FACTORY_TYPE_MULTI_THREADED);
+            session->gives->has = gives_device != LOOM_WINDOWS_GIVES_NOTHING;
+            if (gives_device == LOOM_WINDOWS_GIVES_A_LOST_DEVICE)
+            {
+                session->removed = session->gives->graphics->d3d12;
+                session->gives->graphics->Remove();
+            }
+            session->gives->device = session->gives->graphics->composition;
+            if (gives_device == LOOM_WINDOWS_GIVES_NO_DIRECT2D)
+            {
+                session->gives->DropDirect2D();
+            }
+            else if (gives_device == LOOM_WINDOWS_GIVES_ANOTHER_COMPOSITORS)
+            {
+                session->gives->device = Graphics::Create(Compositor())->composition;
+            }
+            session->gives->answers = session->gives->Answers();
+            session->devices = Devices::For(session->compositor, session->gives->answers);
+            session->graphics = session->devices->Shared();
+        }
+        else if (shares_device)
         {
             session->devices = Devices::For(session->compositor);
             session->graphics = session->devices->Shared();
@@ -441,7 +555,7 @@ namespace
         {
             session->graphics = Graphics::Create(session->compositor, removable);
         }
-        session->window = std::make_unique<WindowRenderer>(session->compositor, scale, session->graphics, FolderImages());
+        session->window = std::make_unique<WindowRenderer>(session->compositor, scale, session->graphics, ImagesOf(*session));
         session->renderer = std::make_unique<Renderer>(*session->window, session->page);
         session->window->Paths(paths);
         session->window->Springs(springs, spring_steps);
@@ -450,6 +564,11 @@ namespace
             session->sparkles = session->renderer->Watch(session->points_wide, session->points_high, true);
         });
         return session;
+    }
+
+    Graphics& MadeBy(LoomWindowsSession& session)
+    {
+        return session.gives ? *session.gives->graphics : *session.graphics;
     }
 
     std::shared_ptr<Material const> MaterialOf(LoomWindowsSession& session, LoomWindowsMaterial const& material)
@@ -970,6 +1089,80 @@ void loom_windows_shared_device(bool value)
     shares_device = value;
 }
 
+void loom_windows_given_device(LoomWindowsGiven value)
+{
+    gives_device = value;
+}
+
+void loom_windows_app_has_device(LoomWindowsSession* session, bool has)
+{
+    session->gives->has = has;
+}
+
+uint32_t loom_windows_app_was_asked(LoomWindowsSession* session)
+{
+    return session->gives->asked;
+}
+
+bool loom_windows_app_opens_another_context(LoomWindowsSession* session)
+{
+    return Guard(
+        [&] {
+            session->gives->also_answers = session->gives->Answers();
+            return Devices::For(session->compositor, session->gives->also_answers) == session->devices;
+        },
+        false);
+}
+
+void loom_windows_app_closes_its_first_context(LoomWindowsSession* session)
+{
+    session->gives->answers.reset();
+}
+
+bool loom_windows_waits_for_a_device(LoomWindowsSession* session)
+{
+    return session->devices->Waits();
+}
+
+bool loom_windows_app_replaces(LoomWindowsSession* session, LoomWindowsReplaces where)
+{
+    return Guard(
+        [&] {
+            auto& app = *session->gives;
+            bool replaced = true;
+            if (where == LOOM_WINDOWS_REPLACES_IN_A_PICTURE)
+            {
+                app.replaces_in_a_picture = true;
+            }
+            else if (where == LOOM_WINDOWS_REPLACES_WITH_NO_DIRECT2D)
+            {
+                app.DropDirect2D();
+            }
+            else if (where == LOOM_WINDOWS_REPLACES_ON_A_WORKER)
+            {
+                std::thread([&] { replaced = app.graphics->Replace(); }).join();
+            }
+            else
+            {
+                replaced = app.graphics->Replace();
+            }
+            return replaced;
+        },
+        false);
+}
+
+bool loom_windows_app_draws(LoomWindowsSession* session, bool draws, uint32_t* drawn)
+{
+    auto& app = *session->gives;
+    app.Rest();
+    *drawn = app.drawn;
+    if (draws)
+    {
+        app.Draw();
+    }
+    return app.failed == 0;
+}
+
 bool loom_windows_rescale(LoomWindowsSession* session, double scale)
 {
     return Guard(
@@ -1042,12 +1235,13 @@ bool loom_windows_lose_device(LoomWindowsSession* session)
 {
     return Guard(
         [&] {
-            if (session->graphics->d3d12)
+            auto& made = MadeBy(*session);
+            if (made.d3d12)
             {
-                FinishDrawingBeforeRemoval(*session->graphics);
+                FinishDrawingBeforeRemoval(made);
             }
-            session->removed = session->graphics->d3d12;
-            session->graphics->Remove();
+            session->removed = made.d3d12;
+            made.Remove();
             return session->graphics->Lost();
         },
         false);
@@ -1145,7 +1339,8 @@ bool loom_windows_recover(LoomWindowsSession* session)
 {
     return Guard(
         [&] {
-            if (session->graphics->Lost() && !session->graphics->Replace())
+            auto& made = MadeBy(*session);
+            if (made.Lost() && !made.Replace())
             {
                 error = "the device was not replaced";
                 return false;
@@ -1165,7 +1360,7 @@ bool loom_windows_reopen(LoomWindowsSession* session)
             session->keyboard.reset();
             session->pointers.reset();
             session->renderer.reset();
-            session->window = std::make_unique<WindowRenderer>(session->compositor, session->scale, session->graphics, FolderImages());
+            session->window = std::make_unique<WindowRenderer>(session->compositor, session->scale, session->graphics, ImagesOf(*session));
             session->renderer = std::make_unique<Renderer>(*session->window, session->page, session->materials);
             session->window->Paths(paths);
             session->window->Springs(springs, spring_steps);

@@ -33,6 +33,26 @@ pub struct Material<'a> {
     pub blur: f64,
 }
 
+#[repr(u32)]
+#[derive(Clone, Copy, Debug)]
+pub enum Given {
+    NoFunction,
+    Device,
+    LostDevice,
+    Nothing,
+    NoDirect2D,
+    AnotherCompositors,
+}
+
+#[repr(u32)]
+#[derive(Clone, Copy)]
+pub enum Replaces {
+    Now,
+    OnAWorker,
+    InAPicture,
+    WithNoDirect2D,
+}
+
 #[repr(C)]
 struct RawMaterial {
     name: LoomString,
@@ -362,6 +382,14 @@ unsafe extern "C" {
     fn loom_windows_next_frame() -> f64;
     fn loom_windows_removable_device(removable: bool);
     fn loom_windows_shared_device(shared: bool);
+    fn loom_windows_given_device(given: u32);
+    fn loom_windows_app_has_device(session: *mut LoomWindowsSession, has: bool);
+    fn loom_windows_app_was_asked(session: *mut LoomWindowsSession) -> u32;
+    fn loom_windows_app_opens_another_context(session: *mut LoomWindowsSession) -> bool;
+    fn loom_windows_app_closes_its_first_context(session: *mut LoomWindowsSession);
+    fn loom_windows_waits_for_a_device(session: *mut LoomWindowsSession) -> bool;
+    fn loom_windows_app_replaces(session: *mut LoomWindowsSession, place: u32) -> bool;
+    fn loom_windows_app_draws(session: *mut LoomWindowsSession, draws: bool, drawn: &mut u32) -> bool;
     fn loom_windows_rescale(session: *mut LoomWindowsSession, scale: f64) -> bool;
     fn loom_windows_lose_device(session: *mut LoomWindowsSession) -> bool;
     fn loom_windows_hear_no_loss(session: *mut LoomWindowsSession);
@@ -669,6 +697,35 @@ impl Session {
 
     pub fn doubt_device(&mut self) {
         unsafe { loom_windows_doubt_device(self.raw.as_ptr()) }
+    }
+
+    pub fn app_has_device(&mut self, has: bool) {
+        unsafe { loom_windows_app_has_device(self.raw.as_ptr(), has) }
+    }
+
+    pub fn app_was_asked(&self) -> u32 {
+        unsafe { loom_windows_app_was_asked(self.raw.as_ptr()) }
+    }
+
+    pub fn app_opens_another_context(&mut self) -> bool {
+        unsafe { loom_windows_app_opens_another_context(self.raw.as_ptr()) }
+    }
+
+    pub fn app_closes_its_first_context(&mut self) {
+        unsafe { loom_windows_app_closes_its_first_context(self.raw.as_ptr()) }
+    }
+
+    pub fn waits_for_a_device(&self) -> bool {
+        unsafe { loom_windows_waits_for_a_device(self.raw.as_ptr()) }
+    }
+
+    pub fn app_replaces(&mut self, place: Replaces) -> bool {
+        unsafe { loom_windows_app_replaces(self.raw.as_ptr(), place as u32) }
+    }
+
+    pub fn app_draws(&mut self, draws: bool) -> Option<u32> {
+        let mut drawn = 0;
+        unsafe { loom_windows_app_draws(self.raw.as_ptr(), draws, &mut drawn) }.then_some(drawn)
     }
 
     pub fn device_outlives_its_page(self) -> bool {
@@ -1104,6 +1161,10 @@ pub fn cost_of_xaml_rows(rows: u32, texts: bool, width: f64, height: f64) -> Res
 
 pub fn set_removable_device(removable: bool) {
     unsafe { loom_windows_removable_device(removable) };
+}
+
+pub fn set_given_device(given: Given) {
+    unsafe { loom_windows_given_device(given as u32) };
 }
 
 pub fn set_shared_device(shared: bool) {

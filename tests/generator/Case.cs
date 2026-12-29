@@ -25,6 +25,11 @@ namespace Loom.Generator.Tests
             """;
 
         private const string Xaml = """
+            namespace Microsoft.UI.Composition
+            {
+                public sealed class CompositionGraphicsDevice;
+            }
+
             namespace Microsoft.UI.Dispatching
             {
                 public delegate void DispatcherQueueHandler();

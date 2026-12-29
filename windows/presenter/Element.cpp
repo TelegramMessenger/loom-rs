@@ -75,14 +75,38 @@ namespace
         return *reinterpret_cast<loom::Presenter*>(presenter);
     }
 
+    thread_local std::string why;
+
+    std::string Told()
+    {
+        try
+        {
+            throw;
+        }
+        catch (winrt::hresult_error const& error)
+        {
+            return winrt::to_string(error.message());
+        }
+        catch (std::exception const& error)
+        {
+            return error.what();
+        }
+        catch (...)
+        {
+            return "the presenter failed";
+        }
+    }
+
     template <typename Body> LoomStatus Guarded(Body const& body) noexcept
     {
+        why.clear();
         try
         {
             return body();
         }
         catch (...)
         {
+            why = Told();
             return LOOM_FAILED;
         }
     }
@@ -100,6 +124,11 @@ namespace loom
 
 extern "C"
 {
+    LoomString loom_presenter_error(void)
+    {
+        return { why.data(), why.size() };
+    }
+
     LoomStatus loom_presenter_fonts(LoomString folder, LoomString const* files, size_t count)
     {
         return Guarded([&] {
@@ -164,6 +193,14 @@ extern "C"
     LoomStatus loom_presenter_window_values(LoomPresenterWindow* window, LoomField const* values, size_t count)
     {
         return Guarded([&] { return Of(window).window->Values(values, count); });
+    }
+
+    LoomStatus loom_presenter_graphics(LoomPresenterContext* context, void* (*graphics)(void* context, void* compositor))
+    {
+        return Guarded([&] {
+            Of(context).AskForGraphics(graphics);
+            return LoomStatus(LOOM_OK);
+        });
     }
 
     LoomStatus loom_presenter_begin(LoomPresenterContext* context, LoomApp const* app, LoomPresenterAssets const* assets, LoomContext** engine)

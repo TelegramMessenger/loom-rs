@@ -46,7 +46,7 @@ namespace loom
         bool anchored = false;
     };
 
-    struct Graphics
+    struct Graphics : std::enable_shared_from_this<Graphics>
     {
         winrt::com_ptr<ID2D1Factory1> factory;
         winrt::com_ptr<ID2D1Device> device;
@@ -55,23 +55,36 @@ namespace loom
         winrt::com_ptr<IUnknown> queue;
         winrt::com_ptr<IWICImagingFactory> imaging;
         winrt::UIComposition::CompositionGraphicsDevice composition{ nullptr };
+        winrt::event<winrt::delegate<>> replaced;
+        bool given = false;
         bool removable = false;
         bool fails = false;
         winrt::handle removed{ CreateEventW(nullptr, FALSE, FALSE, nullptr) };
         DWORD cookie = 0;
+        winrt::event_token swaps{};
 
         ~Graphics();
-        static std::shared_ptr<Graphics> Create(winrt::UIComposition::Compositor const& compositor, bool removable = false);
+        static std::shared_ptr<Graphics> Create(winrt::UIComposition::Compositor const& compositor, bool removable = false,
+            D2D1_FACTORY_TYPE threads = D2D1_FACTORY_TYPE_SINGLE_THREADED);
+        static std::shared_ptr<Graphics> On(
+            winrt::UIComposition::CompositionGraphicsDevice const& given, winrt::UIComposition::Compositor const& compositor);
         bool Lost() const;
         void Lose();
         bool Replace();
         void Remove();
 
     private:
+        bool Removed() const;
         void Devices();
+        void Take();
+        void Watch();
+        void Forget();
+        void Listen();
+        void Swapped();
     };
 
     bool IsLoss(HRESULT result);
+    bool EndDraw(winrt::UICompositionInterop::ICompositionDrawingSurfaceInterop& surface);
     winrt::UIComposition::CompositionDrawingSurface MakeSurface(winrt::UIComposition::CompositionGraphicsDevice const& device, uint32_t width,
         uint32_t height,
         winrt::GraphicsDirectX::DirectXPixelFormat format = winrt::GraphicsDirectX::DirectXPixelFormat::B8G8R8A8UIntNormalized);

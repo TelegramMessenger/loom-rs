@@ -7,7 +7,10 @@ use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 use loom_engine::ffi::{LOOM_VALUE_BOOL, LOOM_VALUE_INT, LoomValue, LoomValueAs};
-use loom_windows::{Controls, Picture, Session, compare, compare_near, set_removable_device, set_shared_device};
+use loom_windows::{
+    Controls, Given, Material, MaterialShape, Picture, Replaces, Session, ThemeColor, compare, compare_near,
+    set_given_device, set_removable_device, set_shared_device,
+};
 
 const WIDTH: f64 = 360.0;
 const HEIGHT: f64 = 640.0;
@@ -92,9 +95,21 @@ fn page_tolerance(page: &Path) -> u8 {
 #[test]
 fn a_lost_device_draws_every_surface_again() {
     let _turn = removable_device();
+    draws_every_surface_again("lost");
+}
+
+#[test]
+fn a_lost_device_of_the_app_draws_every_surface_again() {
+    let _turn = removable_device();
+    set_given_device(Given::Device);
+    draws_every_surface_again("lost by the app");
+    set_given_device(Given::NoFunction);
+}
+
+fn draws_every_surface_again(how: &str) {
     let mut failures = Vec::new();
     for page in pages(&["pages", "edges", "text"]) {
-        let name = format!("lost {}", stem(&page));
+        let name = format!("{how} {}", stem(&page));
         let mut session = open_file(&page, 1.5);
         let repaints = session.repaint_count();
         assert!(session.lose_device(), "{name}: the device was not removed");
@@ -113,7 +128,7 @@ fn a_lost_device_draws_every_surface_again() {
     session.recover().unwrap();
     assert!(session.repaint_count() > repaints, "a change after the loss did not draw again");
     session.check_against_fresh().unwrap();
-    failures.extend(differs(&mut session, "lost while changing", TOLERANCE));
+    failures.extend(differs(&mut session, &format!("{how} while changing"), TOLERANCE));
 
     let mut session = open(
         r#"component Page {
@@ -314,6 +329,23 @@ fn a_loss_that_only_a_drawing_notices_is_repaired_too() {
 }
 
 #[test]
+fn the_app_is_asked_after_a_loss_that_only_a_drawing_notices() {
+    let _turn = removable_device();
+    let mut session = on_the_device_of_the_app(0);
+    session.hear_no_loss();
+    assert!(session.lose_device());
+    pump_for(1.0);
+    assert_eq!(session.app_was_asked(), 1, "Windows told of the loss");
+    session.set("n", &integer(1)).unwrap();
+    session.update(NOW + 1.0).unwrap();
+    pump_for(0.8);
+    assert_eq!(session.app_was_asked(), 2);
+    assert!(session.app_replaces(Replaces::Now));
+    session.recover().unwrap();
+    has_every_picture("the app's, after a loss that a drawing noticed", &mut session, 1);
+}
+
+#[test]
 fn the_shared_device_is_tried_again_until_there_is_one() {
     let _turn = removable_device();
     let mut session = on_the_shared_device(0);
@@ -361,6 +393,239 @@ fn the_shared_device_stays_when_its_last_page_closes() {
     let session = pictures(0);
     set_shared_device(false);
     assert!(session.device_outlives_its_page());
+}
+
+fn on_the_device_of_the_app(n: i64) -> Session {
+    set_given_device(Given::Device);
+    let session = pictures(n);
+    set_given_device(Given::NoFunction);
+    session
+}
+
+fn pump_for(seconds: f64) {
+    let begun = Instant::now();
+    while begun.elapsed().as_secs_f64() < seconds {
+        loom_windows::pump();
+        sleep(Duration::from_millis(5));
+    }
+}
+
+#[test]
+fn a_page_waits_for_the_app_to_have_a_device_again() {
+    let _turn = removable_device();
+    let mut session = on_the_device_of_the_app(0);
+    session.app_has_device(false);
+    assert!(session.lose_device());
+    assert!(!has_a_device_within(&session, 1.3), "a device from nowhere");
+    let asked = session.app_was_asked();
+    assert!((3..=4).contains(&asked), "asked {asked} times: once at first, then every half second");
+    session.set("n", &integer(1)).unwrap();
+    session.update(NOW + 1.0).unwrap();
+    session.app_has_device(true);
+    assert!(!has_a_device_within(&session, 0.7), "a lost device counts as one");
+    let repaints = session.repaint_count();
+    assert!(session.app_replaces(Replaces::Now));
+    assert!(has_a_device_within(&session, 5.0), "nobody heard of the new device");
+    session.recover().unwrap();
+    assert_eq!(session.repaint_count(), repaints + 1);
+    has_every_picture("after the app had no device", &mut session, 1);
+}
+
+#[test]
+fn a_page_opens_on_a_lost_device_of_the_app_and_waits() {
+    let _turn = removable_device();
+    set_given_device(Given::LostDevice);
+    let mut session = pictures(1);
+    set_given_device(Given::NoFunction);
+    assert!(!has_a_device_within(&session, 0.7), "a lost device counts as one");
+    assert!(session.app_replaces(Replaces::Now));
+    assert!(has_a_device_within(&session, 5.0), "nobody heard of the new device");
+    session.recover().unwrap();
+    has_every_picture("opened on a lost device", &mut session, 1);
+}
+
+#[test]
+fn an_app_without_a_device_leaves_it_to_the_pages() {
+    set_given_device(Given::Nothing);
+    let mut session = pictures(1);
+    set_given_device(Given::NoFunction);
+    has_every_picture("without a device of the app", &mut session, 1);
+    session.app_has_device(true);
+    session.doubt_device();
+    assert!(has_a_device_within(&session, 10.0));
+    session.recover().unwrap();
+    assert_eq!(session.app_was_asked(), 1, "asked again after it had none");
+    has_every_picture("on the next device of the pages", &mut session, 1);
+}
+
+#[test]
+fn the_app_can_replace_its_device_on_a_worker() {
+    let mut session = on_the_device_of_the_app(1);
+    let repaints = session.repaint_count();
+    assert!(session.app_replaces(Replaces::OnAWorker));
+    session.recover().unwrap();
+    assert_eq!(session.repaint_count(), repaints + 1);
+    has_every_picture("replaced on a worker", &mut session, 1);
+}
+
+#[test]
+fn the_app_can_replace_its_device_while_a_page_draws() {
+    let mut session = on_the_device_of_the_app(0);
+    let repaints = session.repaint_count();
+    assert!(session.app_replaces(Replaces::InAPicture));
+    session.set("n", &integer(1)).unwrap();
+    session.update(NOW + 1.0).unwrap();
+    assert_eq!(session.repaint_count(), repaints, "drawn again in the middle of an update");
+    session.recover().unwrap();
+    assert!(session.repaint_count() > repaints, "the picture replaced no device");
+    has_every_picture("replaced while drawing", &mut session, 1);
+}
+
+#[test]
+fn the_app_can_replace_its_device_while_a_text_with_a_picture_is_drawn() {
+    let source = r#"extern image photo
+
+component Page(n: int = 0) {
+    VStack(spacing: 8, alignment: .center) {
+        Text("First \(n)")
+        if n > 0 {
+            Text { Span("Before ") Span(image: .photo) Span(" after") }
+            Text("Last \(n)")
+        }
+    }.justify(.center).frame(width: 360, height: 400)
+}"#;
+    let shown = |given: Given, replaces: bool| {
+        set_given_device(given);
+        let mut session = open(source, 1.5);
+        set_given_device(Given::NoFunction);
+        session.update(NOW).unwrap();
+        let repaints = session.repaint_count();
+        assert!(!replaces || session.app_replaces(Replaces::InAPicture));
+        session.set("n", &integer(1)).unwrap();
+        session.update(NOW + 1.0).unwrap();
+        assert_eq!(session.repaint_count(), repaints, "drawn again in the middle of an update");
+        session.recover().unwrap();
+        assert_eq!(session.repaint_count() > repaints, replaces);
+        assert!(!session.device_is_lost());
+        session.capture().unwrap()
+    };
+    let expected = shown(Given::NoFunction, false);
+    let drawn = shown(Given::Device, true);
+    assert!(compare(&drawn, &expected, TOLERANCE).is_none(), "a text is wrong after its picture replaced the device");
+}
+
+#[test]
+fn a_device_that_the_pages_cannot_draw_on_is_refused_with_the_reason() {
+    for (given, why) in
+        [(Given::NoDirect2D, "Direct2D on Direct3D 11"), (Given::AnotherCompositors, "another compositor")]
+    {
+        set_given_device(given);
+        let opened = Session::open(&format!("// converted\n{PICTURES}"), WIDTH, HEIGHT, 1.5);
+        set_given_device(Given::NoFunction);
+        let error = opened.err().unwrap_or_else(|| panic!("{given:?} was accepted"));
+        assert!(error.contains(why), "{given:?}: {error}");
+    }
+}
+
+#[test]
+fn a_context_that_opens_later_is_asked_when_the_first_is_gone() {
+    let _turn = removable_device();
+    let mut session = on_the_device_of_the_app(1);
+    assert!(session.app_opens_another_context());
+    session.app_closes_its_first_context();
+    assert_eq!(session.app_was_asked(), 1);
+    session.app_has_device(false);
+    assert!(session.lose_device());
+    pump_for(0.8);
+    assert_eq!(session.app_was_asked(), 2);
+    assert!(session.app_replaces(Replaces::Now));
+    session.recover().unwrap();
+    has_every_picture("asked through another context", &mut session, 1);
+}
+
+#[test]
+fn a_context_that_opens_on_a_lost_device_starts_the_search_for_the_next_one() {
+    let _turn = removable_device();
+    let mut session = on_the_device_of_the_app(1);
+    session.app_closes_its_first_context();
+    assert!(session.lose_device());
+    pump_for(1.2);
+    assert_eq!(session.app_was_asked(), 1);
+    assert!(!session.waits_for_a_device(), "there is nobody to ask");
+    assert!(session.app_opens_another_context());
+    pump_for(0.8);
+    assert_eq!(session.app_was_asked(), 2);
+}
+
+#[test]
+fn nobody_is_asked_for_ever_when_the_device_is_no_longer_one_for_pages() {
+    let mut session = on_the_device_of_the_app(1);
+    assert!(session.app_replaces(Replaces::WithNoDirect2D));
+    pump_for(0.8);
+    assert_eq!(session.app_was_asked(), 2);
+    session.app_closes_its_first_context();
+    pump_for(1.2);
+    assert!(!session.waits_for_a_device(), "still waiting without anybody to ask");
+}
+
+#[test]
+fn a_page_draws_again_when_only_drawing_on_the_device_of_the_app_fails() {
+    let mut session = on_the_device_of_the_app(1);
+    let repaints = session.repaint_count();
+    session.doubt_device();
+    assert!(session.device_is_lost());
+    assert!(has_a_device_within(&session, 5.0));
+    assert_eq!(session.app_was_asked(), 2);
+    session.recover().unwrap();
+    assert_eq!(session.repaint_count(), repaints + 1);
+    has_every_picture("after a drawing that failed", &mut session, 1);
+}
+
+#[test]
+fn an_acrylic_has_its_noise_again_on_the_next_device() {
+    let source = r#"extern color header
+
+component Page {
+    ZStack {
+        Rectangle().fill(.linear([#e53935, #1e88e5]))
+        Rectangle().frame(width: 200, height: 200).fill(.header)
+    }.frame(width: 360, height: 640)
+}"#;
+    let acrylic = |given: Given| {
+        set_given_device(given);
+        let mut session = open(source, 1.5);
+        set_given_device(Given::NoFunction);
+        let shape = MaterialShape::Acrylic { opacity: 0.2, luminosity: 0.3 };
+        session.set_materials(&[Material { name: "test", shape, color: 0xff808080, blur: 0.0 }]).unwrap();
+        session.set_theme(&[ThemeColor { name: "header", color: 0xff808080, material: "test" }]).unwrap();
+        session.update(NOW).unwrap();
+        session
+    };
+    let expected = acrylic(Given::NoFunction).capture().unwrap();
+    let _turn = removable_device();
+    for given in [Given::NoFunction, Given::Device] {
+        set_removable_device(true);
+        let mut session = acrylic(given);
+        assert!(session.lose_device());
+        session.recover().unwrap();
+        let drawn = session.capture().unwrap();
+        assert!(compare(&drawn, &expected, TOLERANCE).is_none(), "the noise is gone, with {given:?}");
+    }
+    set_removable_device(false);
+}
+
+#[test]
+fn a_page_and_a_worker_of_the_app_draw_on_one_device() {
+    let mut session = on_the_device_of_the_app(1);
+    assert!(session.app_draws(true).is_some());
+    for step in 0..60 {
+        session.rescale(if step % 2 == 0 { 2.0 } else { 1.5 }).unwrap();
+    }
+    pump_for(0.1);
+    let drawn = session.app_draws(false).expect("a drawing of the worker failed");
+    assert!(drawn > 0, "the worker drew nothing");
+    assert!(!session.device_is_lost());
+    has_every_picture("beside a worker", &mut session, 1);
 }
 
 #[test]

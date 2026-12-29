@@ -32,10 +32,12 @@ const SOURCES: [&str; 13] = [
     "Materials.cpp",
 ];
 
-const EXPORTS: [&str; 22] = [
+const EXPORTS: [&str; 24] = [
+    "loom_presenter_error",
     "loom_presenter_fonts",
     "loom_presenter_window_create",
     "loom_presenter_window_free",
+    "loom_presenter_graphics",
     "loom_presenter_begin",
     "loom_presenter_ready",
     "loom_presenter_state",

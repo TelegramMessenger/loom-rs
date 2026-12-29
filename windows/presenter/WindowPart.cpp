@@ -125,7 +125,7 @@ namespace loom
         {
             Settle();
         }
-        m_devices = Devices::For(compositor);
+        m_devices = Devices::For(compositor, m_context->Graphics());
         m_renderer = std::make_unique<WindowRenderer>(compositor, scale, m_devices->Shared(), m_context->ImagesOf());
         m_renderer->Run(Now());
         return LOOM_OK;

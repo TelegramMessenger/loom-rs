@@ -34,6 +34,12 @@ typedef struct LoomWindowsSample {
     double value;
 } LoomWindowsSample;
 
+typedef uint32_t LoomWindowsGiven;
+enum { LOOM_WINDOWS_GIVES_NO_FUNCTION, LOOM_WINDOWS_GIVES_A_DEVICE, LOOM_WINDOWS_GIVES_A_LOST_DEVICE, LOOM_WINDOWS_GIVES_NOTHING, LOOM_WINDOWS_GIVES_NO_DIRECT2D, LOOM_WINDOWS_GIVES_ANOTHER_COMPOSITORS };
+
+typedef uint32_t LoomWindowsReplaces;
+enum { LOOM_WINDOWS_REPLACES_NOW, LOOM_WINDOWS_REPLACES_ON_A_WORKER, LOOM_WINDOWS_REPLACES_IN_A_PICTURE, LOOM_WINDOWS_REPLACES_WITH_NO_DIRECT2D };
+
 enum {
     LOOM_WINDOWS_UNTIL_TIME,
     LOOM_WINDOWS_UNTIL_MOVING,
@@ -220,6 +226,14 @@ void loom_windows_images(LoomString folder);
 size_t loom_windows_dwm_private_bytes(void);
 void loom_windows_removable_device(bool removable);
 void loom_windows_shared_device(bool shared);
+void loom_windows_given_device(LoomWindowsGiven given);
+void loom_windows_app_has_device(LoomWindowsSession* session, bool has);
+uint32_t loom_windows_app_was_asked(LoomWindowsSession* session);
+bool loom_windows_app_opens_another_context(LoomWindowsSession* session);
+void loom_windows_app_closes_its_first_context(LoomWindowsSession* session);
+bool loom_windows_waits_for_a_device(LoomWindowsSession* session);
+bool loom_windows_app_replaces(LoomWindowsSession* session, LoomWindowsReplaces where);
+bool loom_windows_app_draws(LoomWindowsSession* session, bool draws, uint32_t* drawn);
 bool loom_windows_rescale(LoomWindowsSession* session, double scale);
 bool loom_windows_lose_device(LoomWindowsSession* session);
 void loom_windows_hear_no_loss(LoomWindowsSession* session);

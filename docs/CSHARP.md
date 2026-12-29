@@ -52,6 +52,36 @@ An `extern library people` becomes the interface `IPeople`, in the app's root na
 
 `LoomLibraries.Shared.Implement(new People())` hands them over, before the first page opens; after that it throws. One object can implement several of the interfaces; then name the one that is meant, as in `LoomLibraries.Shared.Implement((IPeople)app)`.
 
+## The app's graphics device
+
+A graphics device takes about 15 MB. An app that has one can let the pages draw on it:
+
+```csharp
+[ThreadStatic]
+private static CanvasDevice _device;
+
+[ThreadStatic]
+private static CompositionGraphicsDevice _graphics;
+
+LoomView.GraphicsDevice = () =>
+{
+    if (_device == null)
+    {
+        _device = new CanvasDevice();
+        _graphics = CanvasComposition.CreateCompositionGraphicsDevice(CompositionTarget.GetCompositorForCurrentThread(), _device);
+    }
+    else if (_device.IsDeviceLost())
+    {
+        _device = new CanvasDevice();
+        CanvasComposition.SetCanvasDevice(_graphics, _device);
+    }
+
+    return _graphics;
+};
+```
+
+Set it before the first page opens. The `CompositionGraphicsDevice` is for the pages alone: what the app draws itself goes on another one, which can be made on the same `CanvasDevice`. The function is called once on each UI thread that shows pages. After the device was lost, or a drawing on it failed, it is called every half second until the app has put a working one into the same `CompositionGraphicsDevice`, as the second branch does. An app that keeps the lost device has empty pages. If making the new one throws, `LoomView.UnhandledException` gets the exception, and the function is called again. Null at the first call means that the app has none, and the pages make their own. What later calls return isn't read. Without `GraphicsDevice`, the pages make their own too. [What the app has to keep to](WINDOWS.md#devices).
+
 ## When the app's code throws
 
 An exception in a function of the app goes to `LoomView.UnhandledException`, as in [pages of the old language](../manual/how-to/embed-from-csharp.md#when-the-apps-code-throws). The app goes on only if a handler sets `Handled`.

@@ -366,12 +366,6 @@ namespace loom
         context->Clear(D2D1::ColorF(0, 0.0f));
         context->DrawBitmap(bitmap.get(), box, 1.0f, D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR);
         context->PopAxisAlignedClip();
-        HRESULT ended = interop->EndDraw();
-        if (IsLoss(ended))
-        {
-            return false;
-        }
-        winrt::check_hresult(ended);
-        return true;
+        return EndDraw(*interop);
     }
 }

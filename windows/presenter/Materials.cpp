@@ -176,7 +176,7 @@ namespace loom
     {
         if (m_replaced)
         {
-            m_graphics->composition.RenderingDeviceReplaced(m_replaced);
+            m_graphics->replaced.remove(m_replaced);
         }
     }
 
@@ -223,7 +223,7 @@ namespace loom
         {
             if (!m_replaced)
             {
-                m_replaced = m_graphics->composition.RenderingDeviceReplaced([this](auto&&, auto&&) { Draw(); });
+                m_replaced = m_graphics->replaced.add([this] { Draw(); });
             }
             m_noise = m_compositor.CreateSurfaceBrush();
             m_noise.Stretch(CompositionStretch::None);

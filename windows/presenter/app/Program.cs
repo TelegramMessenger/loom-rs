@@ -45,8 +45,13 @@ namespace Loom
                 Check.StartAsAfterAClick();
             }
 
+            if (check == "--losing")
+            {
+                Check.GiveDevice(_arguments.Count > 1 ? _arguments[1] : "late");
+            }
+
             var settings = check is "--settings" or "--reload" or "--text" or "--materials" or "--access" || named == "settings" || measures || pages;
-            _window = new MainWindow(check.StartsWith("--") || check.Length == 0 ? named == "rows" ? "Views/Rows.loom" : $"Pages/{named}.loom" : check, settings, measures || pages || named == "bubbles");
+            _window = new MainWindow(check.StartsWith("--") || check.Length == 0 ? named == "rows" ? "Views/Rows.loom" : $"Pages/{named}.loom" : check, settings, measures || pages || named == "bubbles" || check == "--losing" && _arguments.Count > 1 && _arguments[1] == "refused");
             _window.Activate();
 
             if (measures)
@@ -88,6 +93,10 @@ namespace Loom
             else if (check == "--fitting")
             {
                 new Check(_window).Start(check => check.Fitting());
+            }
+            else if (check == "--losing")
+            {
+                new Check(_window).Start(check => check.Losing(_arguments.Count > 1 ? _arguments[1] : "late"));
             }
             else if (check == "--controls")
             {
