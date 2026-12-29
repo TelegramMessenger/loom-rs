@@ -1,11 +1,13 @@
-title "Moving texts"
-state on = false
-
-VStack(spacing: 8) {
-    Text("Recolored").foreground("#e53935").keyframes(foreground: ["#e53935", "#8e24aa"], duration: 0.5, restart: on)
-    Text("Moves").offset(x: on ? 30 : 0).animation(0.4)
-    Text("Fades").opacity(on ? 0.3 : 1).animation(0.4)
-    Text(on ? "Pushed in" : "Pushed out").contentTransition("push").animation(0.4)
-    Text(on ? "Faded in" : "Faded out").contentTransition("opacity").animation(0.4)
-    Text("Scales").scale(on ? 1.5 : 1).animation(0.4)
-}.padding(10)
+// converted
+component Texts(on: bool = false) {
+    VStack(spacing: 8, alignment: .center) {
+        Text("Recolored")
+            .foreground(#e53935)
+            .keyframes(foreground: [#e53935, #8e24aa], duration: 0.5, restart: on)
+        Text("Moves").offset(x: on ? 30 : 0).animation(.ease(0.4), for: .all)
+        Text("Fades").opacity(on ? 0.3 : 1).animation(.ease(0.4), for: .all)
+        Text(on ? "Pushed in" : "Pushed out").textTransition(.push).animation(.ease(0.4), for: .all)
+        Text(on ? "Faded in" : "Faded out").textTransition(.fade).animation(.ease(0.4), for: .all)
+        Text("Scales").scale(on ? 1.5 : 1).animation(.ease(0.4), for: .all)
+    }.justify(.center).padding(10)
+}

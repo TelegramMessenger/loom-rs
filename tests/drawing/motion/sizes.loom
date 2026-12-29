@@ -1,24 +1,76 @@
-title "Sizes"
-state on = false
-
-VStack(spacing: 10) {
-    HStack(spacing: 10) {
-        Rect().frame(width: on ? 80 : 40, height: 30).gradient(colors: ["#e53935", "#1e88e5"], angle: 30).animation(0.4)
-        Rect().frame(width: on ? 80 : 40, height: 30).gradient(type: "radial", colors: ["#ffffff", "#e53935"]).animation(0.4)
-        Rect().frame(width: on ? 80 : 40, height: 30).background("#eeeeee").border("#3949ab", width: 2).cornerRadius(8).animation(0.4)
-    }
-    HStack(spacing: 10) {
-        Rect().frame(width: on ? 80 : 40, height: on ? 40 : 30).background("#ffcc80").cornerRadius(topLeading: 12, topTrailing: 12, bottomLeading: 2, bottomTrailing: 2).animation(0.4)
-        Rect().frame(width: on ? 80 : 40, height: 30).background("#b3e5fc").border("#0277bd", width: 3).animation(.spring)
-        Rect().frame(width: on ? 80 : 40, height: 30).background("#ffffff").cornerRadius(6).shadow(radius: 6).animation(0.4)
-    }
-    HStack(spacing: 10) {
-        Rect().frame(width: on ? 80 : 40, height: 30).background(on ? "#43a047" : "#fdd835").cornerRadius(on ? 15 : 4).animation(0.4)
-        Rect().frame(width: on ? 80 : 40, height: 30).background("#eeeeee").border(on ? "#e53935" : "#00897b", width: on ? 4 : 2).cornerRadius(6).animation(0.4)
-    }
-    HStack(spacing: 10) {
-        Rect().frame(width: 40, height: 30).background("#ffcc80").cornerRadius(topLeading: on ? 14 : 2, topTrailing: 6, bottomLeading: 6, bottomTrailing: on ? 0 : 12).animation(0.4)
-        Rect().frame(width: on ? 70 : 40, height: 30).background("#effdde").border("#7cb342", width: on ? 4 : 2).cornerRadius(topLeading: 12, topTrailing: 12, bottomLeading: 12, bottomTrailing: 3).animation(.spring)
-        Rect().frame(width: on ? 70 : 40, height: 30).background("#ffffff").cornerRadius(topLeading: 10, topTrailing: 10, bottomLeading: 3, bottomTrailing: 10).shadow(radius: 4).animation(0.4)
-    }
-}.padding(10)
+// converted
+component Sizes(on: bool = false) {
+    VStack(spacing: 10, alignment: .center) {
+        HStack(spacing: 10) {
+            Rectangle()
+                .frame(width: on ? 80 : 40, height: 30)
+                .fill(.linear([#e53935, #1e88e5], angle: 30))
+                .animation(.ease(0.4), for: .all)
+            Rectangle()
+                .frame(width: on ? 80 : 40, height: 30)
+                .fill(.radial([#fff, #e53935]))
+                .animation(.ease(0.4), for: .all)
+            Rectangle()
+                .frame(width: on ? 80 : 40, height: 30)
+                .fill(#eee)
+                .border(#3949ab, 2)
+                .cornerRadius(8)
+                .animation(.ease(0.4), for: .all)
+        }
+        HStack(spacing: 10) {
+            Rectangle()
+                .frame(width: on ? 80 : 40, height: on ? 40 : 30)
+                .fill(#ffcc80)
+                .cornerRadius(topLeading: 12, topTrailing: 12, bottomLeading: 2, bottomTrailing: 2)
+                .animation(.ease(0.4), for: .all)
+            Rectangle()
+                .frame(width: on ? 80 : 40, height: 30)
+                .fill(#b3e5fc)
+                .border(#0277bd, 3)
+                .animation(.spring(duration: 0.5), for: .all)
+            Rectangle()
+                .frame(width: on ? 80 : 40, height: 30)
+                .fill(#fff)
+                .cornerRadius(6)
+                .shadow(.black.opacity(0.18), radius: 6, y: 2)
+                .animation(.ease(0.4), for: .all)
+        }
+        HStack(spacing: 10) {
+            Rectangle()
+                .frame(width: on ? 80 : 40, height: 30)
+                .fill(on ? #43a047 : #fdd835)
+                .cornerRadius(on ? 15 : 4)
+                .animation(.ease(0.4), for: .all)
+            Rectangle()
+                .frame(width: on ? 80 : 40, height: 30)
+                .fill(#eee)
+                .border(on ? #e53935 : #00897b, on ? 4 : 2)
+                .cornerRadius(6)
+                .animation(.ease(0.4), for: .all)
+        }
+        HStack(spacing: 10) {
+            Rectangle()
+                .frame(width: 40, height: 30)
+                .fill(#ffcc80)
+                .cornerRadius(
+                    topLeading: on ? 14 : 2,
+                    topTrailing: 6,
+                    bottomLeading: 6,
+                    bottomTrailing: on ? 0 : 12
+                )
+                .animation(.ease(0.4), for: .all)
+            Rectangle()
+                .frame(width: on ? 70 : 40, height: 30)
+                .fill(#effdde)
+                .border(#7cb342, on ? 4 : 2)
+                .cornerRadius(topLeading: 12, topTrailing: 12, bottomLeading: 12, bottomTrailing: 3)
+                .animation(.spring(duration: 0.5), for: .all)
+            Rectangle()
+                .frame(width: on ? 70 : 40, height: 30)
+                .fill(#fff)
+                .cornerRadius(topLeading: 10, topTrailing: 10, bottomLeading: 3, bottomTrailing: 10)
+                .shadow(.black.opacity(0.18), radius: 4, y: 1.33)
+                .animation(.ease(0.4), for: .all)
+        }
+    }.justify(.center).padding(10)
+}

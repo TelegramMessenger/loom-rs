@@ -1,41 +1,63 @@
-title "Inherited"
-state dark = false
-state big = false
-state hide = false
-state wide = false
-state on = false
-state level = 0.5
-state chosen = 0
-state name = ""
-state rows = 3
+// converted
+extern color accent, green, red, text
+extern font body, headline
+extern image star
 
-VStack(spacing: 6) {
-    Text("plain")
-    HStack {
-        Text("inherits")
-        Image("star")
-        VStack {
-            Text(dark ? "dark" : "light").underline(dark)
-            Text { Span("a").bold(); Span("b").color(.red); Span("c").italic().underline() }
-        }.font(big ? .headline : .body)
-    }.foreground(dark ? .accent : "#336699")
-    if !hide {
-        Group {
-            Text("shown")
-            Circle().frame(width: wide ? 40 : 20, height: 20).fill(.accent)
-            Rect().frame(width: 30, height: 12).cornerRadius(wide ? 100 : 3).fill(.accent)
+component Inherited(
+    dark: bool = false,
+    big: bool = false,
+    hide: bool = false,
+    wide: bool = false,
+    rows: int = 3
+) {
+    state on = false
+    state level = 0.5
+    state chosen = 0
+    state name = ""
+
+    VStack(spacing: 6, alignment: .center) {
+        Text("plain")
+        HStack(spacing: 8) {
+            Text("inherits")
+            Image(.star)
+            VStack(spacing: 8, alignment: .center) {
+                if dark {
+                    Text("dark").underline()
+                } else {
+                    Text("light")
+                }
+                Text {
+                    Span("a").bold()
+                    Span("b").foreground(.red)
+                    Span("c").italic().underline()
+                }
+            }.font(big ? .headline : .body)
+        }.foreground(dark ? .accent : #369)
+        if !hide {
+            Group {
+                Text("shown")
+                Circle().frame(width: wide ? 40 : 20, height: 20).fill(.accent)
+                Rectangle().frame(width: 30, height: 12).cornerRadius(wide ? 100 : 3).fill(.accent)
+            }
         }
-    }
-    Text("hidden").hidden(hide)
-    Rect("M0 0 L10 0 A5 5 0 0 1 10 10 Z").fill(dark ? .red : .green).border(.text, width: 2)
-    Toggle(isOn: $on)
-    Slider(value: $level, min: 0, max: 1)
-    Segments(titles: ["one", "two"], binding: $chosen)
-    TextField("name", text: $name).font(.headline)
-    ScrollView {
-        for i in slice(range(rows), 0, 6) {
-            Text("row \(i)").opacity(dark ? 0.5 : 1)
+        Text("hidden").hidden(hide)
+        Path("M0 0 L10 0 A5 5 0 0 1 10 10 Z").fill(dark ? .red : .green).stroke(.text, width: 2)
+        Toggle($on)
+        Slider($level)
+        Segments($chosen) {
+            Option(0) { Text("one") }
+            Option(1) { Text("two") }
         }
+        TextField($name, placeholder: "name").font(.headline)
+        ScrollView {
+            for i in range(rows).slice(0, 6) {
+                Text("row \(i)").opacity(dark ? 0.5 : 1)
+            }
+        }
+        Divider()
     }
-    Divider()
-}.font(size: big ? 18 : 13).cornerRadius(dark ? 8 : 0).shadow(dark ? 4 : 0)
+    .justify(.center)
+    .font(size: big ? 18 : 13)
+    .cornerRadius(dark ? 8 : 0)
+    .shadow(.black.opacity(dark ? 0.18 : 0), radius: 4, y: 1.33)
+}

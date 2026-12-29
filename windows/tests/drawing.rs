@@ -377,9 +377,16 @@ impl Random {
 
 #[test]
 fn fuzzed_changes_leave_the_tree_a_fresh_renderer_builds() {
-    let source = fs::read_to_string(root().join("tests/drawing/fuzz/fuzz.loom")).unwrap();
-    let mut random = Random(0x9e37_79b9_7f4a_7c15);
     let mut failures = Vec::new();
+    for page in ["fuzz", "old-fuzz"] {
+        fuzz_items(page, &mut failures);
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+fn fuzz_items(page: &str, failures: &mut Vec<String>) {
+    let source = fs::read_to_string(root().join(format!("tests/drawing/fuzz/{page}.loom"))).unwrap();
+    let mut random = Random(0x9e37_79b9_7f4a_7c15);
     for scale in [1.0, 1.5] {
         let mut session = open_source(&source, WIDTH, HEIGHT, scale).unwrap();
         for step in 0..300 {
@@ -392,44 +399,56 @@ fn fuzzed_changes_leave_the_tree_a_fresh_renderer_builds() {
             };
             session.set(name, &value).unwrap();
             session.update(NOW + step as f64 + 1.0).unwrap();
-            session.check_against_fresh().unwrap_or_else(|e| panic!("fuzz@{scale}, step {step}, {name}: {e}"));
+            session.check_against_fresh().unwrap_or_else(|e| panic!("{page}@{scale}, step {step}, {name}: {e}"));
             if step % 60 == 59 {
                 check_with(
                     &mut session,
-                    &format!("fuzz@{scale}.{step}"),
+                    &format!("{page}@{scale}.{step}"),
                     compare_near,
                     edge_tolerance(ROTATED_GRADIENT_TOLERANCE),
-                    &mut failures,
+                    failures,
                 );
             }
         }
+    }
+}
+
+#[test]
+fn fuzzed_changes_to_moving_items_leave_the_tree_a_fresh_renderer_builds() {
+    let mut failures = Vec::new();
+    for page in ["moving", "old-moving"] {
+        let source = fs::read_to_string(root().join(format!("tests/drawing/fuzz/{page}.loom"))).unwrap();
+        fuzz_moving_items(page, &source, |session, name| {
+            check_with(session, name, compare_near, FUZZED_MOTION_TOLERANCE, &mut failures);
+        });
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
 #[test]
-fn fuzzed_changes_to_moving_items_leave_the_tree_a_fresh_renderer_builds() {
-    let source = fs::read_to_string(root().join("tests/drawing/fuzz/moving.loom")).unwrap();
-    let mut failures = Vec::new();
-    fuzz_moving_items(&source, |session, name| {
-        check_with(session, name, compare_near, FUZZED_MOTION_TOLERANCE, &mut failures);
-    });
-    assert!(failures.is_empty(), "{}", failures.join("\n"));
-}
-
-#[test]
 fn fuzzed_changes_to_moving_texts_from_right_to_left_leave_the_tree_a_fresh_renderer_builds() {
-    let source = fs::read_to_string(root().join("tests/drawing/fuzz/moving.loom")).unwrap();
     let texts = r##"
+        Text(a ? "On" : "Switched off").background(b ? #ffcc80 : #00000000).animation(.ease(0.3), for: .all)
+        Text { Span(c ? "Hidden for a while" : "Hidden").spoiler() }.animation(.ease(0.4), for: .all)
+    }.justify(.center).padding(8).direction(.rightToLeft)
+}
+"##;
+    let old_texts = r##"
     Text(a ? "On" : "Switched off").background(b ? "#ffcc80" : "#00000000").animation(0.3)
     Text { Span(c ? "Hidden for a while" : "Hidden").spoiler() }.animation(0.4)
 }.padding(8).layoutDirection(.rightToLeft)
 "##;
-    let page = source.trim_end().strip_suffix("\n}.padding(8)").unwrap().to_owned() + texts;
-    fuzz_moving_items(&page, |_, _| {});
+    for (page, end, texts) in
+        [("moving", "\n    }.justify(.center).padding(8)\n}", texts), ("old-moving", "\n}.padding(8)", old_texts)]
+    {
+        let source = fs::read_to_string(root().join(format!("tests/drawing/fuzz/{page}.loom"))).unwrap();
+        let source = source.replace("\r\n", "\n");
+        let source = source.trim_end().strip_suffix(end).unwrap().to_owned() + texts;
+        fuzz_moving_items(page, &source, |_, _| {});
+    }
 }
 
-fn fuzz_moving_items(source: &str, mut look: impl FnMut(&mut Session, &str)) {
+fn fuzz_moving_items(page: &str, source: &str, mut look: impl FnMut(&mut Session, &str)) {
     let mut random = Random(0x2545_f491_4f6c_dd1d);
     for scale in [1.0, 1.5] {
         let mut session = open_source(source, WIDTH, HEIGHT, scale).unwrap();
@@ -445,9 +464,9 @@ fn fuzz_moving_items(source: &str, mut look: impl FnMut(&mut Session, &str)) {
             session.set(name, &value).unwrap();
             now += [0.0, 0.016, 0.05, 0.12, 0.3, 0.8][random.below(6) as usize];
             session.update(now).unwrap();
-            session.check_against_fresh().unwrap_or_else(|e| panic!("moving@{scale}, step {step}, {name}: {e}"));
+            session.check_against_fresh().unwrap_or_else(|e| panic!("{page}@{scale}, step {step}, {name}: {e}"));
             if step % 25 == 24 {
-                look(&mut session, &format!("moving@{scale}.{step}"));
+                look(&mut session, &format!("{page}@{scale}.{step}"));
             }
         }
     }

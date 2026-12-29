@@ -1,15 +1,18 @@
-title "Faded"
+// converted
+extern color glass
 
-ZStack(alignment: .topLeading) {
-    VStack(spacing: 0) {
-        for n in range(12) key n {
-            Rect().frame(width: 300, height: 16).fill(n % 2 == 0 ? "#e53935" : "#ffffff")
+component Faded {
+    ZStack(alignment: .topLeading) {
+        VStack(alignment: .center) {
+            for n in range(12) {
+                Rectangle().frame(width: 300, height: 16).fill(n % 2 == 0 ? #e53935 : #fff)
+            }
         }
-    }
-    VStack(spacing: 12, alignment: .leading) {
-        Rect().frame(width: 200, height: 48).background(.glass).opacity(0.5)
-        VStack {
-            Rect().frame(width: 200, height: 48).background(.glass).cornerRadius(12)
-        }.opacity(0.6)
-    }.padding(10)
-}.padding(8)
+        VStack(spacing: 12) {
+            Rectangle().frame(width: 200, height: 48).fill(.glass).opacity(0.5)
+            VStack(spacing: 8, alignment: .center) {
+                Rectangle().frame(width: 200, height: 48).fill(.glass).cornerRadius(12)
+            }.opacity(0.6)
+        }.padding(10)
+    }.padding(8)
+}

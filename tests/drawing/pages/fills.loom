@@ -1,15 +1,39 @@
-title "Fills"
-
-VStack(spacing: 10) {
-    HStack(spacing: 10) {
-        Rect().frame(width: 50, height: 30).gradient(colors: ["#e53935", "#1e88e5"], angle: 30)
-        Rect().frame(width: 50, height: 30).gradient(type: "linear", colors: ["#fdd835", "#43a047", "#8e24aa"], start: [0, 0], end: [1, 1])
-        Rect().frame(width: 50, height: 30).gradient(type: "radial", colors: ["#ffffff", "#e53935"])
-        Rect().frame(width: 40, height: 40).gradient(type: "conic", colors: ["#e53935", "#fdd835", "#1e88e5", "#e53935"])
-    }
-    HStack(spacing: 10) {
-        Rect().frame(width: 50, height: 30).gradient(colors: ["#e53935", "#1e88e5"], angle: 0).cornerRadius(10)
-        Rect().frame(width: 50, height: 30).fill("#ffffff").gradient(colors: ["#43a04700", "#43a047"], angle: 90).cornerRadius(8).border("#000000", width: 2)
-        Rect().frame(width: 40, height: 40).gradient(type: "conic", colors: ["#e53935", "#fdd835", "#1e88e5", "#e53935"], startAngle: 45).cornerRadius(20)
-    }
-}.padding(10)
+// converted
+component Fills {
+    VStack(spacing: 10, alignment: .center) {
+        HStack(spacing: 10) {
+            Rectangle().frame(width: 50, height: 30).fill(.linear([#e53935, #1e88e5], angle: 30))
+            Rectangle()
+                .frame(width: 50, height: 30)
+                .fill(
+                    .linear(
+                        [#fdd835, #43a047, #8e24aa],
+                        from: Point(x: 0, y: 0),
+                        to: Point(x: 1, y: 1)
+                    )
+                )
+            Rectangle().frame(width: 50, height: 30).fill(.radial([#fff, #e53935]))
+            Rectangle()
+                .frame(width: 40, height: 40)
+                .fill(.conic([#e53935, #fdd835, #1e88e5, #e53935]))
+        }
+        HStack(spacing: 10) {
+            Rectangle()
+                .frame(width: 50, height: 30)
+                .fill(.linear([#e53935, #1e88e5], angle: 0))
+                .cornerRadius(10)
+            ZStack {
+                Rectangle().frame(width: 50, height: 30).fill(#fff).cornerRadius(8)
+                Rectangle()
+                    .frame(width: 50, height: 30)
+                    .fill(.linear([#43a04700, #43a047], angle: 90))
+                    .cornerRadius(8)
+                    .border(#000, 2)
+            }
+            Rectangle()
+                .frame(width: 40, height: 40)
+                .fill(.conic([#e53935, #fdd835, #1e88e5, #e53935], start: 45))
+                .cornerRadius(20)
+        }
+    }.justify(.center).padding(10)
+}

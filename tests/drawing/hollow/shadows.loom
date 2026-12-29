@@ -1,16 +1,44 @@
-title "Shadows of views that show what is behind them"
-
-VStack(alignment: .leading, spacing: 24) {
-    HStack(spacing: 24) {
-        Rect().frame(width: 40, height: 30).fill("#1e88e540").shadow(6)
-        Rect().frame(width: 40, height: 30).fill("#1e88e540").cornerRadius(10).shadow(color: "#1e88e5", radius: 8, x: 3, y: 4, opacity: 0.25)
-        Rect().frame(width: 40, height: 30).shadow(radius: 8, opacity: 0.25)
-        Text("Shadow").padding(6).shadow(radius: 8, opacity: 0.25)
-    }
-    HStack(spacing: 24) {
-        Rect().frame(width: 40, height: 30).gradient(colors: ["#1e88e5", "#1e88e500"]).cornerRadius(6).shadow(radius: 8, opacity: 0.25)
-        Rect().frame(width: 40, height: 30).gradient(colors: ["#1e88e5", "#43a047"]).cornerRadius(6).shadow(radius: 8, opacity: 0.25)
-        Rect().frame(width: 40, height: 30).fill("#ffffff").cornerRadius(8).border("#e5393560", width: 3, background: .inner).shadow(radius: 8, opacity: 0.25)
-        VStack { Rect().frame(width: 36, height: 14).fill("#e5393580") }.cornerRadius(topLeading: 12, bottomTrailing: 4).clip().shadow(radius: 8, opacity: 0.25)
-    }
-}.padding(24)
+// converted
+component Shadows {
+    VStack(spacing: 24) {
+        HStack(spacing: 24) {
+            Rectangle()
+                .frame(width: 40, height: 30)
+                .fill(#1e88e540)
+                .shadow(.black.opacity(0.18), radius: 6, y: 2)
+            Rectangle()
+                .frame(width: 40, height: 30)
+                .fill(#1e88e540)
+                .cornerRadius(10)
+                .shadow(#1e88e5.opacity(0.25), radius: 8, x: 3, y: 4)
+            Rectangle()
+                .frame(width: 40, height: 30)
+                .shadow(.black.opacity(0.25), radius: 8, y: 2.67)
+            Text("Shadow").padding(6).shadow(.black.opacity(0.25), radius: 8, y: 2.67)
+        }
+        HStack(spacing: 24) {
+            Rectangle()
+                .frame(width: 40, height: 30)
+                .fill(.linear([#1e88e5, #1e88e500]))
+                .cornerRadius(6)
+                .shadow(.black.opacity(0.25), radius: 8, y: 2.67)
+            Rectangle()
+                .frame(width: 40, height: 30)
+                .fill(.linear([#1e88e5, #43a047]))
+                .cornerRadius(6)
+                .shadow(.black.opacity(0.25), radius: 8, y: 2.67)
+            Rectangle()
+                .frame(width: 40, height: 30)
+                .fill(#fff)
+                .cornerRadius(8)
+                .border(#e5393560, 3, background: .inner)
+                .shadow(.black.opacity(0.25), radius: 8, y: 2.67)
+            VStack(spacing: 8, alignment: .center) {
+                Rectangle().frame(width: 36, height: 14).fill(#e5393580)
+            }
+            .cornerRadius(topLeading: 12, bottomTrailing: 4)
+            .clip()
+            .shadow(.black.opacity(0.25), radius: 8, y: 2.67)
+        }
+    }.justify(.center).padding(24)
+}

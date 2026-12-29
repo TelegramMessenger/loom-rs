@@ -439,6 +439,15 @@ fn every_page_has_a_contract() {
                 pixels: false,
             };
             let Ok(compiled) = compile(&source, &options) else { continue };
+            if next::is_converted(&source) {
+                let options = next::Options::of(&options, None).unwrap();
+                let found = next::contract(&source, &options).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+                assert!(found.parameters.len() <= compiled.document.state.len(), "{}", path.display());
+                let json = loom_page::json::parse(&found.json()).unwrap();
+                assert!(json.as_record().is_some_and(|told| !told.is_empty()), "{}", path.display());
+                pages += 1;
+                continue;
+            }
             let found = contract(&source, &options).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
             assert!(found.states.len() <= compiled.document.state.len(), "{}", path.display());
             let json = loom_page::json::parse(&found.json("page.loom")).unwrap();

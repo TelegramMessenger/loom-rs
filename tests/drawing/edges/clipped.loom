@@ -1,17 +1,24 @@
-title "Clipped"
-state open = false
+// converted
+extern image photo
 
-VStack(spacing: 6) {
-    VStack {
-        Rect().frame(width: 80, height: 16).fill("#e53935")
-        Rect().frame(width: 80, height: 16).fill("#43a047")
-    }.cornerRadius(open ? 14 : 10).clip()
-    HStack {
-        Rect().frame(width: 30, height: 40).fill("#fdd835")
-        Rect().frame(width: 30, height: 40).fill("#8e24aa")
-    }.cornerRadius(topLeading: 12, topTrailing: 0, bottomLeading: 0, bottomTrailing: 12).clip()
-    HStack(spacing: 8) {
-        Image("photo").frame(width: 60, height: 60).contentMode("fill").cornerRadius(12).clip()
-        Image("photo").frame(width: 60, height: 60).contentMode("fill").cornerRadius(12).clip().shadow(4)
-    }
-}.padding(8)
+component Clipped(open: bool = false) {
+    VStack(spacing: 6, alignment: .center) {
+        VStack(spacing: 8, alignment: .center) {
+            Rectangle().frame(width: 80, height: 16).fill(#e53935)
+            Rectangle().frame(width: 80, height: 16).fill(#43a047)
+        }.cornerRadius(open ? 14 : 10).clip()
+        HStack(spacing: 8) {
+            Rectangle().frame(width: 30, height: 40).fill(#fdd835)
+            Rectangle().frame(width: 30, height: 40).fill(#8e24aa)
+        }.cornerRadius(topLeading: 12, topTrailing: 0, bottomLeading: 0, bottomTrailing: 12).clip()
+        HStack(spacing: 8) {
+            Image(.photo).frame(width: 60, height: 60).fit(.cover).cornerRadius(12).clip()
+            Image(.photo)
+                .frame(width: 60, height: 60)
+                .fit(.cover)
+                .cornerRadius(12)
+                .clip()
+                .shadow(.black.opacity(0.18), radius: 4, y: 1.33)
+        }
+    }.justify(.center).padding(8)
+}
