@@ -11,23 +11,36 @@ use loom_windows::{Controls, KeyPress, Session, now};
 const WIDTH: f64 = 300.0;
 const HEIGHT: f64 = 200.0;
 
-const PAGE: &str = r##"state on = false
-state level = 0.5
-state tab = 0
-VStack(spacing: 8, alignment: .leading) {
-    Toggle(isOn: $on).onChange { emit("on", newValue) }
-    Slider(value: $level).frame(width: 218).onChange { emit("level", newValue) }
-    Segments(titles: ["One", "Two", "Three"], binding: $tab).frame(width: 240).onChange { emit("tab", newValue) }
-    Toggle(isOn: $on).disabled(true)
-    Progress(value: level).frame(width: 200)
-}.padding(10).frame(width: 300, height: 200, alignment: .topLeading)
-"##;
+const PAGE: &str = r#"component Page {
+    event on(now: bool)
+    event level(now: number)
+    event tab(now: int)
+    state on = false
+    state level = 0.5
+    state tab = 0
+
+    VStack(spacing: 8) {
+        Toggle($on).onChange { now => emit on(now) }
+        Slider($level).frame(width: 218).onChange { now => emit level(now) }
+        Segments($tab) {
+            Option(0) { Text("One") }
+            Option(1) { Text("Two") }
+            Option(2) { Text("Three") }
+        }.frame(width: 240).onChange { now => emit tab(now) }
+        Toggle($on).disabled()
+        Progress(level).frame(width: 200)
+    }.justify(.center).padding(10).frame(width: 300, height: 200)
+}"#;
 
 const SWITCH: f64 = 40.0;
 const SLIDER: f64 = 74.0;
 const SEGMENTS: f64 = 114.0;
 const DISABLED: f64 = 148.0;
 const PROGRESS: f64 = 167.5;
+
+fn open(page: &str, wide: f64, high: f64, scale: f64) -> Session {
+    Session::open(&format!("// converted\n{page}"), wide, high, scale).unwrap()
+}
 
 struct Hand {
     session: Session,
@@ -37,7 +50,7 @@ struct Hand {
 
 impl Hand {
     fn over(source: &str, kind: u32, look: Controls) -> Hand {
-        let mut session = Session::open(source, WIDTH, HEIGHT, 1.0).unwrap();
+        let mut session = open(source, WIDTH, HEIGHT, 1.0);
         session.set_controls(look).unwrap();
         let time = now();
         session.update(time).unwrap();
@@ -131,12 +144,19 @@ fn a_click_turns_a_switch() {
 
 #[test]
 fn a_mixed_check_box_shows_a_dash_and_a_click_turns_it_on() {
-    let page = r##"state all = false
-state some = true
-VStack {
-    CheckBox(value: all, mixed: some).onChange { all = newValue; some = false; emit("all", newValue) }
-}.padding(10).frame(width: 300, height: 200, alignment: .topLeading)
-"##;
+    let page = r"component Page {
+    event all(now: bool)
+    state all = false
+    state some = true
+
+    VStack(spacing: 8) {
+        CheckBox(all, mixed: some).onChange { now =>
+            all = now
+            some = false
+            emit all(now)
+        }
+    }.justify(.center).padding(10).frame(width: 300, height: 200)
+}";
     let mut hand = Hand::over(page, LOOM_POINTER_MOUSE, Controls::default());
     assert!(hand.blue(20.0, 93.0), "a mixed box is filled");
     assert!(!hand.blue(17.0, 100.0), "a mixed box has a dash across it");
@@ -147,12 +167,12 @@ VStack {
 
 #[test]
 fn a_check_box_draws_its_mark_and_takes_it_away_also_inside_with_animation() {
-    for change in ["on = !on", "withAnimation(0.2) { on = !on }"] {
-        let page = r##"state on = false
-VStack {
-    CheckBox(value: on)
-}.onTap { CHANGE }.padding(10).frame(width: 300, height: 200, alignment: .topLeading)
-"##;
+    for change in ["on = !on", "withAnimation(.ease(0.2)) { on = !on }"] {
+        let page = "component Page {
+    state on = false
+
+    VStack { CheckBox(on) }.justify(.center).onTap { CHANGE }.padding(10).frame(width: 300, height: 200)
+}";
         let look = Controls { animates: true, ..Controls::default() };
         let mut hand = Hand::over(&page.replace("CHANGE", change), LOOM_POINTER_MOUSE, look);
         let drawn = |hand: &mut Hand| {
@@ -216,12 +236,18 @@ fn a_cancelled_drag_puts_a_slider_back() {
 
 const STEPPED: f64 = 40.0;
 
-const STEPPED_PAGE: &str = r##"state level = 1.0
-VStack(spacing: 0, alignment: .leading) {
-    Slider(level, min: 0, max: 4, step: 1).frame(width: 218, height: 80).onChange { CHANGE; emit("level", newValue) }
-    Spacer()
-}.frame(width: 300, height: 200, alignment: .topLeading)
-"##;
+const STEPPED_PAGE: &str = "component Page {
+    event level(now: number)
+    state level = 1.0
+
+    VStack {
+        Slider(level, max: 4, step: 1).frame(width: 218, height: 80).onChange { now =>
+            CHANGE
+            emit level(now)
+        }
+        Spacer()
+    }.frame(width: 300, height: 200)
+}";
 
 fn stepped(kind: u32, change: &str) -> Hand {
     Hand::over(&STEPPED_PAGE.replace("CHANGE", change), kind, Controls::default())
@@ -237,7 +263,7 @@ fn is_at(thumb: f64, n: f64) -> bool {
 
 #[test]
 fn a_thumb_follows_the_pointer_between_steps_and_snaps_when_let_go() {
-    let mut hand = stepped(LOOM_POINTER_MOUSE, "level = newValue");
+    let mut hand = stepped(LOOM_POINTER_MOUSE, "level = now");
     let expected: [(u32, f64, &[&str], f64); 7] = [
         (LOOM_POINTER_DOWN, 1.0, &[], 1.0),
         (LOOM_POINTER_MOVE, 1.3, &[], 1.3),
@@ -256,7 +282,7 @@ fn a_thumb_follows_the_pointer_between_steps_and_snaps_when_let_go() {
 
 #[test]
 fn a_press_between_steps_brings_the_thumb_there_until_it_is_let_go() {
-    let mut hand = stepped(LOOM_POINTER_MOUSE, "level = newValue");
+    let mut hand = stepped(LOOM_POINTER_MOUSE, "level = now");
     let (told, thumb) = hand.after(LOOM_POINTER_DOWN, step(2.7));
     assert_eq!(told, ["level 3"]);
     assert!(is_at(thumb, 2.7), "{thumb}");
@@ -266,7 +292,7 @@ fn a_press_between_steps_brings_the_thumb_there_until_it_is_let_go() {
 
 #[test]
 fn a_thumb_stops_at_the_ends_of_its_track() {
-    let mut hand = stepped(LOOM_POINTER_MOUSE, "level = newValue");
+    let mut hand = stepped(LOOM_POINTER_MOUSE, "level = now");
     hand.after(LOOM_POINTER_DOWN, step(1.0));
     assert!(is_at(hand.after(LOOM_POINTER_MOVE, 290.0).1, 4.0));
     assert!(is_at(hand.after(LOOM_POINTER_MOVE, 0.0).1, 0.0));
@@ -274,7 +300,7 @@ fn a_thumb_stops_at_the_ends_of_its_track() {
 
 #[test]
 fn a_cancelled_drag_puts_the_thumb_back_on_its_step() {
-    let mut hand = stepped(LOOM_POINTER_MOUSE, "level = newValue");
+    let mut hand = stepped(LOOM_POINTER_MOUSE, "level = now");
     hand.after(LOOM_POINTER_DOWN, step(1.0));
     assert!(is_at(hand.after(LOOM_POINTER_MOVE, step(1.3)).1, 1.3));
     let (told, thumb) = hand.after(LOOM_POINTER_CANCEL, step(1.3));
@@ -288,7 +314,7 @@ fn a_cancelled_drag_puts_the_thumb_back_on_its_step() {
 
 #[test]
 fn a_cancelled_drag_gives_back_a_value_between_two_steps() {
-    let mut hand = stepped(LOOM_POINTER_TOUCH, "level = newValue == 4 ? 2.4 : newValue");
+    let mut hand = stepped(LOOM_POINTER_TOUCH, "level = now == 4 ? 2.4 : now");
     hand.drag(STEPPED, &[step(1.0), step(4.0)]);
     hand.after(LOOM_POINTER_DOWN, step(2.0));
     let (told, thumb) = hand.after(LOOM_POINTER_CANCEL, step(2.0));
@@ -297,7 +323,7 @@ fn a_cancelled_drag_gives_back_a_value_between_two_steps() {
 
 #[test]
 fn a_finger_drags_a_thumb_between_steps_once_it_moves() {
-    let mut hand = stepped(LOOM_POINTER_TOUCH, "level = newValue");
+    let mut hand = stepped(LOOM_POINTER_TOUCH, "level = now");
     let (told, thumb) = hand.after(LOOM_POINTER_DOWN, step(2.4));
     assert!(told.is_empty() && is_at(thumb, 1.0), "{told:?} {thumb}");
     let (told, thumb) = hand.after(LOOM_POINTER_MOVE, step(2.7));
@@ -310,7 +336,7 @@ fn a_finger_drags_a_thumb_between_steps_once_it_moves() {
 
 #[test]
 fn a_thumb_let_go_stands_at_the_value_the_page_kept() {
-    let mut hand = stepped(LOOM_POINTER_MOUSE, "level = min(newValue, 2)");
+    let mut hand = stepped(LOOM_POINTER_MOUSE, "level = min(now, 2)");
     hand.after(LOOM_POINTER_DOWN, step(1.0));
     assert!(is_at(hand.after(LOOM_POINTER_MOVE, step(3.4)).1, 3.4));
     hand.point(LOOM_POINTER_UP, step(3.4), STEPPED);
@@ -326,7 +352,7 @@ fn a_thumb_let_go_stands_at_the_value_the_page_kept() {
 
 #[test]
 fn a_dragged_thumb_stays_under_the_pointer_while_its_value_animates() {
-    let mut hand = stepped(LOOM_POINTER_MOUSE, "withAnimation(1) { level = newValue }");
+    let mut hand = stepped(LOOM_POINTER_MOUSE, "withAnimation(.ease(1)) { level = now }");
     hand.after(LOOM_POINTER_DOWN, step(1.0));
     hand.after(LOOM_POINTER_MOVE, step(2.7));
     hand.session.seek(hand.time + 0.3).unwrap();
@@ -341,13 +367,15 @@ fn a_dragged_thumb_stays_under_the_pointer_while_its_value_animates() {
 
 #[test]
 fn a_thumb_that_the_page_moves_is_taken_over_by_a_press() {
-    let source = r##"state level = 1.0
-VStack(spacing: 0, alignment: .leading) {
-    Slider(value: $level, min: 0, max: 4, step: 1).frame(width: 218, height: 80)
-    Text("go").frame(width: 200, height: 40).onTap { withAnimation(1) { level = 4 } }
-    Spacer()
-}.frame(width: 300, height: 200, alignment: .topLeading)
-"##;
+    let source = r#"component Page {
+    state level = 1.0
+
+    VStack {
+        Slider($level, max: 4, step: 1).frame(width: 218, height: 80)
+        Text("go").frame(width: 200, height: 40).onTap { withAnimation(.ease(1)) { level = 4 } }
+        Spacer()
+    }.frame(width: 300, height: 200)
+}"#;
     let mut hand = Hand::over(source, LOOM_POINTER_MOUSE, Controls::default());
     hand.click(50.0, 100.0);
     hand.time += 0.2;
@@ -364,10 +392,10 @@ VStack(spacing: 0, alignment: .leading) {
 
 #[test]
 fn a_thumb_is_dragged_between_steps_from_right_to_left() {
-    let part = (".onChange", ".layoutDirection(.rightToLeft).onChange", 0.0);
-    let page = (".topLeading)", ".topLeading).layoutDirection(.rightToLeft)", WIDTH - 218.0);
+    let part = (".onChange", ".direction(.rightToLeft).onChange", 0.0);
+    let page = ("height: 200)", "height: 200).direction(.rightToLeft)", WIDTH - 218.0);
     for (place, turned, left) in [part, page] {
-        let source = STEPPED_PAGE.replace("CHANGE", "level = newValue").replace(place, turned);
+        let source = STEPPED_PAGE.replace("CHANGE", "level = now").replace(place, turned);
         let mut hand = Hand::over(&source, LOOM_POINTER_MOUSE, Controls::default());
         let knob = |hand: &mut Hand| {
             let blue = hand.row(STEPPED as usize);
@@ -386,9 +414,9 @@ fn a_thumb_is_dragged_between_steps_from_right_to_left() {
 #[test]
 fn a_thumb_let_go_is_not_moved_by_the_animation_that_plays() {
     let delayed = STEPPED_PAGE
-        .replace(".onChange", ".animation(duration: 1, delay: 0.3).onChange")
-        .replace("CHANGE", "level = newValue");
-    let eased = STEPPED_PAGE.replace("CHANGE", "withAnimation(1) { level = newValue }");
+        .replace(".onChange", ".animation(.ease(1).delay(0.3), for: .all).onChange")
+        .replace("CHANGE", "level = now");
+    let eased = STEPPED_PAGE.replace("CHANGE", "withAnimation(.ease(1)) { level = now }");
     for (name, page) in [("delayed", delayed), ("eased", eased)] {
         for (last, lands) in [(2.9, 3.0), (2.3, 2.0)] {
             for updated in [true, false] {
@@ -422,9 +450,9 @@ fn a_thumb_let_go_is_not_moved_by_the_animation_that_plays() {
 #[test]
 fn a_thumb_whose_slider_is_disabled_is_not_moved_by_the_animation_that_plays() {
     let page = STEPPED_PAGE
-        .replace("state level = 1.0", "state level = 1.0\nstate off = false")
+        .replace("state level = 1.0", "state level = 1.0\n    state off = false")
         .replace(".onChange", ".disabled(off).onChange")
-        .replace("CHANGE", "withAnimation(1) { level = newValue }; off = true");
+        .replace("CHANGE", "withAnimation(.ease(1)) { level = now }\n            off = true");
     let mut hand = Hand::over(&page, LOOM_POINTER_MOUSE, Controls::default());
     let ring = |hand: &mut Hand| {
         let picture = hand.session.capture().unwrap();
@@ -453,7 +481,7 @@ fn a_key_changes_the_value_of_a_held_thumb_and_the_thumb_goes_there_when_let_go(
     const END: u32 = 0x23;
     const RIGHT: u32 = 0x27;
     let holding = |key: u32| {
-        let mut hand = stepped(LOOM_POINTER_MOUSE, "level = newValue");
+        let mut hand = stepped(LOOM_POINTER_MOUSE, "level = now");
         hand.after(LOOM_POINTER_DOWN, step(1.0));
         hand.session.enter(LOOM_FOCUS_PRESSED, hand.time).unwrap();
         hand.after(LOOM_POINTER_MOVE, step(1.3));
@@ -478,13 +506,17 @@ fn a_key_changes_the_value_of_a_held_thumb_and_the_thumb_goes_there_when_let_go(
 
 #[test]
 fn a_thumb_let_go_glides_with_the_next_animation() {
-    let source = r##"state level = 1.0
-VStack(spacing: 0, alignment: .leading) {
-    Slider(level, min: 0, max: 4, step: 1).frame(width: 218, height: 80).onChange { withAnimation(1) { level = newValue } }
-    Text("go").frame(width: 200, height: 40).onTap { withAnimation(1) { level = 0 } }
-    Spacer()
-}.frame(width: 300, height: 200, alignment: .topLeading)
-"##;
+    let source = r#"component Page {
+    state level = 1.0
+
+    VStack {
+        Slider(level, max: 4, step: 1)
+            .frame(width: 218, height: 80)
+            .onChange { now => withAnimation(.ease(1)) { level = now } }
+        Text("go").frame(width: 200, height: 40).onTap { withAnimation(.ease(1)) { level = 0 } }
+        Spacer()
+    }.frame(width: 300, height: 200)
+}"#;
     let mut hand = Hand::over(source, LOOM_POINTER_MOUSE, Controls::default());
     hand.drag(STEPPED, &[step(1.0), step(3.9)]);
     assert!(is_at(hand.thumb(STEPPED), 4.0));
@@ -501,13 +533,14 @@ VStack(spacing: 0, alignment: .leading) {
 #[test]
 fn a_slider_without_a_step_shows_what_the_page_does_with_its_value() {
     let page = |change: &str| STEPPED_PAGE.replace(", step: 1", "").replace("CHANGE", change);
-    let mut hand = Hand::over(&page("level = min(newValue, 2)"), LOOM_POINTER_MOUSE, Controls::default());
+    let mut hand = Hand::over(&page("level = min(now, 2)"), LOOM_POINTER_MOUSE, Controls::default());
     hand.after(LOOM_POINTER_DOWN, step(1.0));
     assert!(is_at(hand.after(LOOM_POINTER_MOVE, step(1.6)).1, 1.6));
     assert!(is_at(hand.after(LOOM_POINTER_MOVE, step(3.4)).1, 2.0), "the page's value shows during the drag");
     assert!(is_at(hand.after(LOOM_POINTER_UP, step(3.4)).1, 2.0));
 
-    let mut hand = Hand::over(&page("withAnimation(1) { level = newValue }"), LOOM_POINTER_MOUSE, Controls::default());
+    let mut hand =
+        Hand::over(&page("withAnimation(.ease(1)) { level = now }"), LOOM_POINTER_MOUSE, Controls::default());
     hand.drag(STEPPED, &[step(1.0), step(3.4)]);
     hand.send(LOOM_POINTER_MOVE, step(3.4), 150.0);
     hand.session.seek(hand.time + 0.3).unwrap();
@@ -517,7 +550,7 @@ fn a_slider_without_a_step_shows_what_the_page_does_with_its_value() {
 
 #[test]
 fn a_slider_with_nowhere_to_go_keeps_its_thumb() {
-    let page = STEPPED_PAGE.replace("min: 0, max: 4", "min: 1, max: 1").replace("CHANGE", "level = newValue");
+    let page = STEPPED_PAGE.replace("max: 4", "min: 1, max: 1").replace("CHANGE", "level = now");
     let mut hand = Hand::over(&page, LOOM_POINTER_MOUSE, Controls::default());
     for action in [LOOM_POINTER_DOWN, LOOM_POINTER_MOVE, LOOM_POINTER_UP] {
         let (told, thumb) = hand.after(action, step(2.5));
@@ -528,9 +561,9 @@ fn a_slider_with_nowhere_to_go_keeps_its_thumb() {
 #[test]
 fn a_thumb_follows_the_pointer_when_its_step_goes_away_during_the_drag() {
     let page = STEPPED_PAGE
-        .replace("state level = 1.0", "state level = 1.0\nstate pace = 1.0")
+        .replace("state level = 1.0", "state level = 1.0\n    state pace = 1.0")
         .replace("step: 1", "step: pace")
-        .replace("CHANGE", "level = newValue; pace = 0");
+        .replace("CHANGE", "level = now\n            pace = 0");
     let mut hand = Hand::over(&page, LOOM_POINTER_MOUSE, Controls::default());
     hand.after(LOOM_POINTER_DOWN, step(1.0));
     hand.after(LOOM_POINTER_MOVE, step(2.3));
@@ -544,7 +577,7 @@ fn a_thumb_follows_the_pointer_when_its_step_goes_away_during_the_drag() {
 
 #[test]
 fn a_cancelled_drag_of_a_value_past_the_end_tells_the_page_once() {
-    let page = STEPPED_PAGE.replace("level = 1.0", "level = 7.0").replace("CHANGE; ", "");
+    let page = STEPPED_PAGE.replace("level = 1.0", "level = 7.0").replace("CHANGE", "");
     for page in [page.replace(", step: 1", ""), page] {
         let mut hand = Hand::over(&page, LOOM_POINTER_MOUSE, Controls::default());
         assert_eq!(hand.after(LOOM_POINTER_DOWN, step(4.0)).0, ["level 4"]);
@@ -555,7 +588,7 @@ fn a_cancelled_drag_of_a_value_past_the_end_tells_the_page_once() {
 
 #[test]
 fn a_move_within_a_step_tells_the_page_nothing() {
-    let mut hand = stepped(LOOM_POINTER_MOUSE, "level = newValue");
+    let mut hand = stepped(LOOM_POINTER_MOUSE, "level = now");
     hand.after(LOOM_POINTER_DOWN, step(1.0));
     hand.after(LOOM_POINTER_MOVE, step(1.1));
     for at in [1.2, 1.3, 1.4, 1.45] {
@@ -567,19 +600,25 @@ fn a_move_within_a_step_tells_the_page_nothing() {
 
 fn ticked(slider: &str, look: Controls) -> Hand {
     let back = if look.dark { "#000000" } else { "#ffffff" };
-    let source = r##"state level = 0
-state apart = 1
-state most = 4
-on set(ticks, max) { apart = ticks; most = max }
-VStack(spacing: 0, alignment: .leading) {
-    SLIDER
-    Spacer()
-}.frame(width: 300, height: 200, alignment: .topLeading).background("BACK")
-"##;
+    let source = "component Page {
+    state level: number = 0
+    state apart = 1
+    state most = 4
+
+    public func set(ticks: int, max: int) {
+        apart = ticks
+        most = max
+    }
+
+    VStack {
+        SLIDER
+        Spacer()
+    }.frame(width: 300, height: 200).background(BACK)
+}";
     Hand::over(&source.replace("SLIDER", slider).replace("BACK", back), LOOM_POINTER_MOUSE, look)
 }
 
-const TICKED: &str = "Slider(value: $level, max: most, step: 1, ticks: apart).frame(width: 218)";
+const TICKED: &str = "Slider($level, max: most, step: 1, ticks: apart).frame(width: 218)";
 
 fn grey(hand: &mut Hand, x: usize, y: usize) -> u8 {
     let picture = hand.session.capture().unwrap();
@@ -631,7 +670,7 @@ fn a_thumb_covers_the_tick_of_its_step() {
 
 #[test]
 fn ticks_have_the_color_of_the_track() {
-    let disabled = &format!("{TICKED}.disabled(true)");
+    let disabled = &format!("{TICKED}.disabled()");
     for (dark, slider, shade) in
         [(false, TICKED, 141), (false, disabled, 174), (true, TICKED, 139), (true, disabled, 63)]
     {
@@ -644,9 +683,9 @@ fn ticks_have_the_color_of_the_track() {
 
 #[test]
 fn ticks_are_mirrored_with_their_slider() {
-    let direction = "layoutDirection(most == 5 ? .rightToLeft : .leftToRight)";
+    let direction = "direction(most == 5 ? .rightToLeft : .leftToRight)";
     let mut hand =
-        ticked(&format!("Slider(value: $level, max: 5, ticks: 2).frame(width: 218).{direction}"), Controls::default());
+        ticked(&format!("Slider($level, max: 5, ticks: 2).frame(width: 218).{direction}"), Controls::default());
     let from_left = ticks(&mut hand, 24);
     set_ticks(&mut hand, 1, 5);
     let mut from_right: Vec<usize> = ticks(&mut hand, 24).into_iter().map(|x| 217 - x).collect();
@@ -671,7 +710,7 @@ fn ticks_less_than_20_points_apart_are_thinned_out() {
 
 #[test]
 fn ticks_go_from_a_min_above_its_max_as_from_one_below() {
-    let mut up = ticked("Slider(0, min: 0, max: 5, ticks: 2).frame(width: 218)", Controls::default());
+    let mut up = ticked("Slider(0, max: 5, ticks: 2).frame(width: 218)", Controls::default());
     let mut down = ticked("Slider(5, min: 5, max: 0, ticks: 2).frame(width: 218)", Controls::default());
     assert_eq!(ticks(&mut up, 24), [89, 169]);
     assert_eq!(ticks(&mut down, 24), [89, 169]);
@@ -687,7 +726,7 @@ fn ticks_too_small_to_count_are_thinned_out() {
 #[test]
 fn ticks_come_and_go_with_the_page() {
     let mut hand = ticked(TICKED, Controls::default());
-    let mut plain = ticked("Slider(value: $level, max: most, step: 1).frame(width: 218)", Controls::default());
+    let mut plain = ticked("Slider($level, max: most, step: 1).frame(width: 218)", Controls::default());
     let ticked = hand.session.capture().unwrap();
     let plain = plain.session.capture().unwrap();
     assert!(loom_windows::compare(&plain, &ticked, 0).is_some());
@@ -703,12 +742,12 @@ fn ticks_go_when_their_slider_changes_in_the_same_update() {
         ("frame(width: apart > 0 ? 218 : 268)", "frame(width: 268)"),
         ("frame(width: 218, height: apart > 0 ? 32 : 40)", "frame(width: 218, height: 40)"),
         (
-            "frame(width: 218).layoutDirection(apart > 0 ? .leftToRight : .rightToLeft)",
-            "frame(width: 218).layoutDirection(.rightToLeft)",
+            "frame(width: 218).direction(apart > 0 ? .leftToRight : .rightToLeft)",
+            "frame(width: 218).direction(.rightToLeft)",
         ),
     ] {
-        let mut hand = ticked(&format!("Slider(value: $level, max: 4, ticks: apart).{changes}"), Controls::default());
-        let mut plain = ticked(&format!("Slider(value: $level, max: 4).{changed}"), Controls::default());
+        let mut hand = ticked(&format!("Slider($level, max: 4, ticks: apart).{changes}"), Controls::default());
+        let mut plain = ticked(&format!("Slider($level, max: 4).{changed}"), Controls::default());
         set_ticks(&mut hand, 0, 4);
         let left = hand.session.capture().unwrap();
         assert!(loom_windows::compare(&plain.session.capture().unwrap(), &left, 0).is_none(), "{changes}");
@@ -717,7 +756,9 @@ fn ticks_go_when_their_slider_changes_in_the_same_update() {
 
 #[test]
 fn a_thumb_is_a_circle_of_whole_pixels_at_every_scale() {
-    let page = r##"Slider(1, max: 4).frame(width: 218, height: 32).background("#ff0000")"##;
+    let page = r"component Page {
+    Slider(1, max: 4).frame(width: 218, height: 32).background(#ff0000)
+}";
     let mut session = opened(page, 32.0, 1.0);
     for scale in [1.0, 1.25, 1.5, 1.75, 2.0, 1.25] {
         session.rescale(scale).unwrap();
@@ -744,8 +785,8 @@ fn a_thumb_is_a_circle_of_whole_pixels_at_every_scale() {
 fn a_thumb_is_whole_on_both_sides() {
     for (scale, pad) in [(1.0, 10.0), (1.25, 11.0), (1.5, 10.0), (1.75, 13.0), (2.0, 10.0)] {
         let side = |value: i32| {
-            let page = format!(r##"Slider({value}, max: 4).padding(h: {pad}).background("#ff0000")"##);
-            let mut session = Session::open(&page, 218.0 + 2.0 * pad, 32.0, scale).unwrap();
+            let page = format!("component Page {{ Slider({value}, max: 4).padding(h: {pad}).background(#ff0000) }}");
+            let mut session = open(&page, 218.0 + 2.0 * pad, 32.0, scale);
             session.set_controls(Controls::default()).unwrap();
             session.update(1.0).unwrap();
             session.capture().unwrap()
@@ -767,7 +808,9 @@ fn a_thumb_is_whole_on_both_sides() {
 
 #[test]
 fn a_thumb_keeps_nothing_of_the_scale_before() {
-    let page = r##"Slider(1, max: 4).frame(width: 218, height: 32).background("#ffffff")"##;
+    let page = r"component Page {
+    Slider(1, max: 4).frame(width: 218, height: 32).background(#ffffff)
+}";
     let mut session = opened(page, 32.0, 1.0);
     for scale in [2.0, 1.25, 1.75, 1.0, 1.5] {
         session.rescale(scale).unwrap();
@@ -788,7 +831,12 @@ fn a_thumb_stands_as_high_with_any_padding() {
     for (scale, up) in [1.25, 1.5, 1.75, 2.5].into_iter().flat_map(|scale| [(scale, false), (scale, true)]) {
         let stands = [0.0, 1.0, 2.0, 3.0, 5.0, 6.0, 7.0, 10.0, 11.0].map(|pad: f64| {
             let page = format!(
-                r##"VStack(spacing: 0, alignment: .leading) {{ Slider(1, max: 4).padding({pad}).frame(width: 218); Spacer() }}.frame(width: 218, height: 60).background("#ff0000")"##
+                "component Page {{
+    VStack {{
+        Slider(1, max: 4).padding({pad}).frame(width: 218)
+        Spacer()
+    }}.frame(width: 218, height: 60).background(#ff0000)
+}}"
             );
             let mut session = opened(&page, 60.0, scale);
             if up {
@@ -811,7 +859,7 @@ fn a_thumb_stands_as_high_with_any_padding() {
 }
 
 fn opened(page: &str, high: f64, scale: f64) -> Session {
-    let mut session = Session::open(page, 218.0, high, scale).unwrap();
+    let mut session = open(page, 218.0, high, scale);
     session.set_controls(Controls::default()).unwrap();
     session.update(1.0).unwrap();
     session
@@ -848,11 +896,16 @@ fn a_switchs_knob_lies_on_the_pixels_of_xamls() {
     ];
     for (case, on, mirrored) in [(0, false, false), (1, true, false), (0, false, true), (1, true, true)] {
         let direction = if mirrored { "rightToLeft" } else { "leftToRight" };
-        let page = format!("state on = {on}\nToggle(isOn: $on).layoutDirection(.{direction}).background(\"#f3f3f3\")");
+        let page = format!(
+            "component Page {{
+    state on = {on}
+    Toggle($on).direction(.{direction}).background(#f3f3f3)
+}}"
+        );
         for (state, actions) in
             [vec![], vec![LOOM_POINTER_MOVE], vec![LOOM_POINTER_MOVE, LOOM_POINTER_DOWN]].iter().enumerate()
         {
-            let mut session = Session::open(&page, 40.0, 20.0, 1.0).unwrap();
+            let mut session = open(&page, 40.0, 20.0, 1.0);
             session.set_controls(Controls { animates: false, ..Controls::default() }).unwrap();
             let time = now();
             session.update(time).unwrap();
@@ -905,11 +958,16 @@ fn knob(hand: &mut Hand, on: bool, mirrored: bool) -> ([i32; 4], f64) {
 fn a_switch_turned_in_any_way_looks_like_one_that_opened_so() {
     let page = |on: bool, more: &str| {
         format!(
-            "state on = {on}\non flip() {{ on = !on }}\nToggle(isOn: $on){more}.padding(10).frame(width: 60, height: 40).background(\"#f3f3f3\")"
+            "component Page {{
+    state on = {on}
+    public func flip() {{ on = !on }}
+
+    Toggle($on){more}.padding(10).frame(width: 60, height: 40).background(#f3f3f3)
+}}"
         )
     };
-    let open = |on: bool, more: &str, animates: bool| {
-        let mut session = Session::open(&page(on, more), 60.0, 40.0, 1.25).unwrap();
+    let switch = |on: bool, more: &str, animates: bool| {
+        let mut session = open(&page(on, more), 60.0, 40.0, 1.25);
         session.set_controls(Controls { animates, ..Controls::default() }).unwrap();
         let time = now();
         session.update(time).unwrap();
@@ -926,9 +984,9 @@ fn a_switch_turned_in_any_way_looks_like_one_that_opened_so() {
         .flat_map(|animates| [false, true].map(|on| (animates, on)))
         .flat_map(|(animates, on)| ways.map(|way| (animates, on, way)))
     {
-        let more = if way == "disabled" { ".disabled(true)" } else { "" };
-        let mut hand = open(on, more, animates);
-        let mut fresh = open(on == ["hover", "cancel"].contains(&way), more, false);
+        let more = if way == "disabled" { ".disabled()" } else { "" };
+        let mut hand = switch(on, more, animates);
+        let mut fresh = switch(on == ["hover", "cancel"].contains(&way), more, false);
         match way {
             "event" | "disabled" => {
                 hand.session.send("flip", &[]).unwrap();
@@ -983,8 +1041,8 @@ fn a_check_mark_covers_as_much_as_xamls_and_stands_in_its_place() {
     for (mixed, scale, (covers, across, stands)) in
         xaml.iter().flat_map(|(scale, [mark, dash])| [(false, *scale, *mark), (true, *scale, *dash)])
     {
-        let page = format!("CheckBox(value: true, mixed: {mixed}).frame(width: 20, height: 20)");
-        let mut session = Session::open(&page, 20.0, 20.0, scale).unwrap();
+        let page = format!("component Page {{ CheckBox(true, mixed: {mixed}).frame(width: 20, height: 20) }}");
+        let mut session = open(&page, 20.0, 20.0, scale);
         session.set_controls(Controls::default()).unwrap();
         session.update(1.0).unwrap();
         let picture = session.capture().unwrap();
@@ -1045,7 +1103,7 @@ fn a_progress_bar_is_as_long_as_its_value() {
 
 #[test]
 fn controls_are_mirrored_from_right_to_left() {
-    let page = PAGE.replace(".padding(10)", ".padding(10).layoutDirection(.rightToLeft)");
+    let page = PAGE.replace(".padding(10)", ".padding(10).direction(.rightToLeft)");
     let mut hand = Hand::over(&page, LOOM_POINTER_MOUSE, Controls::default());
     assert!(hand.blue(WIDTH - 10.0 - 50.0, SLIDER));
     assert!(!hand.blue(WIDTH - 10.0 - 218.0 + 50.0, SLIDER));
@@ -1059,11 +1117,21 @@ fn controls_are_mirrored_from_right_to_left() {
 
 #[test]
 fn a_segment_stays_lit_under_a_pointer_that_rests_while_it_turns() {
-    let source = r##"state turned = false
-on turn() { turned = !turned }
-Segments(titles: ["One", "Two", "Three"], selected: 1).frame(width: 240).padding(30)
-    .frame(width: 300, height: 200, alignment: .topLeading).background("#ffffff").layoutDirection(turned ? .rightToLeft : .leftToRight)
-"##;
+    let source = r#"component Page {
+    state turned = false
+    public func turn() { turned = !turned }
+
+    Segments(1) {
+        Option(0) { Text("One") }
+        Option(1) { Text("Two") }
+        Option(2) { Text("Three") }
+    }
+    .padding(30)
+    .frame(width: 300, height: 200)
+    .align(.topLeading)
+    .background(#ffffff)
+    .direction(turned ? .rightToLeft : .leftToRight)
+}"#;
     let turned = |hand: &mut Hand| {
         hand.session.send("turn", &[]).unwrap();
         hand.session.update(hand.time).unwrap();
@@ -1081,14 +1149,21 @@ Segments(titles: ["One", "Two", "Three"], selected: 1).frame(width: 240).padding
 
 #[test]
 fn each_control_follows_the_direction_of_its_own_part() {
-    let source = r##"state turned = false
-VStack(spacing: 0, alignment: .leading) {
-    Slider(0.25).frame(width: 200, height: 40).onChange { emit("one", newValue) }
-    Slider(0.25).frame(width: 200, height: 40).layoutDirection(turned ? .leftToRight : .rightToLeft).onChange { emit("two", newValue) }
-    Text("turn").frame(width: 200, height: 40).onTap { turned = true }
-    Spacer()
-}.frame(width: 300, height: 200, alignment: .topLeading)
-"##;
+    let source = r#"component Page {
+    event one(now: number)
+    event two(now: number)
+    state turned = false
+
+    VStack {
+        Slider(0.25).frame(width: 200, height: 40).onChange { now => emit one(now) }
+        Slider(0.25)
+            .frame(width: 200, height: 40)
+            .direction(turned ? .leftToRight : .rightToLeft)
+            .onChange { now => emit two(now) }
+        Text("turn").frame(width: 200, height: 40).onTap { turned = true }
+        Spacer()
+    }.frame(width: 300, height: 200)
+}"#;
     let mut hand = Hand::over(source, LOOM_POINTER_MOUSE, Controls::default());
     assert!(hand.blue(20.0, 20.0) && !hand.blue(180.0, 20.0));
     assert!(!hand.blue(20.0, 60.0) && hand.blue(180.0, 60.0));
@@ -1102,8 +1177,13 @@ VStack(spacing: 0, alignment: .leading) {
 fn a_title_without_letters_reads_in_its_controls_direction() {
     let first_glyph = |direction: &str, from: usize, to: usize| {
         let source = format!(
-            "VStack {{ ComboBox(titles: [\"88!\"], selected: 0).frame(width: 240) }}\
-            .frame(width: 300, height: 200, alignment: .topLeading).background(\"#ffffff\").layoutDirection(.{direction})\n"
+            "component Page {{
+    VStack {{ ComboBox(0) {{ Option(0) {{ Text(\"88!\") }} }}.frame(width: 240) }}
+        .justify(.center)
+        .frame(width: 300, height: 200)
+        .background(#ffffff)
+        .direction(.{direction})
+}}"
         );
         let mut hand = Hand::over(&source, LOOM_POINTER_MOUSE, Controls::default());
         let picture = hand.session.capture().unwrap();
@@ -1118,14 +1198,17 @@ fn a_title_without_letters_reads_in_its_controls_direction() {
 
 #[test]
 fn a_finger_on_a_slider_still_scrolls_the_list() {
-    let source = r##"ScrollView {
-    List(spacing: 0) {
-        for n in range(50) key n {
-            Slider(0.5).frame(width: 200, height: 60).onChange { emit("level", newValue) }
+    let source = r"component Page {
+    event level(now: number)
+
+    ScrollView {
+        List {
+            for n in range(50) {
+                Slider(0.5).frame(width: 200, height: 60).onChange { now => emit level(now) }
+            }
         }
     }
-}
-"##;
+}";
     let mut hand = Hand::over(source, LOOM_POINTER_TOUCH, Controls::default());
     let flags = hand.send(LOOM_POINTER_DOWN, 60.0, 90.0);
     assert!(flags & LOOM_POINTER_USED != 0 && flags & LOOM_POINTER_KEEPS_ACROSS != 0);
@@ -1146,14 +1229,16 @@ fn a_finger_on_a_slider_asks_for_the_keyboard_once_it_drags() {
 
 #[test]
 fn a_value_is_moved_by_the_page() {
-    let source = r##"state level = 0
-VStack(spacing: 0, alignment: .leading) {
-    Progress(value: level).frame(width: 200, height: 20)
-    Rectangle().fill("#2080f0").frame(width: 200 * level, height: 20)
-    Text("go").frame(width: 200, height: 40).onTap { withAnimation(1) { level = 1 } }
-    Spacer()
-}.frame(width: 300, height: 200, alignment: .topLeading)
-"##;
+    let source = r#"component Page {
+    state level: number = 0
+
+    VStack {
+        Progress(level).frame(width: 200, height: 20)
+        Rectangle().fill(#2080f0).frame(width: 200 * level, height: 20)
+        Text("go").frame(width: 200, height: 40).onTap { withAnimation(.ease(1)) { level = 1 } }
+        Spacer()
+    }.frame(width: 300, height: 200)
+}"#;
     let mut hand = Hand::over(source, LOOM_POINTER_MOUSE, Controls::default());
     hand.click(50.0, 50.0);
     let start = hand.time;
@@ -1170,14 +1255,16 @@ VStack(spacing: 0, alignment: .leading) {
 
 #[test]
 fn a_bar_set_when_its_animation_is_over_does_not_go_back_to_where_that_began() {
-    let source = r##"state level = 0.1
-VStack(spacing: 0, alignment: .leading) {
-    Progress(value: level).frame(width: 200, height: 20)
-    Text("go").frame(width: 200, height: 40).onTap { withAnimation(1) { level = 0.9 } }
-    Text("set").frame(width: 200, height: 40).onTap { level = 0.5 }
-    Spacer()
-}.frame(width: 300, height: 200, alignment: .topLeading)
-"##;
+    let source = r#"component Page {
+    state level = 0.1
+
+    VStack {
+        Progress(level).frame(width: 200, height: 20)
+        Text("go").frame(width: 200, height: 40).onTap { withAnimation(.ease(1)) { level = 0.9 } }
+        Text("set").frame(width: 200, height: 40).onTap { level = 0.5 }
+        Spacer()
+    }.frame(width: 300, height: 200)
+}"#;
     let look = Controls { animates: true, ..Controls::default() };
     let mut hand = Hand::over(source, LOOM_POINTER_MOUSE, look);
     hand.session.pace(0.01).unwrap();
@@ -1193,13 +1280,22 @@ VStack(spacing: 0, alignment: .leading) {
 
 #[test]
 fn pictures_go_with_their_items() {
-    let source = r##"state shown = true
-VStack(spacing: 0, alignment: .leading) {
-    Text("go").frame(width: 200, height: 40).onTap { shown = !shown }
-    if shown { Segments(titles: ["One", "Two"], selected: 0) Toggle(value: true) Spinner() }
-    Spacer()
-}.frame(width: 300, height: 200, alignment: .topLeading)
-"##;
+    let source = r#"component Page {
+    state shown = true
+
+    VStack {
+        Text("go").frame(width: 200, height: 40).onTap { shown = !shown }
+        if shown {
+            Segments(0) {
+                Option(0) { Text("One") }
+                Option(1) { Text("Two") }
+            }
+            Toggle(true)
+            Spinner()
+        }
+        Spacer()
+    }.frame(width: 300, height: 200)
+}"#;
     let mut hand = Hand::over(source, LOOM_POINTER_MOUSE, Controls::default());
     let before = hand.session.visual_count();
     hand.click(50.0, 20.0);
@@ -1210,16 +1306,25 @@ VStack(spacing: 0, alignment: .leading) {
 
 #[test]
 fn a_switch_is_pressed_where_its_row_moved_to() {
-    let source = r##"state on = false
-state moved = false
-state turned = false
-VStack(spacing: 0, alignment: .leading) {
-    HStack { Toggle(isOn: $on).onChange { emit("on", newValue) } }.offset(x: moved ? 150 : 0).rotation(turned ? 90 : 0)
-    Text("move").frame(width: 200, height: 40).onTap { withAnimation(0.1) { moved = true } }
-    Text("turn").frame(width: 200, height: 40).onTap { withAnimation(0.1) { turned = true } }
-    Spacer()
-}.frame(width: 300, height: 200, alignment: .topLeading)
-"##;
+    let source = r#"component Page {
+    event on(now: bool)
+    state on = false
+    state moved = false
+    state turned = false
+
+    VStack {
+        HStack(spacing: 8) { Toggle($on).onChange { now => emit on(now) } }
+            .offset(x: moved ? 150 : 0)
+            .rotation(turned ? 90 : 0)
+        Text("move")
+            .frame(width: 200, height: 40)
+            .onTap { withAnimation(.ease(0.1)) { moved = true } }
+        Text("turn")
+            .frame(width: 200, height: 40)
+            .onTap { withAnimation(.ease(0.1)) { turned = true } }
+        Spacer()
+    }.frame(width: 300, height: 200)
+}"#;
     let mut hand = Hand::over(source, LOOM_POINTER_MOUSE, Controls::default());
     hand.click(50.0, 40.0);
     hand.time += 1.0;
@@ -1240,16 +1345,28 @@ fn a_new_scale_and_a_new_renderer_draw_the_same() {
     assert_eq!(hand.session.capture().unwrap().pixels(), before);
 }
 
-const PADDED: &str = r##"state on = false
-state level = 0
-state tab = 0
-VStack(spacing: 0, alignment: .leading) {
-    Toggle(isOn: $on).padding(top: 10, leading: 100).background("#eeeeee").onChange { emit("on", newValue) }
-    Slider(value: $level).padding(h: 40, v: 8).frame(width: 298).background("#dddddd").onChange { emit("level", newValue) }
-    Segments(titles: ["One", "Two"], binding: $tab).padding(leading: 100).frame(width: 300).onChange { emit("tab", newValue) }
-    Spacer()
-}.frame(width: 300, height: 200, alignment: .topLeading)
-"##;
+const PADDED: &str = r#"component Page {
+    event on(now: bool)
+    event level(now: number)
+    event tab(now: int)
+    state on = false
+    state level: number = 0
+    state tab = 0
+
+    VStack {
+        Toggle($on).padding(top: 10, leading: 100).background(#eee).onChange { now => emit on(now) }
+        Slider($level)
+            .padding(h: 40, v: 8)
+            .frame(width: 298)
+            .background(#ddd)
+            .onChange { now => emit level(now) }
+        Segments($tab) {
+            Option(0) { Text("One") }
+            Option(1) { Text("Two") }
+        }.padding(leading: 100).frame(width: 300).onChange { now => emit tab(now) }
+        Spacer()
+    }.frame(width: 300, height: 200)
+}"#;
 
 #[test]
 fn a_control_goes_inside_its_padding() {
@@ -1265,12 +1382,19 @@ fn a_control_goes_inside_its_padding() {
 
 #[test]
 fn a_title_is_in_the_theme_s_font_as_a_text_is() {
-    let source = r##"VStack(spacing: 0, alignment: .leading) {
-    HStack(spacing: 0) { ComboBox(titles: ["iiiiiiiiiiiiiiiiiiii"], selected: 0) Rect().fill("#ff0000").frame(width: 8, height: 32) }
-    Text("iiiiiiiiiiiiiiiiiiii").foreground("#000000").padding(leading: 12).frame(width: 300, height: 40, alignment: .leading)
-    Spacer()
-}.frame(width: 300, height: 200, alignment: .topLeading).background("#ffffff")
-"##;
+    let source = r#"component Page {
+    VStack {
+        HStack {
+            ComboBox(0) { Option(0) { Text("iiiiiiiiiiiiiiiiiiii") } }
+            Rectangle().fill(#ff0000).frame(width: 8, height: 32)
+        }
+        Text("iiiiiiiiiiiiiiiiiiii")
+            .foreground(#000)
+            .padding(leading: 12)
+            .frame(width: 300, height: 40)
+        Spacer()
+    }.frame(width: 300, height: 200).background(#ffffff)
+}"#;
     let mut session = Hand::over(source, LOOM_POINTER_MOUSE, Controls::default()).session;
     let look = |session: &mut Session| {
         session.update(now()).unwrap();
@@ -1298,13 +1422,22 @@ fn a_title_is_in_the_theme_s_font_as_a_text_is() {
 
 #[test]
 fn a_combo_box_shows_the_title_chosen() {
-    let source = r##"state chosen = 0
-VStack(spacing: 0, alignment: .leading) {
-    ComboBox(titles: ["|", "MMMMMM"], selected: $chosen).frame(width: 240)
-    Text("turn").frame(width: 200, height: 40).onTap { chosen = 1 emit("chosen", chosen) }
-    Spacer()
-}.frame(width: 300, height: 200, alignment: .topLeading).background("#ffffff")
-"##;
+    let source = r#"component Page {
+    event chosen(chosen: int)
+    state chosen = 0
+
+    VStack {
+        ComboBox(chosen) {
+            Option(0) { Text("|") }
+            Option(1) { Text("MMMMMM") }
+        }.frame(width: 240)
+        Text("turn").frame(width: 200, height: 40).onTap {
+            chosen = 1
+            emit chosen(chosen)
+        }
+        Spacer()
+    }.frame(width: 300, height: 200).background(#ffffff)
+}"#;
     let mut hand = Hand::over(source, LOOM_POINTER_MOUSE, Controls::default());
     let inked = |hand: &mut Hand| {
         let picture = hand.session.capture().unwrap();
