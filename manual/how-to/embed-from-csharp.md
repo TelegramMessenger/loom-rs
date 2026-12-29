@@ -187,7 +187,7 @@ presenter.Open(new SettingsLoom(viewModel));
 
 - **Make one `LoomWindow` for each window of the app**, and give it to every presenter in that window. Its pages are updated together, once a frame. Dispose it when the window closes.
 - `new LoomPresenter()` makes a `LoomWindow` of its own. That is for an app with a single page.
-- `presenter.Element` is the XAML `Panel` to put into the tree. In a `StackPanel` or a `ScrollViewer` it is as high as the page's content. With a fixed size, the page takes all of it.
+- `presenter.Element` is the XAML `Panel` to put into the tree. In a `StackPanel` or a `ScrollViewer` it is as high as the page's content, but a list in it is at most as high as the window. `presenter.Largest` sets another limit. With a fixed size, the page takes all of it.
 - `Open` shows a page and closes the one before, also from inside a click on it. `Close` closes it. **Close or dispose every presenter**: an open page stays in memory until then.
 - For the keyboard focus, wait for `presenter.Element.Loaded`. Then find what to focus with `FocusManager.FindFirstFocusableElement(presenter.Element)`, and call `Focus` on it.
 - `ScrollPosition` and `ScrollTo` read and set how far the page's first list is scrolled. Call `ScrollTo` after `Open`. `Scroll` is a property set whose `Translation` follows the list on the compositor, as `GetScrollViewerManipulationPropertySet` does for a `ScrollViewer`.

@@ -59,6 +59,7 @@
     <None Include="Pages\facts.loom" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Pages\fields.loom" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Pages\fitting.loom" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Pages\long.loom" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Pages\flying.loom" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Pages\glide.loom" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Pages\lists.loom" CopyToOutputDirectory="PreserveNewest" />

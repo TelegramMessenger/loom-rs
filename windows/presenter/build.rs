@@ -31,7 +31,7 @@ const SOURCES: [&str; 13] = [
     "Materials.cpp",
 ];
 
-const EXPORTS: [&str; 24] = [
+const EXPORTS: [&str; 25] = [
     "loom_presenter_error",
     "loom_presenter_fonts",
     "loom_presenter_window_create",
@@ -52,6 +52,7 @@ const EXPORTS: [&str; 24] = [
     "loom_presenter_scroll",
     "loom_presenter_scrolled",
     "loom_presenter_scroll_to",
+    "loom_presenter_largest",
     "loom_presenter_close",
     "loom_presenter_spoken",
     "loom_presenter_pretend_pointer",

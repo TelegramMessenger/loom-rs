@@ -201,6 +201,10 @@ namespace Loom
 
         [LibraryImport(Library)]
         [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+        public static partial LoomStatus loom_presenter_largest(nint presenter, double width, double height);
+
+        [LibraryImport(Library)]
+        [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
         public static partial void loom_presenter_close(nint presenter);
     }
 }

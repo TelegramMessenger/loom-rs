@@ -66,6 +66,7 @@ namespace loom
         winrt::UIComposition::CompositionPropertySet const& Scroll() const;
         double Scrolled() const;
         void ScrollTo(double position);
+        LoomStatus Limit(LoomPoint largest);
         void Ring(bool shows);
 
         winrt::Windows::Foundation::Size Measure(winrt::Windows::Foundation::Size available);
@@ -118,6 +119,8 @@ namespace loom
         void WatchEffects();
         void EffectsChanged();
         double ScaleNow() const;
+        winrt::Windows::Foundation::Size RoomNow() const;
+        void Limits();
         void Resize(double width, double height);
         LoomPoint Fit(double width, double height);
         void Follow();
@@ -280,11 +283,13 @@ namespace loom
         {
             double width = NAN;
             double height = NAN;
+            winrt::Windows::Foundation::Size room{};
             LoomPoint size{};
         };
 
         LoomPoint m_natural{};
         Fitted m_fit;
+        LoomPoint m_largest{};
         winrt::event_token m_laid{};
         uint32_t m_held = 0;
         LoomFocus m_enters = LOOM_FOCUS_NONE;

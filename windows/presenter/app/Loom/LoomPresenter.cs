@@ -5,6 +5,7 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using Microsoft.UI.Composition;
 using Microsoft.UI.Xaml.Controls;
+using Windows.Foundation;
 
 namespace Loom
 {
@@ -24,6 +25,7 @@ namespace Loom
     public sealed unsafe partial class LoomPresenter : IDisposable
     {
         private LoomView? _view;
+        private Size _largest;
 
         public LoomPresenter() : this(LoomContext.Shared.Around ?? new LoomWindow())
         {
@@ -62,6 +64,20 @@ namespace Loom
         public double ScrollPosition => LoomNative.loom_presenter_scrolled(Handle);
 
         public void ScrollTo(double position) => LoomNative.loom_presenter_scroll_to(Handle, position);
+
+        public Size Largest
+        {
+            get => _largest;
+            set
+            {
+                if (LoomNative.loom_presenter_largest(Handle, value.Width, value.Height) != LoomStatus.Ok)
+                {
+                    throw new ArgumentOutOfRangeException(nameof(value), "The largest size isn't a size.");
+                }
+
+                _largest = value;
+            }
+        }
 
         public void Open(LoomView view)
         {

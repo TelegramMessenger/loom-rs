@@ -26,6 +26,11 @@ namespace loom
             return double(counter.QuadPart) / double(frequency.QuadPart);
         }
 
+        bool Same(LoomPoint a, LoomPoint b)
+        {
+            return a.x == b.x && a.y == b.y;
+        }
+
         bool Reads()
         {
             BOOL speaks = FALSE;
@@ -53,7 +58,8 @@ namespace loom
     }
 
     WindowPart::WindowPart(std::shared_ptr<ContextPart> context, LoomRootSettings const& settings) :
-        m_context(std::move(context)), m_settings(settings), m_speaks(settings.screen_reader)
+        m_context(std::move(context)), m_settings(settings), m_speaks(settings.screen_reader), m_given(settings.largest),
+        m_largest(settings.largest)
     {
         m_settings.scale = m_scale;
         if (m_settings.drag_distance <= 0)
@@ -384,14 +390,29 @@ namespace loom
         return true;
     }
 
+    void WindowPart::Limit(LoomPoint room)
+    {
+        LoomPoint largest{ m_given.x > 0 ? m_given.x : room.x, m_given.y > 0 ? m_given.y : room.y };
+        if (Same(largest, m_largest))
+        {
+            return;
+        }
+        m_largest = largest;
+        if (!m_context->IsBusy())
+        {
+            Settle();
+        }
+    }
+
     void WindowPart::Settle()
     {
-        if (m_scale == m_settings.scale && !m_due)
+        if (m_scale == m_settings.scale && Same(m_largest, m_settings.largest) && !m_due)
         {
             return;
         }
         m_due = false;
         m_settings.scale = m_scale;
+        m_settings.largest = m_largest;
         loom_root_settings(m_context->Handle(), m_root, &m_settings);
         if (m_renderer)
         {

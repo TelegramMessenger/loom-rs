@@ -309,6 +309,11 @@ extern "C"
         });
     }
 
+    LoomStatus loom_presenter_largest(LoomPresenter* presenter, double width, double height)
+    {
+        return Guarded([&] { return Of(presenter).Limit({ width, height }); });
+    }
+
     void loom_presenter_close(LoomPresenter* presenter)
     {
         Guarded([&] {

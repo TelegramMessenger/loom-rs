@@ -52,6 +52,11 @@ namespace loom
             return loom_port_resize(m_context, m_port, width, height);
         }
 
+        LoomStatus Largest(LoomPoint size) const
+        {
+            return loom_port_largest(m_context, m_port, size.x, size.y);
+        }
+
         LoomStatus Measure(double now, double utc, LoomPoint& size) const
         {
             return loom_port_measure(m_context, m_port, now, utc, &size);

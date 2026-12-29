@@ -160,6 +160,111 @@ namespace Loom
             var (whole, plain) = Ui(() => (Wished(page, new LoomTextSize(120, 40) { Baseline = 15, LastBaseline = 35, Lines = 2, LineEnd = 64 }), Wished(page, new LoomTextSize(30, 20))));
             Right("the engine gets all of a text's size that the app gives", whole == "120 x 40, 15 and 35, 2 lines to 64", whole);
             Right("and none of it for what has no text", plain == "30 x 20, 0 and 0, 0 lines to 0", plain);
+            LongLists();
+        }
+
+        private void LongLists()
+        {
+            const int Closed = 5;
+            var page = Ui(() => LoomPage.Compile("Pages/long.loom"));
+            var (fits, sized) = (new LoomPresenter[2], (LoomPresenter)null);
+            StackPanel stack = null;
+            var updates = 0;
+            LoomPresenter Made(TestView view, Panel into)
+            {
+                var presenter = new LoomPresenter(_window.Loom);
+                presenter.Theme(false, Views.Look.Colors(false), Views.Look.Fonts);
+                presenter.Open(view);
+                into.Children.Add(presenter.Element);
+                return presenter;
+            }
+
+            double Window() => _window.Root.XamlRoot.Size.Height;
+            string Heights() => Ui(() => $"{string.Join(" and ", fits.Select(x => $"{Drawn(x)} of {x.Element.ActualHeight}"))} in a window of {Window()}");
+            void Are(string what, Func<double> first, Func<double> second) => Right(what,
+                Comes(() => Ui(() => fits.All(Fits) && Math.Abs(fits[0].Element.ActualHeight - first()) < 1 && Math.Abs(fits[1].Element.ActualHeight - second()) < 1)), Heights());
+
+            Ui(() =>
+            {
+                _window.Resize(700, 700);
+                stack = new StackPanel { Width = 300, HorizontalAlignment = HorizontalAlignment.Left };
+                _window.Put(stack);
+                fits[0] = Made(new TestView(page, null), stack);
+                fits[1] = Made(new TestView(page, null), stack);
+            });
+            Are("a short list in a page without a height is as high as its rows", () => 60, () => 60);
+            Ui(() => ((TestView)fits[0].View).Give("rows", 5000));
+            Are("a long one is as high as the window", Window, () => 60);
+            Ui(() => ((TestView)fits[1].View).Give("rows", 5000));
+            Are("and so is another", Window, Window);
+            var before = Ui(Window);
+            Ui(() => _window.Resize(700, 500));
+            Right("the window gets lower", Comes(() => Ui(Window) < before - 100), $"{Ui(Window)}, and {before} before");
+            Are("and both lists with it", Window, Window);
+            Ui(() => _window.Resize(700, 800));
+            Right("the window gets higher", Comes(() => Ui(Window) > before), $"{Ui(Window)}, and {before} before");
+            Are("and both lists with it again", Window, Window);
+            Ui(() => fits[1].Largest = new Windows.Foundation.Size(0, 200));
+            Are("the app limits one of them", Window, () => 200);
+            Ui(() => { fits[1].Close(); fits[1].Open(new TestView(page, null)); ((TestView)fits[1].View).Give("rows", 5000); });
+            Are("also for the page that it opens there next", Window, () => 200);
+            Ui(() => fits[1].Largest = default);
+            Are("and takes the limit back", Window, Window);
+            Right("a limit below zero is refused", Ui(() =>
+            {
+                try
+                {
+                    fits[1].Largest = new Windows.Foundation.Size(0, double.NaN);
+                    return false;
+                }
+                catch (ArgumentException)
+                {
+                    return true;
+                }
+            }), "it isn't");
+
+            var ages = new List<WeakReference>();
+            Ui(() =>
+            {
+                fits[0].Dispose();
+                fits[1].Dispose();
+                stack.Children.Clear();
+                stack.Height = 200;
+                var place = new Grid { Height = 200 };
+                stack.Children.Add(place);
+                sized = Made(new TestView(page, null) { Starting = view => updates++ }, place);
+                ((TestView)sized.View).Give("rows", 5000);
+            });
+            Thread.Sleep(500);
+            var updated = Ui(() => updates);
+            for (int i = 0; i < 10; i++)
+            {
+                Ui(() => _window.Resize(700, 500 + i * 20));
+                Thread.Sleep(50);
+            }
+
+            Right("a page with a height of its own does nothing for the window's", Ui(() => updates) == updated && updated > 0, $"{Ui(() => updates) - updated} updates after {updated}");
+            Ui(() => { sized.Dispose(); stack.Children.Clear(); });
+
+            for (int i = 0; i < Closed; i++)
+            {
+                Ui(() =>
+                {
+                    var presenter = Made(new TestView(page, null), stack);
+                    ((TestView)presenter.View).Give("rows", 5000);
+                    ages.Add(new WeakReference(presenter));
+                });
+                Thread.Sleep(50);
+                Ui(() => _window.Resize(700, 500 + i * 20));
+                Thread.Sleep(100);
+                Ui(() => { ((LoomPresenter)ages[^1].Target).Dispose(); stack.Children.Clear(); });
+            }
+
+            Right("closed pages are freed", Comes(() =>
+            {
+                Ui(() => { GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect(); });
+                return ages.Count(x => x.IsAlive) <= 1;
+            }), $"{ages.Count(x => x.IsAlive)} of {Closed} live");
         }
 
         private unsafe string Wished(LoomPage page, LoomTextSize wishes)

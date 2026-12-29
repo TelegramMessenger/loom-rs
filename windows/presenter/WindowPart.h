@@ -83,6 +83,7 @@ namespace loom
 
         bool Speak(Presenter const& asks);
         bool Rescale(double scale);
+        void Limit(LoomPoint room);
         void Enlarged();
         void Renewed();
 
@@ -133,6 +134,8 @@ namespace loom
         bool m_speaks;
         static constexpr int MostLaid = 8;
 
+        LoomPoint m_given;
+        LoomPoint m_largest;
         double m_scale = 1;
         int m_laid = 0;
         bool m_due = false;

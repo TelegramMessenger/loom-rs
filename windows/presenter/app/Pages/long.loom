@@ -1,0 +1,8 @@
+// converted
+component Long(rows: int = 3) {
+    List {
+        for n in range(rows) key n {
+            Text("row \(n)").frame(width: 120, height: 20)
+        }
+    }
+}

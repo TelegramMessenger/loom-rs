@@ -236,6 +236,10 @@ namespace loom
         m_engine = { Context().Handle(), port };
         Context().Add(*this, port);
         Window().Add(*this);
+        if (m_largest.x > 0 || m_largest.y > 0)
+        {
+            Do([](Presenter& page) { page.Limits(); });
+        }
         ++m_opened;
         m_failed = false;
         m_told.clear();
@@ -583,6 +587,10 @@ namespace loom
                 {
                     m_place = PlaceOf(Host());
                 }
+                if (m_engine && (m_fits_across || m_fits_down) && RoomNow() != m_fit.room)
+                {
+                    Host().InvalidateMeasure();
+                }
             });
         }
     }
@@ -624,6 +632,33 @@ namespace loom
     {
         auto root = Host().XamlRoot();
         return root && root.RasterizationScale() > 0 ? root.RasterizationScale() : Window().Scale();
+    }
+
+    winrt::Windows::Foundation::Size Presenter::RoomNow() const
+    {
+        auto root = Host().XamlRoot();
+        return root ? root.Size() : m_fit.room;
+    }
+
+    LoomStatus Presenter::Limit(LoomPoint largest)
+    {
+        if (!(largest.x >= 0 && largest.y >= 0 && std::isfinite(largest.x) && std::isfinite(largest.y)))
+        {
+            return LOOM_BAD_CALL;
+        }
+        m_largest = largest;
+        if (m_engine)
+        {
+            Do([](Presenter& page) { page.Limits(); });
+        }
+        return LOOM_OK;
+    }
+
+    void Presenter::Limits()
+    {
+        m_engine.Largest(m_largest);
+        m_fit.width = m_fit.height = NAN;
+        Host().InvalidateMeasure();
     }
 
     void Presenter::Entered()
@@ -740,8 +775,13 @@ namespace loom
 
     LoomPoint Presenter::Fit(double width, double height)
     {
+        auto room = RoomNow();
         Window().Rescale(ScaleNow());
-        bool fits = m_fit.width == width && m_fit.height == height;
+        if (Host().XamlRoot())
+        {
+            Window().Limit({ room.Width, room.Height });
+        }
+        bool fits = m_fit.width == width && m_fit.height == height && m_fit.room == room;
         if (!fits || Window().IsDirty() || !m_shows)
         {
             Follow();
@@ -759,7 +799,7 @@ namespace loom
         LoomPoint size{};
         if (m_engine.Measure(now, Clock::Utc(now), size) == LOOM_OK)
         {
-            m_fit = { width, height, size };
+            m_fit = { width, height, room, size };
         }
         Dirty();
         return m_fit.size;
@@ -1042,7 +1082,7 @@ namespace loom
         }
         else
         {
-            m_fit = { NAN, NAN, m_fit.size };
+            m_fit.width = m_fit.height = NAN;
         }
         if ((m_fits_across && m_natural.x != known.x) || (m_fits_down && m_natural.y != known.y))
         {

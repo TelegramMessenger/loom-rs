@@ -464,6 +464,7 @@ For XAML, the whole panel is one Tab stop (`TabFocusNavigation` is `Once`). `Pre
 
 - **With a finite size**, the page takes all of it. `Presenter::Arrange` passes the real size to the engine.
 - **With an infinite size in one direction**, as in a `StackPanel` or a `ScrollViewer`, the page takes the size of its content there. `Presenter::Measure` asks the engine for it with `loom_port_measure`, which runs no update, so XAML may ask as often as it likes, also from inside another page's `measure`. The update comes at the end of the layout, in `LayoutUpdated`: `WindowPart::Laid` updates all pages of the window that were measured, so their items are in the same picture as their size. It does so at most 8 times between two frames; what changes after that is drawn in the next one, so a page that changes with its own size can't repeat without an end. If an update in a frame changes the content's size, `Applies` calls `InvalidateMeasure`, and the measure that follows takes the size from that update.
+- **A list in such a page is at most as high as the window.** `Presenter::Fit` gives the size of the `XamlRoot` to `WindowPart::Limit` before it measures, and that goes into the root's settings as `largest`. XAML measures nothing again in a `StackPanel` when only the window's height changes, so the presenter asks for it, in the `EffectiveViewportChanged` that `TrackPlace` listens to. A page with a size of its own does none of this. An element inside a `ScrollViewer` doesn't listen, so there a list takes the window's new height with the next change of the page. `LoomPresenter.Largest` sets another limit for one element, and `largest` in the settings of `loom_presenter_window_create` one for a window.
 
 A new `RasterizationScale` arrives through `XamlRoot.Changed`, and `WindowRenderer::Rescale` draws the surfaces again.
 
@@ -606,6 +607,7 @@ An item with `.matchedGeometry` flies from one page of a window to another. The 
 | `loom_presenter_scroll` | The property set that follows the page's list. |
 | `loom_presenter_scrolled` | How far it is from the top, in points. |
 | `loom_presenter_scroll_to` | Puts it there. |
+| `loom_presenter_largest` | How large a list becomes at most in a page that takes the size of its content. 0 for the window's size. |
 | `loom_presenter_close` | Frees the page. |
 | `loom_presenter_spoken` | What the page last described to UI Automation, and its focused entry. For tests. |
 | `loom_presenter_pretend_pointer` | A press, a move, a release, a leave or the wheel, of the mouse, a finger or a pen, handed to the presenter's own handlers as if XAML had sent it. For tests. |
