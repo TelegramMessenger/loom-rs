@@ -3,8 +3,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use loom_compiler::libraries::Libraries;
-use loom_compiler::{Options, compile, next};
+use loom_compiler::next;
 use loom_page::host::NoHost;
 use loom_page::look::Theme;
 use loom_page::view::{Logic, View};
@@ -223,12 +222,9 @@ fn a_dropped_view_frees_everything() {
 
 #[test]
 fn a_dropped_benchmark_view_frees_everything() {
-    let libraries = Libraries::standard();
-    let options =
-        Options { prelude: None, libraries: &libraries, resolver: None, source_id: None, lints: false, pixels: false };
     let source =
         std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../tests/benchmarks/built.loom")).unwrap();
-    let document = compile(&source, &options).unwrap().document;
+    let document = next::compile(&source, &next::Options::default()).unwrap().document;
     let logic = Arc::new(Logic::prepare(&document));
     let round = || {
         let mut view = View::with_host(Arc::clone(&logic), document.clone(), Box::new(NoHost));

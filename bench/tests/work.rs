@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use loom_bench::folder;
-use loom_bench::scenario::{Counts, Ways, libraries, script, time};
+use loom_bench::scenario::{Counts, Ways, script, time};
 use loom_compiler::next;
 use loom_page::drawing::Kind;
 use loom_page::host::NoHost;
@@ -34,7 +34,6 @@ fn line(name: &str, work: Counts) -> String {
 #[test]
 fn every_benchmark_does_the_work_it_did() {
     let root = root();
-    let libraries = libraries(&root).unwrap();
     let mut all = scenarios(&folder(), "");
     all.extend(scenarios(&folder().join("opening"), "opening/"));
     all.extend(scenarios(&folder().join("keys"), "keys/"));
@@ -46,7 +45,7 @@ fn every_benchmark_does_the_work_it_did() {
     let mut counted = BTreeMap::new();
     for (name, path) in all {
         let script = script(&path).unwrap();
-        let outcome = time(&root, &libraries, &script, 0, Ways::default(), None).unwrap();
+        let outcome = time(&root, &script, 0, Ways::default(), None).unwrap();
         if let Some(check) = &script.check {
             assert_eq!(*check, outcome.check, "{name} ends in another state");
         }
@@ -71,11 +70,10 @@ fn every_benchmark_does_the_work_it_did() {
 #[test]
 fn a_button_of_one_message_costs_the_same_in_every_chat() {
     let root = root();
-    let libraries = libraries(&root).unwrap();
     for way in ["own", "given"] {
         let work = [20, 200, 2000].map(|rows| {
             let script = script(&folder().join(format!("one/{way}-{rows}.scenario"))).unwrap();
-            time(&root, &libraries, &script, 0, Ways::default(), None).unwrap().work
+            time(&root, &script, 0, Ways::default(), None).unwrap().work
         });
         assert!(work[0].described > 0, "{way}: nothing changed");
         assert_eq!([work[0]; 3], work, "{way}");

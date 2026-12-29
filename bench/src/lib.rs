@@ -7,8 +7,7 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use loom_compiler::dump::{fnv, value as print};
-use loom_compiler::libraries::Libraries;
-use loom_compiler::{Options, compile};
+use loom_compiler::next::{Options, compile};
 use loom_page::machine::{Machine, Program};
 use loom_page::{ActionOp, Document, NodeKind, PropKey, PropValue, Value, json, vm};
 
@@ -119,21 +118,12 @@ fn rows(document: &Document) -> Option<(usize, Vec<usize>)> {
 pub fn load(folder: &Path) -> Result<Vec<Benchmark>, String> {
     let list = fs::read_to_string(folder.join("benchmarks.json")).map_err(|e| e.to_string())?;
     let list = json::parse(&list).ok_or("benchmarks.json isn't JSON")?;
-    let libraries = Libraries::standard();
     let mut benchmarks = Vec::new();
     for entry in list.as_list().ok_or("benchmarks.json isn't a list")? {
         let name = text(entry, "name").ok_or("a benchmark has no name")?;
         let page = text(entry, "page").ok_or(format!("{name}: no page"))?;
         let source = fs::read_to_string(folder.join(&page)).map_err(|e| format!("{page}: {e}"))?;
-        let options = Options {
-            prelude: None,
-            libraries: &libraries,
-            resolver: None,
-            source_id: None,
-            lints: false,
-            pixels: false,
-        };
-        let document = compile(&source, &options).map_err(|e| format!("{page}: {e}"))?.document;
+        let document = compile(&source, &Options::default()).map_err(|e| format!("{page}: {e}"))?.document;
         let parts = field(entry, "parts").and_then(Value::as_int).unwrap_or(1);
         let setup = text(entry, "setup").map(|h| handler(&document, &h).map(|a| (a, parts))).transpose()?;
         let slot = |name: &str| document.state.iter().position(|s| &*s.name == name).ok_or(format!("no state {name}"));

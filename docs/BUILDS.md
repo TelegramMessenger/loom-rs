@@ -8,7 +8,7 @@ The engine is a plain Rust crate, `loom-engine` in `engine/`, with the functions
 
 Whether it ships inside that library or as a DLL of its own is up to each app. The builds here make both, so either works.
 
-The engine depends only on `loom-page`, in `page/`, and adds nothing else to either app. With the cargo feature `compiler` it also takes `loom-compiler`, so that `loom_page_compile` works during development, with a prelude, libraries and modules as `loom-compile` takes them; a release leaves it out.
+The engine depends only on `loom-page`, in `page/`, and adds nothing else to either app. With the cargo feature `compiler` it also takes `loom-compiler`, so that `loom_page_compile` works during development, with a prelude and modules as `loom-compile` takes them; a release leaves it out.
 
 On macOS and iOS, the combined library makes `loom_engine::Allocator` its global allocator, unless it already has one of its own:
 
@@ -24,41 +24,14 @@ Apple's allocator keeps the memory of a large block that grew in place after the
 Apps ship pages compiled. `loom-compile`, in `command/`, compiles them while an app builds:
 
 ```
-loom-compile [--library manifest.json]... [--prelude prelude.loom] [--root folder] [--pixels] [--dump] [--contract] [--out folder | -o page.loomp] page.loom...
+loom-compile [--prelude prelude.loom] [--root folder] [--component Name] [--dump] [--contract] [--out folder | -o page.loomp] page.loom...
 ```
 
-Without `-o`, each page is written next to its source as `.loomp`. A page may import modules from its own folder, or from `--root` and below. `--dump` prints the compiled page in the form the tests compare with Swift's. An error names the file, line and column, and shows the line with a caret under the column; the command then exits with 1, or with 2 for a wrong command line. `--out` writes the pages into a folder of their own, laid out as they are below `--root`.
+Without `-o`, each page is written next to its source as `.loomp`. A page may import modules from its own folder, or from `--root` and below. `--dump` prints the compiled page as text. An error names the file, line and column, and shows the line with a caret under the column; the command then exits with 1, or with 2 for a wrong command line. `--out` writes the pages into a folder of their own, laid out as they are below `--root`.
 
-### The contract
+The options, the errors and the exit codes are in [the manual's page on `loom-compile`](../manual-next/reference/loom-compile.md).
 
-`--contract` also writes `page.contract`, which says what the page needs from its app, so that an app's build can make code from it. It is JSON:
-
-| Field | What it has |
-| --- | --- |
-| `version` | 1 |
-| `page`, `title` | The page's full path, and its `title` |
-| `states` | `name`, `type`, and `changedByPage`: whether the page itself can change it, with an action, a `$binding` or a source |
-| `types` | Records with their `fields`, and enumerations with their `cases` |
-| `events` | Each name the page emits, with the types of its `arguments`. A name emitted with another number of arguments is listed again |
-| `handlers` | Each `on name(…)`, with the names of its `parameters` and their `types`. Loom has no types for them, so each gets that of the state it is assigned or appended to, or `"unknown"` |
-| `strings` | Each key given to `l10n`, `tr` or `plural`, with the number of its `arguments`. Keys that are only known while the page runs aren't listed |
-| `functions` | Each function of the app's libraries that the page calls: its `name`, its `kind` as the library's manifest has it, and the types of its `arguments`. A source also has the `state` it fills, whose type says what it must give. A function called with another number of arguments is listed again |
-| `libraries` | The app's libraries that the page or its modules import |
-| `modules` | The `path` of each module the page itself imports |
-
-A type is a name (`"int"`, `"string"`, `"Chat"`, `"record"` for one without a name, `"unknown"`), or `{"list": …}`, `{"optional": …}` or `{"dictionary": …}`. Everything has the `line` and `column` where it stands in the page; what comes from the prelude has those of the page's component that uses it. Where a state has no declared type, its first value says it, and `[]` is a list of `unknown`.
-
-Loom's own libraries, such as `format` and `scroll`, are in neither list. An app's library named `ui` is, with the functions that aren't Loom's.
-
-**Declare what a source gives.** Without a type, a state like this one is a `record`, and what is read from its rows is `unknown`:
-
-```
-type Emoji { id: int, icon: string }
-type Emojis { rows: [Emoji], empty: bool }
-state data: Emojis = ["rows": [], "empty": true] from emojiList.rows(8)
-```
-
-With one, the contract has every field, the events that send a row's values have their types, and a misspelled field doesn't compile.
+`--contract` also writes `page.contract`, which says what the page needs from its app, so that an app's build can make code from it. What is in it is in [the manual's page on the contract](../manual-next/reference/contract.md).
 
 ## What every change is checked on
 

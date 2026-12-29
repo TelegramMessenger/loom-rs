@@ -948,27 +948,7 @@ fn compile_page(what: &LoomCompile, page: *mut *mut LoomPage) -> LoomStatus {
     let (Some(source), Some(name), Some(prelude)) = (text(what.source), text(what.name), text(what.prelude)) else {
         return fail("the source, its name and the prelude must be UTF-8");
     };
-    if what.libraries.is_null() && what.library_count > 0 {
-        return fail("no libraries");
-    }
-    let listed: &[LoomString] = if what.library_count == 0 {
-        &[]
-    } else {
-        unsafe { core::slice::from_raw_parts(what.libraries, what.library_count) }
-    };
-    let mut libraries = Vec::with_capacity(listed.len());
-    for &library in listed {
-        let Some(library) = text(library) else { return fail("a library must be UTF-8") };
-        libraries.push(library);
-    }
-    let sources = page::Sources {
-        source,
-        name,
-        prelude,
-        libraries,
-        modules: what.module.is_some(),
-        pixels: what.flags & LOOM_COMPILE_PIXELS != 0,
-    };
+    let sources = page::Sources { source, name, prelude, modules: what.module.is_some() };
     let string = |s: &str| LoomString { data: s.as_ptr().cast(), size: s.len() };
     let mut module = |path: &str, from: &str| -> page::Found {
         let missing = || format!("no module {path}");

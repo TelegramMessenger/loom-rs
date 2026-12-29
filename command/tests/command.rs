@@ -166,8 +166,8 @@ fn two_pages_do_not_contradict_each_other_about_a_name() {
 }
 
 #[test]
-fn a_converted_page_gets_its_shared_file_and_its_component() {
-    let folder = folder("converted");
+fn a_page_gets_its_shared_file_and_its_component() {
+    let folder = folder("shared-and-component");
     let shared = folder.join("shared.loom");
     fs::write(&shared, "// converted\nlet = 1\n").unwrap();
     let page = folder.join("page.loom");
@@ -192,7 +192,4 @@ fn a_converted_page_gets_its_shared_file_and_its_component() {
     };
     assert_eq!(told("Text(greetings)\nText(greeting)\nTxt(greeting)\n"), ["3:6", "5:1"]);
     assert_eq!(told("Text(greeting 1)\nText(greeting)\nText(greeting 2)\n"), ["3:15", "5:15"]);
-    fs::write(&page, "Text(\"a\")\n").unwrap();
-    let (ok, _, stderr) = all(&page);
-    assert!(!ok && stderr.contains("--component needs a converted page"), "{stderr}");
 }

@@ -9,8 +9,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use loom_compiler::dump::{fnv, value};
-use loom_compiler::libraries::{Libraries, Library};
-use loom_compiler::{Options, compile};
+use loom_compiler::next::{Options, compile};
 use loom_engine::Drawn;
 use loom_page::drawing::{Content, Kind, Look, Text};
 use loom_page::host::{Format, Host};
@@ -530,41 +529,10 @@ impl Run {
     }
 }
 
-pub fn libraries(root: &Path) -> Result<Libraries, String> {
-    let mut libraries = Libraries::standard();
-    for folder in ["tests/compiler/libraries", "tests/runtime/libraries"] {
-        let mut manifests: Vec<PathBuf> = fs::read_dir(root.join(folder))
-            .map_err(|e| format!("{folder}: {e}"))?
-            .filter_map(|e| e.ok().map(|e| e.path()))
-            .filter(|p| p.extension().is_some_and(|x| x == "json"))
-            .collect();
-        manifests.sort();
-        for path in manifests {
-            let text = fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-            libraries.declare(Library::from_json(&text).map_err(|e| format!("{}: {e}", path.display()))?);
-        }
-    }
-    Ok(libraries)
-}
-
-pub fn time(
-    root: &Path,
-    libraries: &Libraries,
-    script: &Script,
-    rounds: usize,
-    ways: Ways,
-    texts: Texts,
-) -> Result<Outcome, String> {
+pub fn time(root: &Path, script: &Script, rounds: usize, ways: Ways, texts: Texts) -> Result<Outcome, String> {
     let Ways { still, reader, stepped, written, right_to_left } = ways;
     let source = fs::read_to_string(root.join(&script.page)).map_err(|e| format!("{}: {e}", script.page))?;
-    let options = Options {
-        prelude: None,
-        libraries,
-        resolver: None,
-        source_id: Some(&script.page),
-        lints: false,
-        pixels: false,
-    };
+    let options = Options { id: Some(&script.page), ..Options::default() };
     let mut document = compile(&source, &options).map_err(|e| format!("{}: {e}", script.page))?.document;
     if still {
         let kept =

@@ -36,13 +36,6 @@ fn allocations() -> usize {
     ALLOCATIONS.with(Cell::get)
 }
 
-const LIBRARY: &str = r#"{"name": "app", "functions": [
-    {"name": "app.ping", "parameters": ["n"], "optional": 0, "kind": "action", "access": "app", "summary": "x"},
-    {"name": "app.feed", "parameters": ["topic"], "optional": 0, "kind": "source", "access": "app", "summary": "x"},
-    {"name": "app.fetch", "parameters": ["id"], "optional": 0, "kind": "async", "access": "app", "summary": "x"},
-    {"name": "app.lookup", "parameters": ["n"], "optional": 0, "kind": "pure", "access": "app", "summary": "x"}
-]}"#;
-
 type Measuring = Rc<dyn Fn(LoomPort) -> f64>;
 
 #[derive(Default)]
@@ -264,13 +257,12 @@ fn compiled(source: &str, name: &str) -> *mut LoomPage {
 }
 
 fn compiled_as_it_is(source: &str, name: &str) -> *mut LoomPage {
-    let library = text(LIBRARY);
     let compile = LoomCompile {
         source: text(source),
         name: text(name),
         prelude: text(""),
-        libraries: &library,
-        library_count: 1,
+        libraries: ptr::null(),
+        library_count: 0,
         context: ptr::null_mut(),
         module: None,
         flags: 0,

@@ -2,8 +2,7 @@ use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use loom_compiler::libraries::Libraries;
-use loom_compiler::{Options, compile};
+use loom_compiler::next::{Options, compile};
 use loom_page::file;
 
 #[path = "../toolchain.rs"]
@@ -61,15 +60,7 @@ const EXPORTS: [&str; 24] = [
 
 fn page(source: &Path, output: &Path) {
     let text = fs::read_to_string(source).unwrap();
-    let libraries = Libraries::standard();
-    let options = Options {
-        prelude: None,
-        libraries: &libraries,
-        resolver: None,
-        source_id: Some("Choices.loom"),
-        lints: true,
-        pixels: false,
-    };
+    let options = Options { id: Some("Choices.loom"), lints: true, ..Options::default() };
     let compiled = compile(&text, &options).unwrap_or_else(|e| panic!("{}: {e}", source.display()));
     assert!(compiled.warnings.is_empty(), "{}: {:?}", source.display(), compiled.warnings);
     fs::write(output, file::write(&compiled.document)).unwrap();

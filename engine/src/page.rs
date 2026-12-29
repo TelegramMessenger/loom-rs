@@ -104,9 +104,7 @@ pub struct Sources {
     pub source: String,
     pub name: String,
     pub prelude: String,
-    pub libraries: Vec<String>,
     pub modules: bool,
-    pub pixels: bool,
 }
 
 #[cfg(feature = "compiler")]
@@ -159,22 +157,10 @@ fn work(
     ask: std::sync::mpsc::Sender<(String, String)>,
     answers: std::sync::mpsc::Receiver<Found>,
 ) -> Result<Vec<u8>, String> {
-    use loom_compiler::libraries::{Libraries, Library};
-    use loom_compiler::{CompileError, ModuleSource, Options, Prelude, compile};
+    use loom_compiler::next::{Options, compile};
+    use loom_compiler::{CompileError, ModuleSource};
 
-    let mut libraries = Libraries::standard();
-    for (k, library) in sources.libraries.iter().enumerate() {
-        if !library.trim().is_empty() {
-            libraries.declare(Library::from_json(library).map_err(|e| format!("library {k}: {e}"))?);
-        }
-    }
-    let prelude = match sources.prelude.trim() {
-        "" => None,
-        _ => Some(
-            Prelude::parse(&sources.prelude)
-                .map_err(|e| format!("the prelude:{}:{} {}", e.line, e.column, e.message))?,
-        ),
-    };
+    let shared = ModuleSource { id: String::new(), text: sources.prelude };
     let resolve = |path: &str, from: Option<&str>| -> Result<ModuleSource, String> {
         ask.send((path.to_owned(), from.unwrap_or("").to_owned())).map_err(|e| e.to_string())?;
         let (id, text) = answers.recv().map_err(|e| e.to_string())??;
@@ -182,12 +168,10 @@ fn work(
     };
     let name = (!sources.name.is_empty()).then_some(sources.name.as_str());
     let options = Options {
-        prelude: prelude.as_ref(),
-        libraries: &libraries,
+        shared: Some(&shared).filter(|shared| !shared.text.trim().is_empty()),
         resolver: if sources.modules { Some(&resolve) } else { None },
-        source_id: name,
-        lints: false,
-        pixels: sources.pixels,
+        id: name,
+        ..Options::default()
     };
     let compiled = compile(&sources.source, &options);
     let file_of = |e: &CompileError| if e.in_prelude { Some("the prelude".to_owned()) } else { e.file.clone() };

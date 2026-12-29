@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use loom_bench::scenario::{Texts, Ways, libraries, script, time};
+use loom_bench::scenario::{Texts, Ways, script, time};
 
 #[global_allocator]
 static ALLOCATOR: loom_engine::Allocator = loom_engine::Allocator;
@@ -138,13 +138,6 @@ fn main() -> ExitCode {
         return ExitCode::from(2);
     };
     let root = PathBuf::from(root);
-    let libraries = match libraries(&root) {
-        Ok(libraries) => libraries,
-        Err(error) => {
-            eprintln!("{error}");
-            return ExitCode::FAILURE;
-        }
-    };
     let mut status = ExitCode::SUCCESS;
     for path in paths.iter().map(PathBuf::from) {
         let name = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
@@ -160,8 +153,7 @@ fn main() -> ExitCode {
             }
             continue;
         }
-        let outcome =
-            script(&path).and_then(|s| time(&root, &libraries, &s, rounds.max(1), ways, texts.clone()).map(|t| (s, t)));
+        let outcome = script(&path).and_then(|s| time(&root, &s, rounds.max(1), ways, texts.clone()).map(|t| (s, t)));
         match outcome {
             Ok((script, outcome)) => {
                 let (check, work) = (outcome.check, outcome.work);

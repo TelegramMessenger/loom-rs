@@ -10,15 +10,6 @@ use loom_engine::*;
 
 mod older;
 
-const LIBRARY: &str = r#"{"name": "app", "functions": [
-    {"name": "app.ping", "parameters": ["n"], "optional": 0, "kind": "action", "access": "app", "summary": "x"},
-    {"name": "app.feed", "parameters": ["topic"], "optional": 0, "kind": "source", "access": "app", "summary": "x"},
-    {"name": "app.fetch", "parameters": ["id"], "optional": 0, "kind": "async", "access": "app", "summary": "x"},
-    {"name": "app.lookup", "parameters": ["n"], "optional": 0, "kind": "pure", "access": "app", "summary": "x"},
-    {"name": "app.forever", "parameters": ["n"], "optional": 0, "kind": "async", "access": "app", "summary": "x",
-     "timeout": null}
-], "modifiers": [{"name": "sheen", "parameters": ["color"], "optional": 1}]}"#;
-
 const WORDS: &str = r#"
 extern library app { func lookup(n: int) -> int }
 
@@ -225,14 +216,13 @@ fn app(context: &Cell<u32>, functions: &[LoomString]) -> LoomApp {
     }
 }
 
-unsafe fn from_source(source: &str, library: &str, page: &mut *mut LoomPage) -> LoomStatus {
-    let libraries = [text(library)];
+unsafe fn from_source(source: &str, page: &mut *mut LoomPage) -> LoomStatus {
     let compile = LoomCompile {
         source: text(source),
         name: text(""),
         prelude: text(""),
-        libraries: libraries.as_ptr(),
-        library_count: 1,
+        libraries: ptr::null(),
+        library_count: 0,
         context: ptr::null_mut(),
         module: None,
         flags: 0,
@@ -243,7 +233,7 @@ unsafe fn from_source(source: &str, library: &str, page: &mut *mut LoomPage) -> 
 fn compiled(source: &str) -> *mut LoomPage {
     let mut page = ptr::null_mut();
     let source = format!("// converted\n{source}");
-    assert_eq!(unsafe { from_source(&source, LIBRARY, &mut page) }, LOOM_OK, "{}", error());
+    assert_eq!(unsafe { from_source(&source, &mut page) }, LOOM_OK, "{}", error());
     page
 }
 

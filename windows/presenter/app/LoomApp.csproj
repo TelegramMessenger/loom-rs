@@ -42,8 +42,6 @@
     <LoomPage Include="Views\Materials.loom" />
     <LoomPage Include="Views\Faults.loom" />
     <LoomPage Include="Views\Around.loom" />
-    <LoomLibrary Include="Views\people.json" />
-    <LoomLibrary Include="Views\faults.json" />
   </ItemGroup>
   <ItemGroup>
     <None Include="$(LoomTarget)loom_presenter.dll" Link="loom_presenter.dll" CopyToOutputDirectory="PreserveNewest" />
