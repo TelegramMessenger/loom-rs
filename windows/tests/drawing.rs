@@ -1058,6 +1058,7 @@ const BELOW: (f64, f64) = (100.0, 81.0);
 fn fade_out(session: &mut Session, name: &str, scale: f64, failures: &mut Vec<String>) {
     let inside = (100.0, 74.0);
     session.update(NOW).unwrap();
+    check_with(session, name, compare_near, edge_tolerance(4), failures);
     let (mut last, still) = (darkness(session, BELOW, scale), darkness(session, inside, scale));
     session.set("on", &boolean(true)).unwrap();
     session.update(NOW + 1.0).unwrap();
