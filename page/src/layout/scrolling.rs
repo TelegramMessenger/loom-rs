@@ -629,11 +629,13 @@ impl Layout {
             let resting = at <= 0.5 || (shape.bottom && self.scrolls[k].held);
             self.scrolls[k].anchors = if resting { Anchors::default() } else { self.anchor(item, at) };
         }
-        let s = &mut self.scrolls[k];
         self.moves.retain(|m| m.item != item);
+        let s = &self.scrolls[k];
         if !shape.pager || s.page <= 0.0 {
             return Some((item, None));
         }
+        self.turn_goes_on(item);
+        let s = &self.scrolls[k];
         let page = (rest / s.page).round();
         let paged = if (rest - page * s.page).abs() <= 0.5 && rest != old_rest {
             let last = (self.page_count(item) - 1).max(0);

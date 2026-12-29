@@ -27,7 +27,7 @@ pub(super) fn in_order(measured: &[(u32, u64, f64)], from: usize, region: u32, r
 }
 
 impl Layout {
-    fn batch(&mut self, env: &mut Env, e: u32, p: Size) -> Option<Vec<Answer>> {
+    pub(super) fn batch(&mut self, env: &mut Env, e: u32, p: Size) -> Option<Vec<Answer>> {
         let mut sizes = mem::take(&mut self.sizes);
         sizes.clear();
         let mut waiting = false;
@@ -450,45 +450,5 @@ impl Layout {
         }
         let w = if inner.w.is_finite() { inner.w } else { self.at_most_the_room(e, x, self.widest(), Shape::broadest) };
         Some(Answer::of(w, if inner.h.is_finite() { inner.h } else { h }))
-    }
-
-    pub(super) fn pages(
-        &mut self,
-        env: &mut Env,
-        e: u32,
-        inner: Size,
-        place: bool,
-        origin: (f64, f64),
-    ) -> Option<Answer> {
-        let (mut w, mut h) = (inner.w, inner.h);
-        let region = self.pages_in(e);
-        if let Some(r) = region
-            && !place
-        {
-            self.regions[r].is_whole |= !w.is_finite() || !h.is_finite();
-        }
-        if !w.is_finite() || !h.is_finite() {
-            let sizes = self.batch(env, e, inner)?;
-            let most_w = sizes.iter().map(|a| a.w).fold(0.0, f64::max);
-            let most_h = sizes.iter().map(|a| a.h).fold(0.0, f64::max);
-            self.sizes = sizes;
-            if !w.is_finite() {
-                w = most_w;
-            }
-            if !h.is_finite() {
-                h = most_h;
-            }
-        }
-        if place {
-            for i in 0..self.count(e) {
-                let c = self.kid(e, i);
-                let page = if region.is_some() { self.nodes[c as usize].row } else { i as u64 };
-                self.put(c, origin.0 + page as f64 * w, origin.1, w, h);
-            }
-            let count = self.page_count(e);
-            let pad = self.shape(e).padding;
-            self.record(e, count as f64 * w + pad.h(), h + pad.v(), w);
-        }
-        Some(Answer::of(w, h))
     }
 }

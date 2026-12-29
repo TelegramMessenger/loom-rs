@@ -518,24 +518,23 @@ fn a_pager_over_a_long_list_finds_its_page_by_its_key() {
 const EACH: &str = "for r in rows key r.id { Text(r.title) }";
 
 #[test]
-fn a_pager_that_gets_a_size_later_lets_go_of_the_pages_far_away() {
+fn a_pager_builds_only_the_neighbors_of_its_page_whatever_size_it_gets() {
     let pager = "Pager($at) { for r in rows key r.id { Text(r.title) } }";
-    let built = |page: &Page| page.view.items().len();
     let states = "state at = 0 state isWide = false";
     let tree = format!("HStack {{ Text(\"a\") {pager}.frame(height: 90).grow(isWide ? 1 : 0) }}");
-    let (mut page, opened) = showing(states, &tree, in_state(300));
-    assert_eq!(opened.prepared, 300);
-    page.set("isWide", Value::Bool(true));
-    assert!(built(&page) < 30, "{} items with a width", built(&page));
-    assert_eq!(page.idle(), NOTHING);
-    page.set("isWide", Value::Bool(false));
-    assert!(built(&page) > 300, "{} items without a width", built(&page));
-
-    let (mut page, _) = showing(states, pager, in_state(300));
-    assert!(built(&page) < 30, "{} items", built(&page));
-    for (height, is_whole) in [(f64::INFINITY, true), (300.0, false), (f64::INFINITY, true), (200.0, false)] {
-        page.during(|page| page.view.resize(300.0, height, 1.0));
-        assert_eq!(built(&page) > 300, is_whole, "{} items in a height of {height}", built(&page));
+    let (mut page, opened) = showing(states, &tree, long(ROWS));
+    assert!(opened.prepared <= 3 && opened.read <= 3, "{opened:?}");
+    for is_wide in [true, false] {
+        let changed = page.set("isWide", Value::Bool(is_wide));
+        assert_eq!((changed.prepared, changed.read), (0, 0));
+        assert_eq!(page.idle(), NOTHING);
+    }
+    let (mut page, _) = showing(states, pager, long(ROWS));
+    for (width, height) in [(300.0, f64::INFINITY), (f64::INFINITY, 300.0), (f64::INFINITY, f64::INFINITY)] {
+        let resized = page.during(|page| {
+            page.view.resize(width, height, 1.0);
+        });
+        assert_eq!((resized.prepared, resized.read), (0, 0), "{width} by {height}");
         assert_eq!(page.idle(), NOTHING);
     }
 }
@@ -1121,8 +1120,7 @@ fn a_random_page_with_a_list_builds_about_what_it_shows() {
         let is_long = random.below(2) == 0;
         let is_pager = list.starts_with("Pager");
         let has_pages_of_many = rows.contains("two") || inside.contains("for a in");
-        let has_no_width = tree.contains(".horizontal") || [near, far].contains(&"HStack { Text(\"a\") @ }");
-        if is_pager && (has_pages_of_many || has_no_width) {
+        if is_pager && has_pages_of_many {
             continue;
         }
         let source = format!(

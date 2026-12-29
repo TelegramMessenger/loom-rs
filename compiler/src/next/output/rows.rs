@@ -34,7 +34,6 @@ enum Listed {
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 struct Around {
     down: Option<Scroller>,
-    without_a_frame: Option<Scroller>,
     across: Option<Scroller>,
     nearest: Option<Axis>,
     listed: Listed,
@@ -61,7 +60,7 @@ struct Rows<'a, 'm> {
 
 pub(super) fn are_built_as_they_show(page: &Page, mistakes: &mut Vec<Mistake>) -> bool {
     let before = mistakes.len();
-    let around = Around { down: None, without_a_frame: None, across: None, nearest: None, listed: Listed::Nowhere };
+    let around = Around { down: None, across: None, nearest: None, listed: Listed::Nowhere };
     let mut rows = Rows {
         page,
         frames: vec![None],
@@ -140,8 +139,7 @@ impl<'a> Rows<'a, '_> {
         let inside = match (view.name, axis) {
             ("Pager", _) => {
                 self.scrolls_alone(view, Axis::Across, around);
-                self.has_a_height(view, around);
-                Around { down: None, without_a_frame: None, across: None, nearest: None, listed: Listed::Nowhere }
+                Around { across: None, nearest: None, listed: Listed::Nowhere, ..around }
             }
             ("ScrollView" | "List", Some(axis)) => {
                 let is_list = view.name == "List";
@@ -150,7 +148,7 @@ impl<'a> Rows<'a, '_> {
                 if !is_list || around.nearest != Some(axis) {
                     self.scrolls_alone(view, axis, around);
                     match axis {
-                        Axis::Down => (inside.down, inside.without_a_frame) = (own, own),
+                        Axis::Down => inside.down = own,
                         Axis::Across => inside.across = own,
                     }
                 }
@@ -208,13 +206,6 @@ impl<'a> Rows<'a, '_> {
         let message = format!("This {} scrolls {way} inside what scrolls {way} too", view.name);
         let help = format!("Give it a {size}, as `.frame({size}: 200)`, or let only one of the two scroll");
         let mistake = Mistake::error(view.place, message).help(help);
-        self.tell(mistake.note(outer.place, format!("This is the {} around it", outer.name)));
-    }
-
-    fn has_a_height(&mut self, view: &BuiltIn, around: Around) {
-        let Some(outer) = around.without_a_frame else { return };
-        let mistake = Mistake::error(view.place, "A Pager inside what scrolls down needs a height of its own");
-        let mistake = mistake.help("Give it one, as `.frame(height: 200)`");
         self.tell(mistake.note(outer.place, format!("This is the {} around it", outer.name)));
     }
 
@@ -412,7 +403,7 @@ fn sized(modifiers: &[Modifier], mut around: Around) -> Around {
             given(sizes, name).is_some_and(|size| !matches!(size.kind, ExprKind::Percent(_) | ExprKind::Nil))
         };
         if has("height") || has("maxHeight") {
-            (around.down, around.without_a_frame) = (None, None);
+            around.down = None;
         }
         if has("width") || has("maxWidth") {
             around.across = None;

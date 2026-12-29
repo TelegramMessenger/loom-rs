@@ -13,6 +13,7 @@ use shape::Shape;
 mod containers;
 mod follow;
 mod measure;
+mod pages;
 mod query;
 mod report;
 mod scrolling;
@@ -68,6 +69,8 @@ struct Extra {
     at_once: bool,
     largest: Option<Size>,
     had_no_width: bool,
+    turning: Vec<pages::Turning>,
+    has_pages_without_a_width: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -394,7 +397,6 @@ struct Region {
     start: f64,
     placed: u64,
     columns: u64,
-    is_whole: bool,
     free: bool,
 }
 
@@ -664,6 +666,10 @@ impl Layout {
 
     fn widest(&self) -> f64 {
         if self.width.is_finite() { INF } else { self.largest().w }
+    }
+
+    fn widest_page(&self) -> f64 {
+        if self.width.is_finite() { self.width } else { self.largest().w }
     }
 
     fn highest(&self) -> f64 {

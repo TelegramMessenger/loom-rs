@@ -75,12 +75,10 @@ fn a_scroller_in_another_along_the_same_axis_needs_a_height() {
         &["ScrollView(.horizontal) { Pager($page) { Text(\"a\") }.frame(height: 90) }"],
     );
     all_refused(
-        "A Pager inside what scrolls down needs a height of its own. Give it one, as `.frame(height: 200)`",
+        "This ScrollView scrolls down inside what scrolls down too. Give it a height, as `.frame(height: 200)`",
         &[
-            "ScrollView { Pager($page) { Text(\"a\") } }",
-            "List { VStack { Pager($page) { Text(\"a\") } } }",
-            "ScrollView { Pager($page) { Text(\"a\") }.fillWidth().aspect(1.5) }",
-            "ScrollView { VStack { Pager($page) { Text(\"a\") } }.fillWidth().aspect(1.5) }",
+            "ScrollView { Pager($page) { ScrollView { Text(\"a\") } } }",
+            "List { VStack { Pager($page) { Text(\"a\") ScrollView { Text(\"b\") } } } }",
         ],
     );
     all_compile(&[
@@ -95,6 +93,13 @@ fn a_scroller_in_another_along_the_same_axis_needs_a_height() {
         "ScrollView { VStack { ScrollView { Text(\"a\") } Text(\"b\") }.frame(height: n) }",
         "ScrollView { ScrollView(.horizontal) { Text(\"a\") } }",
         "ScrollView { Pager($page) { ScrollView { Text(\"a\") } }.frame(height: 200) }",
+        "ScrollView { Pager($page) { ScrollView { Text(\"a\") } }.fillWidth().aspect(1.5) }",
+        "ScrollView { Pager($page) { ScrollView { Text(\"a\") }.frame(height: 90) Text(\"b\") } }",
+        "ScrollView { Pager($page) { Text(\"a\") } }",
+        "List { VStack { Pager($page) { Text(\"a\") } } }",
+        "Grid(columns: 2) { Pager($page) { Text(\"a\") } }",
+        "Wrap { Pager($page) { Text(\"a\") } }",
+        "HStack { Text(\"b\") Pager($page) { Text(\"a\") } }",
         "Pager($page) { ScrollView { Text(\"a\") } Rows(all: all) }",
         "VStack { ScrollView { Text(\"a\") } Rows(all: all) }",
     ]);

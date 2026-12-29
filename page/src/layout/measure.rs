@@ -99,7 +99,7 @@ impl Layout {
         Some(entry.a)
     }
 
-    fn kept(&self, e: u32, p: Size) -> Option<usize> {
+    pub(super) fn kept(&self, e: u32, p: Size) -> Option<usize> {
         let n = &self.nodes[e as usize];
         let s = &self.shapes[n.shape as usize];
         let fixed_w = s.width.is_some_and(f64::is_finite);
@@ -384,6 +384,7 @@ impl Layout {
         let scrolls = !self.shape(e).gives_its_height(p.w)
             && match self.kind(e) {
                 NodeKind::Scroll => true,
+                NodeKind::Hscroll if self.shape(e).pager => true,
                 NodeKind::Fits => {
                     let chosen = self.log[start..].iter().rfind(|asked| asked.p.h == INF);
                     chosen.is_some_and(|asked| self.nodes[asked.child as usize].scrolls_if_lower())

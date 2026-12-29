@@ -1115,7 +1115,8 @@ typedef struct LoomRootSettings {
     bool active; // the window is in front
     // How large a list or a ScrollView becomes at most, in points, in a direction in which its port takes the size of its
     // content. A longer one scrolls, and builds the rows near what it shows. The app gives the size of its window, again
-    // whenever that changes. 0 for the engine's 2000, and never INFINITY.
+    // whenever that changes. A Pager ends there too, and is as wide as that where nothing gives it a width. 0 for the
+    // engine's 2000, and never INFINITY.
     LoomPoint largest;
 } LoomRootSettings;
 
@@ -1167,7 +1168,8 @@ LoomStatus loom_port_free(LoomContext* context, LoomPort port);
 // first call. A change of the size stops the animations of the next update. A size within a thousandth of a pixel of a
 // whole pixel counts as that pixel.
 // With INFINITY the port grows with its content, but a list or a ScrollView in it only up to `largest` of the root's
-// settings, or to the port's own from loom_port_largest.
+// settings, or to the port's own from loom_port_largest. A Pager is as high as its page, so while it turns, the port's
+// size may change with each loom_port_scrolled.
 LoomStatus loom_port_resize(LoomContext* context, LoomPort port, double width, double height);
 // A `largest` of the port's own, instead of the one in its root's settings. 0 for the root's in that direction. It may come
 // before the port has a size, and has no effect in a direction with one.

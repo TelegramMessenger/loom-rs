@@ -103,7 +103,7 @@ A list that stands in a `ScrollView` scrolls with it, and still builds only what
 
 - **A stack between a `List` and its `for`**, unless the loop has at most 50 rounds, as over `chats.slice(0, 20)`. A component or a `Group` around the `for` is no stack.
 - **A row that is only an `if` without `else`, or a `switch` with an empty case, or that has `.hidden()`.** Leave such rows out before: `for chat in chats.filter(chat => chat.isOpen) key chat.id`. An `if` beside other views in the row is fine.
-- **A `ScrollView` in something else that scrolls the same way**, unless it or a view between them has a height. A `Pager` in what scrolls down needs a height too.
+- **A `ScrollView` in something else that scrolls the same way**, unless it or a view between them has a height. A list in a `Pager` counts too: a `Pager` in what scrolls down needs a height if one of its pages scrolls.
 
 ## A page that scrolls
 
@@ -367,7 +367,11 @@ Pager($string | int | T) { … }
 
 Shows one of its views at a time, and a swipe turns to the next. The state holds the key of the page, as its `for` says, or its number, from 0, when the pages stand there one by one. Pages with an `.id`, an `if` among them, or a `for` beside another page [don't work](../../instead.md#placing).
 
-Like a list, it builds only the pages near the one it shows, when it has a height and a width and each page is one view: that page and the next one on each side. Without a height it builds all of them. So it does in an `HStack` without `.grow()` or a width, where it is as wide as its widest page, and when a page is an `if` without `else`.
+Without a height of its own, it is as high as the page it shows, up to the space that is left. While it turns, its height goes from that of one page to that of the other, and what stands below moves along. Where the pages should all have the same room, or it should fill its place, give it a `.frame(height:)` or `.grow()`.
+
+Without a width, as in an `HStack`, it takes the width that the others leave. The width doesn't follow the page as the height does, because then the text would wrap anew in every frame of a turn. Where the app gives none either, as in a popup, it gets as wide as the window in an app that shows its pages in XAML, and 2,000 in others. So give a `Pager` in a popup a width. Give one in a `ViewThatFits` a width too: without one it asks for the whole window's, and doesn't fit in anything narrower.
+
+Like a list, it builds only the pages near the one it shows: that page and the next one on each side. When a page is an `if` without `else`, or several views, it builds all of them.
 
 <!--
 shows Page 1 of 2

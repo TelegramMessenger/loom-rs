@@ -8,7 +8,7 @@ use loom_page::host::{Format, Host};
 use loom_page::layout::TextSize;
 use loom_page::look::Theme;
 use loom_page::view::{Event, Logic, View};
-use loom_page::{NodeKind, Value};
+use loom_page::{NodeKind, PropKey, Value};
 
 struct App;
 
@@ -47,7 +47,7 @@ impl Host for App {
     }
 }
 
-const STATES: &str = "state few = 5 state many = 5000 state tall = 80 state shows = true";
+const STATES: &str = "state few = 5 state many = 5000 state tall = 80 state shows = true state at = 0";
 const ENDLESS: f64 = f64::INFINITY;
 
 struct Page {
@@ -138,7 +138,13 @@ impl Page {
                 None => Seen { depth: 0, x: 0.0, y: 0.0, width: ENDLESS, height: ENDLESS },
             };
             let (x, y) = (around.x + f.x, around.y + f.y);
-            if x >= around.width || y >= around.height {
+            let nodes = &self.view.document().nodes;
+            let is_page = entries
+                .get(entry.parent as usize)
+                .is_some_and(|parent| nodes[items.node(parent.item) as usize].prop(PropKey::Pager).is_some());
+            let is_beside = is_page && x.abs() >= f.width / 2.0;
+            let has_gone_by = is_beside || around.width != ENDLESS && (f.width == 0.0 || x + f.width <= 0.0);
+            if x >= around.width || y >= around.height || has_gone_by {
                 seen.push(None);
                 continue;
             }
@@ -148,7 +154,10 @@ impl Page {
             writeln!(out, "{depth} {kind:?} {} {} {size:?}", f.x, f.y).unwrap();
             seen.push(Some(match kind {
                 NodeKind::Scroll => Seen { depth, x: 0.0, y: 0.0, width: ENDLESS, height: f.height },
-                NodeKind::Hscroll => Seen { depth, x: 0.0, y: 0.0, width: f.width, height: ENDLESS },
+                NodeKind::Hscroll => {
+                    let at = layout.position(entry.item).unwrap_or(0.0);
+                    Seen { depth, x: -at, y: 0.0, width: f.width, height: ENDLESS }
+                }
                 _ => Seen { depth, x, y, ..around },
             }));
         }
@@ -382,7 +391,7 @@ const SCROLLERS: [&str; 6] = [
     "ScrollView { Text(\"start\") List { for i in range(few) key i { Text(\"\\(i)\").frame(width: 30) } } }",
     "List { Text(\"head\") if shows { for i in range(few) key i { Text(\"\\(i)\").frame(width: 30, height: 20) } } }",
 ];
-const AROUND: [&str; 13] = [
+const AROUND: [&str; 17] = [
     "VStack { @ }",
     "VStack { @ }",
     "VStack(spacing: 7) { @ }",
@@ -396,6 +405,10 @@ const AROUND: [&str; 13] = [
     "if shows { VStack { @ } }",
     "Button { VStack { @ } }",
     "VStack(alignment: .center) { @ }.justify(.spaceBetween)",
+    "Pager($at) { @ }",
+    "Pager($at) { VStack { @ } Text(\"b\") }",
+    "Pager($at) { for i in range(few) key i { VStack { Text(\"\\(i)\") @ } } }",
+    "Pager($at) { for i in range(many) key i { VStack { Rectangle().frame(height: i % 4 * 30) @ } } }",
 ];
 const SIZES: [&str; 15] = [
     "",
@@ -462,9 +475,12 @@ fn a_page_with_lists_that_changes_looks_as_a_new_one_and_builds_only_what_shows(
             continue;
         }
         looked_at += 1;
-        let most = MOST_BUILT * tree.matches("List").count().max(6) as u64;
+        let lists = tree.matches("List").count().max(6) as u64;
+        let most = MOST_BUILT * lists * 3u64.pow(tree.matches("Pager").count() as u32);
         let mut states = [("few", 5), ("many", 5000), ("tall", 80)].map(|(name, n)| (name, Value::Int(n))).to_vec();
         states.push(("shows", Value::Bool(true)));
+        states.push(("at", Value::Int(0)));
+        let has_pages = tree.contains("Pager");
         let (mut width, mut height) = (300.0, 300.0);
         let mut page = Page::with(&tree, &states, width, height);
         for step in 0..6 {
@@ -485,6 +501,7 @@ fn a_page_with_lists_that_changes_looks_as_a_new_one_and_builds_only_what_shows(
                     continue;
                 }
                 1 => ("tall", Value::Int([0, 40, 200, 900][random.below(4)])),
+                2 if has_pages => ("at", Value::Int([0, 1, 3, 40][random.below(4)])),
                 2 => ("shows", Value::Bool(random.below(2) == 0)),
                 3 => ("many", Value::Int([2, 5000][random.below(2)])),
                 _ => ("few", Value::Int([0, 1, 9, 60][random.below(4)])),
@@ -498,4 +515,513 @@ fn a_page_with_lists_that_changes_looks_as_a_new_one_and_builds_only_what_shows(
         std::fs::write(path, written).unwrap();
     }
     assert!(looked_at >= rounds / 3, "only {looked_at} pages of {rounds} compile");
+}
+
+const PAGES: &str = "for i in range(many) key i { Rectangle().frame(width: 40, height: 40 + i % 5 * 20) }";
+const SHOWN_PAGES: u64 = 12;
+
+impl Page {
+    fn pager(&self) -> (u32, u64) {
+        let nodes = &self.view.document().nodes;
+        let is_pager = |item: &u32| nodes[self.view.items().node(*item) as usize].prop(PropKey::Pager).is_some();
+        let item = self.items(NodeKind::Hscroll).into_iter().find(is_pager).unwrap();
+        (item, self.view.items().id(item))
+    }
+
+    fn high(&self) -> f64 {
+        self.view.layout().unwrap().frame(self.pager().0).height
+    }
+
+    fn wide(&self) -> f64 {
+        self.view.layout().unwrap().frame(self.pager().0).width
+    }
+
+    fn page_width(&self) -> f64 {
+        let (pager, entries) = (self.pager().0, self.view.drawing().unwrap().entries());
+        let is_page = |parent: u32| entries.get(parent as usize).is_some_and(|around| around.item == pager);
+        let page = entries.iter().find(|entry| is_page(entry.parent)).unwrap();
+        self.view.layout().unwrap().frame(page.item).width
+    }
+
+    fn turn(&mut self, at: f64, rest: f64) -> (u64, u64, u64) {
+        let (id, wide) = (self.pager().1, self.page_width());
+        let before = self.view.work();
+        self.view.scrolled(id, at * wide, rest * wide);
+        for _ in 0..16 {
+            if !self.view.needs_update() {
+                break;
+            }
+            self.now += 1.0 / 60.0;
+            self.view.update(self.now);
+        }
+        assert!(!self.view.needs_update(), "the page never rests");
+        let after = self.view.work();
+        (after.rows - before.rows, after.measured - before.measured, after.texts - before.texts)
+    }
+
+    fn goes_to(&mut self, page: i64) -> Option<f64> {
+        self.view.give(self.view.slot("at").unwrap(), Value::Int(page));
+        self.now += 1.0;
+        self.view.update(self.now);
+        let to = std::iter::from_fn(|| self.view.next_event()).find_map(|event| match event {
+            Event::Scroll { to, .. } => Some(to),
+            _ => None,
+        });
+        to.map(|to| to / self.page_width())
+    }
+}
+
+fn paged(around: &str, pages: &str, width: f64, height: f64) -> Page {
+    let tree = around.replace('@', &format!("Pager($at) {{ {pages} }}"));
+    Page::with(&tree, &[("many", Value::Int(50_000))], width, height)
+}
+
+#[test]
+fn a_pager_is_as_high_as_the_page_it_shows() {
+    for (around, width, height) in [
+        ("VStack { Text(\"a\") @ Text(\"b\") }", 300.0, 300.0),
+        ("VStack { Text(\"a\") @ Text(\"b\") }", 300.0, ENDLESS),
+        ("ScrollView { VStack { Text(\"a\") @ Text(\"b\") } }", 300.0, 300.0),
+        ("ZStack { @ }", 300.0, 300.0),
+        ("HStack { VStack { @ }.frame(width: 200) Text(\"b\") }", 300.0, 300.0),
+        ("Grid(columns: 2) { @ Text(\"b\") }", 300.0, 300.0),
+        ("Wrap { @ Text(\"b\") }", 300.0, 300.0),
+        ("@", 300.0, ENDLESS),
+    ] {
+        let mut page = paged(around, PAGES, width, height);
+        assert_eq!(page.high(), 40.0, "{around}\n{}", page.picture());
+        for (at, high) in [(3, 100.0), (4, 120.0), (40_000, 40.0), (39_998, 100.0), (0, 40.0)] {
+            let before = page.view.work().rows;
+            page.set("at", Value::Int(at));
+            assert_eq!(page.high(), high, "page {at} of {around}\n{}", page.picture());
+            assert!(page.view.work().rows - before <= SHOWN_PAGES, "{} pages", page.view.work().rows - before);
+        }
+        assert!(page.view.items().len() < 40, "{} items in {around}", page.view.items().len());
+    }
+}
+
+#[test]
+fn a_pager_without_a_width_takes_the_width_that_is_left() {
+    for (around, width, wide) in [
+        ("HStack { Text(\"abc\") @ Text(\"d\") }", 300.0, 268.0),
+        ("HStack { Text(\"abc\") VStack { @ } }", 300.0, 276.0),
+        ("HStack { @ }.frame(width: 120)", 300.0, 120.0),
+        ("HStack { @ Text(\"d\") }", ENDLESS, 2000.0),
+        ("@", ENDLESS, 2000.0),
+        ("VStack { @ }.frame(width: 2500)", ENDLESS, 2500.0),
+        ("@.frame(width: 120)", ENDLESS, 120.0),
+    ] {
+        let around = &format!("VStack {{ {around} Text(\"b\") }}");
+        let mut page = paged(around, PAGES, width, 300.0);
+        for (at, high) in [(0, 40.0), (3, 100.0), (40_000, 40.0)] {
+            page.set("at", Value::Int(at));
+            assert_eq!((page.wide(), page.high()), (wide, high), "page {at} of {around}\n{}", page.picture());
+        }
+        assert!(page.view.work().rows <= 3 * SHOWN_PAGES, "{} pages in {around}", page.view.work().rows);
+    }
+}
+
+#[test]
+fn a_pager_that_fills_in_a_page_without_a_height_follows_its_page() {
+    let around = "HStack { @.fillHeight() }.frame(minHeight: 50)";
+    let mut page = paged(around, PAGES, 300.0, ENDLESS);
+    for (at, high) in [(0, 50.0), (4, 120.0), (3, 100.0)] {
+        page.set("at", Value::Int(at));
+        assert_eq!(page.high(), high, "page {at}\n{}", page.picture());
+    }
+}
+
+#[test]
+fn a_pager_that_fills_builds_the_same_pages() {
+    for (around, high) in [
+        ("@", 300.0),
+        ("VStack { Text(\"a\") @.grow() }", 280.0),
+        ("VStack { Text(\"a\") @.fillHeight() }", 280.0),
+        ("VStack { Text(\"a\") @.frame(height: 90) }", 90.0),
+        ("VStack { Text(\"a\") @.frame(height: 50%) }", 150.0),
+        ("VStack { Text(\"a\") @.fillWidth().aspect(2) }", 150.0),
+    ] {
+        let mut page = paged(around, PAGES, 300.0, 300.0);
+        for at in [0, 1, 40_000] {
+            page.set("at", Value::Int(at));
+            assert_eq!(page.high(), high, "page {at} of {around}\n{}", page.picture());
+        }
+        assert!(page.view.work().rows <= 3 * SHOWN_PAGES, "{} pages in {around}", page.view.work().rows);
+    }
+}
+
+#[test]
+fn a_pager_is_at_most_as_high_as_the_space_that_is_left() {
+    let high = "Rectangle().frame(width: 40, height: 5000) Text(\"b\")";
+    for (around, height, most) in [
+        ("VStack { Text(\"a\") @.frame(maxHeight: 90) Text(\"b\") }", 300.0, 90.0),
+        ("VStack { Text(\"a\") @ Text(\"b\") }", ENDLESS, 2000.0),
+        ("ScrollView { VStack { Text(\"a\") @ Text(\"b\") } }", 300.0, 5000.0),
+        ("ZStack { @ }", 300.0, 300.0),
+    ] {
+        let mut page = paged(around, high, 300.0, height);
+        assert_eq!(page.high(), most, "{around}\n{}", page.picture());
+        page.turn(0.5, 1.0);
+        assert_eq!(page.high(), (most + 20.0) / 2.0, "{around}\n{}", page.picture());
+        page.turn(1.0, 1.0);
+        assert_eq!(page.high(), 20.0, "{around}\n{}", page.picture());
+    }
+}
+
+#[test]
+fn a_pager_stops_at_the_space_that_is_left_while_it_turns() {
+    let high = "Rectangle().frame(width: 40, height: 5000) Text(\"b\")";
+    let mut page = paged("VStack { Text(\"a\") @ Text(\"b\") }", high, 300.0, 300.0);
+    let highs = [0.0, 0.1, 0.5, 0.9, 1.0].map(|at| {
+        page.turn(at, 1.0);
+        page.high()
+    });
+    assert_eq!(highs, [260.0, 260.0, 160.0, 48.0, 20.0]);
+}
+
+#[test]
+fn a_list_in_a_pager_scrolls_in_the_space_that_is_left() {
+    let mut page = paged("VStack { Text(\"a\") @ Text(\"b\") }", &format!("{FEW} {MANY}"), 300.0, 300.0);
+    assert_eq!((page.high(), page.scrolls()), (100.0, vec![100.0, 300.0]));
+    page.set("at", Value::Int(1));
+    assert_eq!((page.high(), page.scrolls()), (260.0, vec![100.0, 260.0]));
+    assert!(page.view.work().rows <= 2 * MOST_BUILT, "{} rows", page.view.work().rows);
+}
+
+#[test]
+fn the_height_of_a_pager_follows_its_turn() {
+    let around = "VStack { Text(\"a\") @ Text(\"b\") }";
+    let mut page = paged(around, PAGES, 300.0, 300.0);
+    let mut seen = |turns: &[(f64, f64)]| {
+        let highs = turns.iter().map(|&(at, rest)| {
+            page.turn(at, rest);
+            page.high()
+        });
+        highs.collect::<Vec<_>>()
+    };
+    assert_eq!(seen(&[(0.25, 0.25), (0.5, 0.5), (0.75, 1.0), (1.0, 1.0)]), [45.0, 50.0, 55.0, 60.0]);
+    assert_eq!(seen(&[(1.4, 1.4), (1.2, 1.0), (1.0, 1.0)]), [68.0, 64.0, 60.0], "a turn that is given up");
+}
+
+#[test]
+fn a_turn_over_many_pages_goes_from_the_first_height_to_the_last() {
+    let mut page = paged("VStack { Text(\"a\") @ Text(\"b\") }", PAGES, 300.0, 300.0);
+    let before = page.view.work().rows;
+    let to = page.goes_to(44);
+    assert_eq!((to, page.high()), (Some(44.0), 40.0));
+    let highs = [11.0, 22.0, 33.0, 43.0, 44.0].map(|at| {
+        page.turn(at, 44.0);
+        page.high()
+    });
+    assert_eq!(highs, [60.0, 80.0, 100.0, 118.0, 120.0]);
+    let built = page.view.work().rows - before;
+    assert!(built <= SHOWN_PAGES + 5 * 3, "{built} pages");
+}
+
+#[test]
+fn a_turn_that_is_caught_or_sent_elsewhere_goes_on_from_its_height() {
+    let mut page = paged("VStack { Text(\"a\") @ Text(\"b\") }", PAGES, 300.0, 300.0);
+    page.goes_to(44);
+    page.turn(22.5, 44.0);
+    assert_eq!(page.high(), 81.0);
+    page.turn(22.5, 22.5);
+    assert_eq!(page.high(), 81.0);
+    page.turn(22.75, 23.0);
+    assert_eq!(page.high(), 90.0, "halfway to page 23, which is 100 high");
+    page.turn(23.0, 23.0);
+    assert_eq!(page.high(), 100.0);
+    page.turn(23.5, 24.0);
+    assert_eq!(page.high(), 110.0);
+    page.goes_to(30);
+    page.turn(27.0, 30.0);
+    assert_eq!(page.high(), 72.0, "from 110 at page 23.5 to 40 at page 30");
+    page.turn(30.0, 30.0);
+    assert_eq!(page.high(), 40.0);
+}
+
+#[test]
+fn a_frame_of_a_turn_lays_out_only_the_pager_and_what_it_moves() {
+    let page_of = |height: &str| {
+        let texts = "Text(\"one\") Text(\"two\") Text(\"three\")";
+        format!("for i in range(many) key i {{ VStack {{ {texts} }}.frame({height}) }}")
+    };
+    let rest = "VStack { Text(\"a\") Text(\"b\") Text(\"c\") } VStack { Text(\"d\") Text(\"e\") }";
+    let around = |sized: &str| format!("VStack {{ HStack {{ Text(\"x\") Text(\"y\") }} @{sized} {rest} }}");
+    let cost = |sized: &str, height: &str| {
+        let mut page = paged(&around(sized), &page_of(height), 300.0, 600.0);
+        page.turn(0.2, 0.2);
+        [0.3, 0.4, 0.5].map(|at| page.turn(at, at))
+    };
+    assert_eq!(cost("", "height: 80 + i % 5 * 20"), [(0, 2, 0); 3]);
+    assert_eq!(cost("", "height: 80"), [(0, 0, 0); 3]);
+    assert_eq!(cost(".frame(height: 90)", "height: 80 + i % 5 * 20"), [(0, 0, 0); 3]);
+}
+
+#[test]
+fn a_random_turn_leaves_the_page_as_a_new_one_and_never_jumps() {
+    let first = setting("LOOM_TURNED_SEED", 0);
+    for seed in first..first + setting("LOOM_TURNED_ROUNDS", 300) {
+        let mut random = Random::of(seed);
+        let page = random.one_of(&[
+            "Rectangle().frame(width: 40, height: 40 + i % 5 * 20)",
+            "VStack { Text(\"\\(i)\") Rectangle().frame(height: i % 3 * 150) }",
+            "VStack { Rectangle().frame(height: i % 4 * 30) List { for k in range(i % 2 * 100) key k { Text(\"\\(k)\") } } }",
+            "Text(\"\\(i)\").fillHeight()",
+        ]);
+        let size =
+            random.one_of(&["", "", "", ".padding(6)", ".frame(maxHeight: 90)", ".fillHeight()", ".frame(height: 70)"]);
+        let around = random.one_of(&[
+            "VStack { Text(\"a\") @ Text(\"b\") }",
+            "VStack { @ List { for k in range(many) key k { Text(\"\\(k)\") } } }",
+            "HStack { Text(\"a\") @ }",
+            "Grid(columns: 2) { @ Rectangle().frame(height: 80) }",
+            "Wrap { Text(\"a\") @ Text(\"b\") }",
+            "ZStack { @ }",
+            "@",
+        ]);
+        let around = around.replace('@', &format!("@{size}"));
+        let height = [300.0, 300.0, 640.0, ENDLESS][random.below(4)];
+        let pages = format!("for i in range(many) key i {{ {page} }}");
+        let mut turned = paged(&around, &pages, 300.0, height);
+        let mut at = 0.0f64;
+        let mut told = Vec::new();
+        for _ in 0..6 {
+            let before = at;
+            let to = (at.round() + [-1.0, 1.0, 1.0, 3.0, 30.0][random.below(5)]).clamp(0.0, 49_999.0);
+            let is_sent = random.below(2) == 0 && to != at.round();
+            if is_sent {
+                turned.goes_to(to as i64);
+            }
+            let (steps, stops) = (4 + random.below(8), random.below(3) == 0);
+            let mut high = turned.high();
+            for step in 1..=steps {
+                at = if step == steps { to } else { before + (to - before) * step as f64 / steps as f64 };
+                let (rows, ..) = turned.turn(at, to);
+                told.push((at, to, turned.high()));
+                assert!(rows <= 400, "seed {seed}: {rows} rows, {told:?}\n{around}\n{page}");
+                high = turned.high();
+                if stops && step == steps / 2 {
+                    break;
+                }
+            }
+            if stops {
+                turned.turn(at, at);
+                told.push((at, at, turned.high()));
+                assert!(
+                    at.fract() == 0.0 || (turned.high() - high).abs() <= 1.0,
+                    "seed {seed}: {told:?}\n{around}\n{page}"
+                );
+            }
+        }
+        let rest = at.round();
+        turned.turn(rest, rest);
+        turned.settle();
+        let new = {
+            let tree = around.replace('@', &format!("Pager($at) {{ {pages} }}"));
+            Page::with(&tree, &[("many", Value::Int(50_000)), ("at", Value::Int(rest as i64))], 300.0, height)
+        };
+        let differs = first_difference(&turned.picture(), &new.picture());
+        assert_eq!(differs, None, "seed {seed}: page {rest} after {told:?}\n{around}\n{page}");
+    }
+}
+
+#[test]
+fn a_turn_back_after_a_caught_one_goes_between_the_two_pages() {
+    let pages = "for i in range(many) key i { Rectangle().frame(width: 40, height: i < 20 ? 40 : 200) }";
+    let mut page = paged("VStack { Text(\"a\") @ Text(\"b\") }", pages, 300.0, 300.0);
+    page.goes_to(44);
+    page.turn(21.5, 44.0);
+    let caught = page.high();
+    page.turn(21.5, 22.0);
+    page.turn(22.0, 22.0);
+    assert_eq!(page.high(), 200.0);
+    page.settle();
+    let highs = [21.75, 21.5, 21.25, 21.0].map(|at| {
+        page.turn(at, 21.0);
+        page.high()
+    });
+    assert_eq!(highs, [200.0; 4], "both pages are 200 high, caught at {caught}");
+}
+
+#[test]
+fn a_list_at_its_end_stays_there_while_its_page_turns() {
+    let list = "ScrollView { for i in range(30) key i { Text(\"\\(i)\") } }";
+    let mut page = paged("VStack { Text(\"a\") @ Text(\"b\") }", &format!("{list} Text(\"c\")"), 300.0, 300.0);
+    let item = page.items(NodeKind::Scroll)[0];
+    let id = page.view.items().id(item);
+    let end = page.view.layout().unwrap().extent(item).unwrap().max;
+    page.view.scrolled(id, end, end);
+    page.settle();
+    let place = |page: &Page| page.view.layout().unwrap().position(item).unwrap();
+    let places = [0.1, 0.2, 0.3, 0.1, 0.0].map(|at| {
+        page.turn(at, if at == 0.0 { 0.0 } else { at });
+        (page.high(), page.scrolls(), place(&page))
+    });
+    assert_eq!(places.each_ref().map(|p| p.2), [end; 5], "{places:?}");
+}
+
+#[test]
+fn a_pager_that_fills_a_box_that_begins_to_grow_is_as_a_new_one() {
+    let around = "VStack { VStack { Text(\"a\") @.grow() }.grow(shows ? 0 : 1) Text(\"b\") }";
+    let pages = "for i in range(many) key i { VStack { Text(\"\\(i)\") Rectangle().frame(width: 40, height: i % 2 * 100) }.justify(.center) }";
+    let mut page = paged(around, pages, 300.0, 300.0);
+    page.set("shows", Value::Bool(false));
+    let tree = around.replace('@', &format!("Pager($at) {{ {pages} }}"));
+    let mut new = Page::with(&tree, &[("many", Value::Int(50_000)), ("shows", Value::Bool(false))], 300.0, 300.0);
+    assert_eq!(page.high(), new.high());
+    page.turn(0.2, 0.2);
+    new.turn(0.2, 0.2);
+    assert_eq!(first_difference(&page.picture(), &new.picture()), None);
+    assert_eq!((page.turn(0.3, 0.3), new.turn(0.3, 0.3)), ((0, 0, 0), (0, 0, 0)));
+}
+
+#[test]
+fn a_pager_that_fills_a_box_that_begins_to_grow_shows_a_list_as_a_new_one() {
+    let around = "VStack { VStack { Text(\"a\") @.grow() }.grow(shows ? 0 : 1) Text(\"b\") }";
+    let pages = format!("Text(\"c\") {MANY}");
+    let mut page = paged(around, &pages, 300.0, 300.0);
+    page.set("shows", Value::Bool(false));
+    let tree = around.replace('@', &format!("Pager($at) {{ {pages} }}"));
+    let mut new = Page::with(&tree, &[("many", Value::Int(50_000)), ("shows", Value::Bool(false))], 300.0, 300.0);
+    page.turn(0.5, 0.5);
+    new.turn(0.5, 0.5);
+    assert_eq!((page.high(), page.scrolls()), (new.high(), new.scrolls()));
+}
+
+#[test]
+fn a_pager_with_a_max_height_in_a_scroll_view_turns_between_the_heights_it_has() {
+    let high = "Rectangle().frame(width: 40, height: 5000) Text(\"b\")";
+    for around in ["VStack { @.frame(maxHeight: 90) }", "ScrollView { VStack { @.frame(maxHeight: 90) } }"] {
+        let mut page = paged(around, high, 300.0, 300.0);
+        let highs = [0.0, 0.25, 0.5, 0.75, 1.0].map(|at| {
+            page.turn(at, 1.0);
+            page.high()
+        });
+        assert_eq!(highs, [90.0, 73.0, 55.0, 38.0, 20.0], "{around}");
+    }
+}
+
+#[test]
+fn a_pager_with_a_max_height_in_a_page_that_gets_lower() {
+    let around = "VStack { Text(\"a\") @.frame(maxHeight: 90) }";
+    let pages = "Rectangle().frame(width: 40, height: 5000) Text(\"b\")";
+    let mut page = paged(around, pages, 300.0, 300.0);
+    page.resize(300.0, 60.0);
+    let new = paged(around, pages, 300.0, 60.0);
+    assert_eq!(page.high(), new.high());
+}
+
+#[test]
+fn a_pager_in_a_box_that_gets_wider() {
+    let around = "VStack { VStack { HStack { Text(\"abc\") @ } }.frame(width: tall) }";
+    let tree = around.replace('@', &format!("Pager($at) {{ {PAGES} }}"));
+    let states = |tall: i64| [("many", Value::Int(50_000)), ("tall", Value::Int(tall))];
+    let mut page = Page::with(&tree, &states(400), 300.0, 300.0);
+    page.set("tall", Value::Int(900));
+    let new = Page::with(&tree, &states(900), 300.0, 300.0);
+    assert_eq!(page.wide(), new.wide());
+}
+
+#[test]
+fn what_a_page_shows_does_not_jump_while_it_turns() {
+    let page_of = "for i in range(many) key i { VStack { Text(\"\\(i)\") Rectangle().frame(width: 10, height: 10 + (i + 1) % 2 * 200) }.justify(.center) }";
+    let mut wrong = Vec::new();
+    for around in [
+        "VStack { @.frame(minHeight: 100) }",
+        "VStack { HStack { Rectangle().frame(width: 10, height: 100) @.fillHeight() } }",
+    ] {
+        let mut page = paged(around, page_of, 300.0, 300.0);
+        let mut tops = Vec::new();
+        for step in 0..=20 {
+            let at = f64::from(step) / 20.0;
+            page.turn(at, 1.0);
+            let texts = page.items(NodeKind::Text);
+            let layout = page.view.layout().unwrap();
+            let text = texts[1];
+            tops.push((at, page.high(), layout.frame(text).y));
+        }
+        let jumps = tops.windows(2).filter(|pair| (pair[0].2 - pair[1].2).abs() > 15.0);
+        wrong.extend(jumps.map(|pair| (around, pair[0], pair[1])));
+    }
+    assert!(wrong.is_empty(), "(place, height of the Pager, y of the text): {wrong:#?}");
+}
+
+#[test]
+fn a_turn_over_many_pages_in_a_width_that_is_no_whole_number_ends_at_its_page() {
+    for (width, scale, to) in [(333.0, 1.5, 7), (360.8, 1.25, 7), (360.8, 1.25, 14), (356.0, 1.75, 3)] {
+        let mut page = paged("VStack { Text(\"a\") @ Text(\"b\") }", PAGES, 300.0, 300.0);
+        page.view.resize(width, 300.0, scale);
+        page.settle();
+        assert_eq!(page.high(), 40.0);
+        let sent = page.goes_to(to).unwrap();
+        assert!((sent - to as f64).abs() < 1e-9);
+        let highs = [0.5, 0.9, 0.99, 1.0].map(|part| {
+            page.turn(sent * part, sent);
+            page.high()
+        });
+        let end = 40.0 + (to % 5 * 20) as f64;
+        assert!((highs[2] - end).abs() < 3.0, "width {width}, scale {scale}, to page {to}, {end} high: {highs:?}");
+    }
+}
+
+#[test]
+fn a_pager_at_rest_after_a_caught_turn_does_not_jump_when_it_is_touched() {
+    let pages = "for i in range(many) key i { Rectangle().frame(width: 40, height: tall) }";
+    let mut page = paged("VStack { Text(\"a\") @ Text(\"b\") }", pages, 300.0, 300.0);
+    page.goes_to(44);
+    page.turn(22.0, 44.0);
+    page.turn(22.02, 22.02);
+    page.turn(23.0, 23.0);
+    page.set("tall", Value::Int(200));
+    assert_eq!(page.high(), 200.0);
+    page.turn(22.99, 22.99);
+    page.turn(22.02, 22.02);
+    assert_eq!(page.high(), 200.0, "every page is 200 high");
+}
+
+#[test]
+fn a_pager_with_the_height_of_its_width_shows_and_costs_the_same_in_an_hstack() {
+    let pages = format!("Text(\"c\") {MANY}");
+    let mut wrong = Vec::new();
+    for around in [
+        "VStack { @.fillWidth().aspect(2) }",
+        "HStack { VStack { @.fillWidth().aspect(2) } Text(\"b\") }",
+        "ViewThatFits { VStack { @.fillWidth().aspect(2) } }",
+    ] {
+        let mut page = paged(around, &pages, 300.0, 300.0);
+        page.turn(0.5, 0.5);
+        let cost = page.turn(0.6, 0.6);
+        if page.scrolls() != [page.high()] || cost != (0, 0, 0) {
+            wrong.push((around, page.high(), page.scrolls(), cost));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+#[test]
+fn a_drag_over_a_page_leaves_nothing_behind_for_the_next_one() {
+    let pages = "for i in range(many) key i { Rectangle().frame(width: 40, height: tall) }";
+    let mut page = paged("VStack { Text(\"a\") @ Text(\"b\") }", pages, 300.0, 300.0);
+    for (at, rest) in [(0.5, 0.5), (1.001, 1.001), (1.2, 1.2), (1.1, 1.0), (1.0, 1.0)] {
+        page.turn(at, rest);
+        while page.view.next_event().is_some() {}
+    }
+    page.settle();
+    page.set("tall", Value::Int(200));
+    assert_eq!(page.high(), 200.0);
+    page.turn(1.19, 1.19);
+    assert_eq!(page.high(), 200.0, "every page is 200 high");
+}
+
+#[test]
+fn a_pager_in_a_page_with_a_margin_is_as_high_as_a_new_one_after_a_jump() {
+    let around = "VStack { @ Text(\"b\") }.margin(5)";
+    let pages = "for i in range(few) key i { Rectangle().fillWidth().aspect(1) }";
+    let tree = around.replace('@', &format!("Pager($at) {{ {pages} }}"));
+    let states = |few: i64| [("few", Value::Int(few)), ("at", Value::Int(0))];
+    let mut page = Page::with(&tree, &states(5), 420.0, ENDLESS);
+    page.set("at", Value::Int(40));
+    page.set("few", Value::Int(60));
+    let new = Page::with(&tree, &[("few", Value::Int(60)), ("at", Value::Int(40))], 420.0, ENDLESS);
+    assert_eq!(first_difference(&page.picture(), &new.picture()), None);
 }

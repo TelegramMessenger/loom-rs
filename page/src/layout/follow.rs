@@ -9,7 +9,6 @@ use super::{
 use crate::NodeKind;
 use crate::heights::Hint;
 use crate::items::{Items, NO_ITEM};
-use crate::limits::COLLECTION_ITEMS;
 
 impl Layout {
     pub(super) fn record(&mut self, e: u32, width: f64, height: f64, page: f64) {
@@ -204,7 +203,10 @@ impl Layout {
             s.at = to;
             s.stood = Stood { at: to, rest: to, end: s.extent.max };
         }
-        let (item, id) = (s.item, s.id);
+        let (item, id, page) = (s.item, s.id, s.page);
+        if page > 0.0 {
+            self.turn_begins(item, (motion != Motion::Jump).then(|| to / page));
+        }
         self.moves.retain(|m| m.item != item);
         self.moves.push(Move { item, id, to, motion });
     }
@@ -300,6 +302,7 @@ impl Layout {
                     }
                     self.go(k, target, Motion::Page);
                 }
+                self.follow_the_turn(e);
             } else if !across && shape.bottom && s.held {
                 if !opened || (s.rest - max).abs() > 1e-6 + max.abs() * f64::from(f32::EPSILON) {
                     self.go(k, max, Motion::Jump);
@@ -505,7 +508,7 @@ impl Layout {
     }
 
     fn follow_pages(&mut self, items: &Items, r: usize, built: &[u64]) {
-        let Region { item, host, list, is_whole, .. } = self.regions[r];
+        let Region { item, host, list, .. } = self.regions[r];
         let k = self.nodes[host as usize].scroll as usize;
         self.windows.retain(|w| w.item != item);
         if list.len == 0 || k >= self.scrolls.len() {
@@ -529,11 +532,7 @@ impl Layout {
         } else if pin.0 == pin.1 {
             pin = now;
         }
-        let (mut build, mut keep, mut leave) = (beside(aim, 1), beside(aim, 2), beside(aim, 3));
-        if is_whole {
-            build = (0, list.len.min(COLLECTION_ITEMS as u64));
-            (keep, leave) = (build, build);
-        }
+        let (build, keep, leave) = (beside(aim, 1), beside(aim, 2), beside(aim, 3));
         let has = |(from, to): (u64, u64)| {
             let within = built.partition_point(|&x| x < to) - built.partition_point(|&x| x < from);
             within as u64 == to - from

@@ -129,7 +129,7 @@ const HOLDING: [(&str, &str); 5] = [
     ("RadioButton", "RadioButton($pick, 2) { Text(\"Tea\") }"),
 ];
 
-const PAIRS: [(&str, &str); 50] = [
+const PAIRS: [(&str, &str); 49] = [
     ("Pager", "Pager($pick) { Text(\"Tea\") if isOn { Text(\"Milk\") } }"),
     ("Pager", "Pager($pick) { Text(\"Tea\") for n in rows { Text(\"\\(n)\") } }"),
     ("Option", "Segments($pick) { Option(1) { Text(\"Tea\") } if let one = maybe { Option(one) { Text(\"Milk\") } } }"),
@@ -140,7 +140,6 @@ const PAIRS: [(&str, &str); 50] = [
     ("List", "List { for n in rows { if isOn { Text(\"\\(n)\") } } }"),
     ("List", "List { for n in rows { Text(\"\\(n)\").hidden(isOn) } }"),
     ("ScrollView", "ScrollView { ScrollView { Text(\"Tea\") } }"),
-    ("Pager", "ScrollView { Pager($pick) { Text(\"Tea\") } }"),
     ("ScrollView", "ScrollView(isOn ? .horizontal : .vertical) { Text(\"Tea\") }"),
     ("ScrollView", "state places = [0.0]\nScrollView(offset: $places[0]) { Text(\"Tea\") }"),
     (".geometry", "state places = [Frame()]\nText(\"Tea\").geometry($places[0])"),
@@ -302,10 +301,9 @@ const PARTLY: [Partly; 35] = [
     ),
     partly(
         "Pager",
-        "pages with an `.id`, an `if` among the pages, a `for` beside another page, or no height inside what scrolls down",
+        "pages with an `.id`, an `if` among the pages, or a `for` beside another page",
         &[
             ("A Pager whose pages have names", &[".id("]),
-            ("A Pager inside what scrolls down", &["ScrollView { Pager"]),
             ("A Pager with these pages", &["{ Text(\"Tea\") for ", "{ Text(\"Tea\") if "]),
         ],
     ),

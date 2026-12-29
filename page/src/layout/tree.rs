@@ -1,4 +1,3 @@
-use std::iter::successors;
 use std::mem;
 
 use super::shape::{Shape, shape_of, template_of};
@@ -80,6 +79,7 @@ impl Layout {
         }
         let fresh_root =
             self.top != top || self.nodes.get(top as usize).is_none_or(|n| !n.live || n.id != env.items.id(top));
+        let widest = if self.has_pages_without_a_width() { self.widest_page() } else { self.widest() };
         for &i in env.drawing.refreshed() {
             let Some(n) = self.nodes.get(i as usize) else { continue };
             if !n.live || n.id != env.items.id(i) {
@@ -95,7 +95,7 @@ impl Layout {
             if shape != self.raw[self.nodes[i as usize].shape as usize] {
                 let old = &self.raw[self.nodes[i as usize].shape as usize];
                 changes_room |= old.tallest().max(shape.tallest()) > self.highest()
-                    || old.broadest().max(shape.broadest()) > self.widest();
+                    || old.broadest().max(shape.broadest()) > widest;
                 self.enlist(i, &shape);
                 self.set_shape(i, template, &shape);
                 self.mark(i);
@@ -139,7 +139,6 @@ impl Layout {
         } else if changes_room {
             self.mark_what_the_room_limits();
         }
-        self.decide_whole_pagers_again(everything);
         self.settle(env);
         let view = Size { w: self.width, h: self.height };
         let a = self.size_now(env, root, view);
@@ -270,6 +269,7 @@ impl Layout {
                 n.live = false;
             }
         }
+        self.forget_turnings_of_what_went();
     }
 
     fn region(&mut self, item: u32, items: &Items, list: LongList, host: u32, parent: (u32, u64)) -> u32 {
@@ -293,7 +293,6 @@ impl Layout {
                             start: 0.0,
                             placed: 0,
                             columns: 1,
-                            is_whole: false,
                             free: true,
                         });
                         self.regions.len() - 1
@@ -325,7 +324,6 @@ impl Layout {
                     start: 0.0,
                     placed: 0,
                     columns,
-                    is_whole: false,
                     free: false,
                 };
                 self.mark(host);
@@ -464,40 +462,28 @@ impl Layout {
         self.extra.as_deref_mut().is_some_and(|extra| mem::take(&mut extra.had_no_width))
     }
 
+    fn has_pages_without_a_width(&self) -> bool {
+        self.extra.as_deref().is_some_and(|extra| extra.has_pages_without_a_width)
+    }
+
     fn mark_what_the_room_limits(&mut self) {
         let (is_high, is_wide) = (self.has_scrolls_without_height, self.width == INF || self.had_no_width());
-        if !is_high && !is_wide {
+        let has_wide_pages = self.has_pages_without_a_width();
+        if !is_high && !is_wide && !has_wide_pages {
             return;
         }
         for e in 0..self.nodes.len() as u32 {
             let n = &self.nodes[e as usize];
-            if n.live
-                && (n.kind == NodeKind::Scroll && n.may_scroll_if_lower() || is_wide && n.kind == NodeKind::Hscroll)
-            {
+            let is_limited = n.live
+                && match n.kind {
+                    NodeKind::Scroll => n.may_scroll_if_lower(),
+                    NodeKind::Hscroll if self.shape(e).pager => self.follows_its_page(e) || has_wide_pages || is_wide,
+                    NodeKind::Hscroll => is_wide,
+                    _ => false,
+                };
+            if is_limited {
                 self.mark(e);
             }
-        }
-    }
-
-    fn decide_whole_pagers_again(&mut self, everything: bool) {
-        for r in 0..self.regions.len() {
-            let Region { host, is_whole, free, .. } = self.regions[r];
-            if free || !is_whole {
-                continue;
-            }
-            let parent = |layout: &Layout, e: u32| Some(layout.nodes[e as usize].parent).filter(|&p| p != NONE);
-            let mut around = successors(Some(host), |&e| parent(self, e));
-            if !everything && !self.resized && !around.any(|e| self.nodes[e as usize].has(self.tick, MARKED)) {
-                continue;
-            }
-            self.regions[r].is_whole = false;
-            let mut at = Some(host);
-            while let Some(e) = at {
-                let n = &mut self.nodes[e as usize];
-                (n.cached, n.overflow, n.next) = (0, false, 0);
-                at = parent(self, e);
-            }
-            self.flag_up(host);
         }
     }
 
