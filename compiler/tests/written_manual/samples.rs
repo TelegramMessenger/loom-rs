@@ -9,7 +9,7 @@ use crate::pages::{fences, files, manual, pages, read, turn};
 use crate::run::run;
 
 const DECLARED: [&str; 5] = ["type ", "enum ", "extern ", "import ", "// "];
-const FENCES: [&str; 8] = ["loom", "loom error", "text", "powershell", "sh", "json", "csharp", "xml"];
+const FENCES: [&str; 10] = ["loom", "loom error", "text", "powershell", "sh", "json", "csharp", "xml", "c", "rust"];
 const WITHOUT_STEPS: usize = 30;
 const SHOWN: [&str; 4] = ["if ", "for ", "switch ", "content"];
 

@@ -1,6 +1,6 @@
 # What the app gives
 
-A page reaches the app through what `extern` declares: its functions, its data, its colors and its pictures. The compiler then checks every use, and the app's build checks that the app has them.
+A page reaches the app through what `extern` declares: its functions, its data, its colors and its pictures. The compiler then checks every use. If the app lacks a function that a page uses, the page doesn't open.
 
 ## Functions
 
@@ -72,7 +72,7 @@ component Player {
 
 ## Names
 
-The app's colors, fonts, pictures, materials and texts are names. One file declares them, and the app's build writes it:
+The app's colors, fonts, pictures, materials and texts are names. Declare them in one file, and give it to the compiler for [all pages](../loom-compile.md):
 
 ```loom
 extern color accent, danger
@@ -87,7 +87,7 @@ HStack(spacing: 8) {
 }
 ```
 
-**A name that the app doesn't have is a mistake**, so a misspelled one doesn't pass:
+**A name that no `extern` declares is a mistake**, so a misspelled one doesn't pass:
 
 ```loom error
 Text("Late").foreground(.acent)
@@ -96,6 +96,8 @@ Text("Late").foreground(.acent)
 ```text
 There is no color `.acent`. Write `.accent`
 ```
+
+**Nothing compares this file with the app**, so change both together. A color that is declared and that the app doesn't give is no color: a background isn't drawn, and a text takes `text`. Only texts are checked, in [a C# app that lists them](../../how-to/embed-from-csharp.md#texts-in-the-users-language).
 
 Each kind of name is a type, for a parameter or a field:
 

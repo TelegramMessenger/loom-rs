@@ -29,6 +29,12 @@ Loom is a UI engine for apps. A page is a `.loom` file: what it shows, what it r
 - [Set up your editor](tutorials/editor.md): colors, mistakes while you type, and completion
 - [`loom.json`](reference/loom-json.md): what the editor reads about a folder of pages
 - [Put a page in a XAML app from C#](how-to/embed-from-csharp.md)
+- [Put a page in an app from C](how-to/embed-from-c.md)
+- [`loom-compile`](reference/loom-compile.md): the command that turns pages into files for the app
+- [The contract](reference/contract.md): what a page and its app need from each other, for a build that writes code from it
+- [Find out why a page looks wrong on Windows](how-to/find-a-drawing-fault.md)
+- [How a page runs](explanation/how-a-page-runs.md): what the engine does, and what it leaves to the app
+- [Why Loom is built this way](explanation/design.md)
 
 ## How to read it
 
