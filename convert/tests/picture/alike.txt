@@ -1,3 +1,13 @@
+=== a color by its hue
+state hue = 230
+state part = 45
+state all = 60.5
+VStack {
+    Rect().fill(hsl(230, 45, 60)).frame(width: 20, height: 20)
+    Rect().fill(hsl(hue, 45.5, 60)).frame(width: 20, height: 20)
+    Rect().fill(hsl(hue, part, all - 10)).frame(width: 20, height: 20)
+    Rect().fill(hsl(hue, part, all, 0.5)).frame(width: 20, height: 20)
+}
 === a number that may be nil is less than nothing
 state age: int? = nil
 VStack {

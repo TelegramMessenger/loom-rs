@@ -384,6 +384,13 @@ impl<'a> Writer<'a> {
             "hsl" => {
                 let mut values: Vec<Expr> = given.iter().map(|e| self.number(e)).collect();
                 let opacity = (values.len() > 3).then(|| values.remove(3));
+                for part in values.iter_mut().skip(1) {
+                    *part = match part.kind {
+                        ExprKind::Int(n) => make::number(n as f64 / 100.0),
+                        ExprKind::Number(n) => make::number(n / 100.0),
+                        _ => made(ExprKind::Binary(BinaryOp::Div, Box::new(part.clone()), Box::new(make::int(100)))),
+                    };
+                }
                 let arguments = ["h", "s", "l"].iter().zip(values).map(|(label, value)| make::labelled(label, value));
                 let color = make::call(make::named("color"), arguments.collect());
                 match opacity {
