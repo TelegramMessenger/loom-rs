@@ -10,7 +10,7 @@ use loom_page::host::{Format, Host};
 use loom_page::layout::{Rect, TextSize};
 use loom_page::look::{Font, NamedFont, Theme};
 use loom_page::view::{Logic, View};
-use loom_page::{Document, NodeKind, PropKey, Value};
+use loom_page::{Document, NodeKind, PropKey, Value, file};
 
 const SCALES: [f64; 7] = [1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0];
 
@@ -34,6 +34,16 @@ fn libraries() -> Libraries {
     libraries
 }
 
+fn loom_files(folder: &Path) -> Vec<PathBuf> {
+    let mut files: Vec<PathBuf> = fs::read_dir(folder)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.extension().is_some_and(|x| x == "loom") && !p.ends_with("prelude.loom"))
+        .collect();
+    files.sort();
+    files
+}
+
 fn documents() -> Vec<(PathBuf, Document)> {
     let libraries = libraries();
     let mut folders: Vec<PathBuf> =
@@ -48,13 +58,7 @@ fn documents() -> Vec<(PathBuf, Document)> {
         let prelude_path = folder.join("prelude.loom");
         let prelude =
             prelude_path.exists().then(|| Prelude::parse(&fs::read_to_string(&prelude_path).unwrap()).unwrap());
-        let mut files: Vec<PathBuf> = fs::read_dir(&folder)
-            .unwrap()
-            .map(|e| e.unwrap().path())
-            .filter(|p| p.extension().is_some_and(|x| x == "loom") && !p.ends_with("prelude.loom"))
-            .collect();
-        files.sort();
-        for path in files {
+        for path in loom_files(&folder) {
             let options = Options {
                 prelude: prelude.as_ref(),
                 libraries: &libraries,
@@ -68,6 +72,12 @@ fn documents() -> Vec<(PathBuf, Document)> {
                 Ok(result) => documents.push((path, result.document)),
                 Err(error) => assert!(!next::is_converted(&source), "{}: {error}", path.display()),
             }
+        }
+    }
+    for folder in ["runtime", "drawing_edges"] {
+        for path in loom_files(&root().join("compiler/older").join(folder)) {
+            let document = file::read(&fs::read(path.with_extension("page")).unwrap()).unwrap();
+            documents.push((path, document));
         }
     }
     documents

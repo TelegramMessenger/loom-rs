@@ -1,0 +1,24 @@
+state chats = []
+state tab = 0
+state gap = 0
+state every = 17
+state heads = true
+state locked = 0
+state off = false
+state shown = true
+ZStack {
+    if shown {
+    ScrollView {
+        List(spacing: gap) {
+            for c in chats key c.id {
+                Text(lifted ? "up" : "row").frame(height: 20 + c.id % 4 * 12)
+                    .moveDisabled(heads && c.head || c.id % every == 0 || c.id == locked)
+                    .onLongPress { emit("held") }
+            }.onMove {
+                emit("moved", from, to)
+                chats.move(from: from, to: to)
+            }
+        }
+    }
+    }
+}.disabled(off)

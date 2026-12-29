@@ -22,7 +22,7 @@ use loom_page::look::{Font, NamedFont, Theme};
 use loom_page::motion::FRAME;
 use loom_page::pointer::{CANCEL, DOWN, LEFT, MOUSE, MOVE, Pointer, TOUCH, UP, USED};
 use loom_page::view::{Event, Logic, ROW_PASSES, View};
-use loom_page::{Document, Node, NodeKind, Prop, PropKey, PropValue, Record, Value};
+use loom_page::{Document, Node, NodeKind, Prop, PropKey, PropValue, Record, Value, file};
 
 mod older;
 
@@ -168,6 +168,12 @@ fn documents() -> Vec<(PathBuf, Document)> {
                 Ok(result) => documents.push((path, result.document)),
                 Err(error) => assert!(!next::is_converted(&source), "{}: {error}", path.display()),
             }
+        }
+    }
+    for folder in ["runtime", "drawing_edges", "drawing_fuzz"] {
+        for path in loom_files(&root().join("compiler/older").join(folder)) {
+            let document = file::read(&fs::read(path.with_extension("page")).unwrap()).unwrap();
+            documents.push((path, document));
         }
     }
     documents
@@ -939,7 +945,9 @@ fn unmirrored(ltr: &View, rtl: &View, compared: &mut usize) -> Option<String> {
 fn right_to_left_pages_mirror_left_to_right_ones() {
     let rounds: usize =
         std::env::var("LOOM_FUZZ_ITERATIONS").ok().and_then(|s| s.parse().ok()).map_or(1, |n: usize| (n / 4000).max(1));
-    let documents = documents();
+    let mut documents = documents();
+    let sets_its_direction = "moving_texts_from_right_to_left.loom";
+    documents.retain(|(path, _)| !path.ends_with(sets_its_direction));
     let mut random = Random(0x9E37_79B9_7F4A_7C15);
     let mut compared = 0;
     for _ in 0..rounds {

@@ -13,7 +13,7 @@ use loom_page::look::{Surroundings, Theme, Wording};
 use loom_page::motion::{BACKGROUND, FRAME, OPACITY, Running};
 use loom_page::transition::FADE;
 use loom_page::view::{Logic, View};
-use loom_page::{Document, PropKey, Value};
+use loom_page::{Document, PropKey, Value, file};
 
 const NOW: f64 = 1_750_000_000.0;
 
@@ -119,6 +119,12 @@ fn documents() -> Vec<(PathBuf, Document)> {
                 Ok(result) => documents.push((path, result.document)),
                 Err(error) => assert!(!next::is_converted(&source), "{}: {error}", path.display()),
             }
+        }
+    }
+    for folder in ["runtime", "drawing_edges"] {
+        for path in loom_files(&root().join("compiler/older").join(folder)) {
+            let document = file::read(&fs::read(path.with_extension("page")).unwrap()).unwrap();
+            documents.push((path, document));
         }
     }
     documents

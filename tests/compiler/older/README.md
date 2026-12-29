@@ -4,7 +4,7 @@ The engine reads compiled pages of older versions, and some of what they hold ca
 
 A folder is named after the test file that uses it, and a page after its test, with a number if the test has several. The folders that start with `drawing` belong to `windows/tests`: the tests that draw all pages of `tests/drawing/edges`, `materials` and `motion` also draw those of `drawing_edges`, `drawing_materials` and `drawing_motion`.
 
-The other tests give the text and get the compiled page, by the `older/mod.rs` in `compiler/tests`, `engine/tests` and `windows/tests`. A text that has no page here fails.
+The other tests give the text and get the compiled page, by the `older/mod.rs` in `compiler/tests`, `engine/tests` and `windows/tests`. A text that has no page here fails, except in `direction.rs`, `only_old.rs` and `keyboard`: there the old compiler takes it. Four tests need that, and they go with that compiler.
 
 - **When the engine loses a feature,** its test, its page and its text go together.
 - **To change or add a page,** use the compiler of `46fbcfac`, the last commit before the pages moved to the new language. Change the text in the test and here, then run this from the top of that commit:

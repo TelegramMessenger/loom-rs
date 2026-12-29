@@ -18,7 +18,7 @@ fn files(kind: &str) -> Vec<PathBuf> {
 #[test]
 fn every_older_page_has_its_text_beside_it() {
     let (pages, texts) = (files("page"), files("loom"));
-    assert_eq!((pages.len(), texts.len()), (252, 252));
+    assert_eq!((pages.len(), texts.len()), (253, 253));
     assert!(pages.iter().all(|page| page.with_extension("loom").exists()));
 }
 
