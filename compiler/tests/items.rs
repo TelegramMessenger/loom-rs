@@ -4940,6 +4940,15 @@ impl Reordering<'_> {
 }
 
 #[test]
+fn every_old_page_dragged_with_the_pointer_opens_with_and_without_a_menu() {
+    for page in POINTED.iter().filter(|page| page.is_old) {
+        for has_menu in [false, true] {
+            old_framed(page.page, has_menu);
+        }
+    }
+}
+
+#[test]
 fn rows_dragged_with_the_pointer_follow_the_app() {
     let number = |name: &str| std::env::var(name).ok().and_then(|s| s.parse::<u64>().ok());
     let iterations = number("LOOM_FUZZ_ITERATIONS").map_or(3, |n| (n / 400).max(3));
