@@ -129,9 +129,15 @@ const HOLDING: [(&str, &str); 5] = [
     ("RadioButton", "RadioButton($pick, 2) { Text(\"Tea\") }"),
 ];
 
-const PAIRS: [(&str, &str); 49] = [
+const PAIRS: [(&str, &str); 55] = [
     ("Pager", "Pager($pick) { Text(\"Tea\") if isOn { Text(\"Milk\") } }"),
     ("Pager", "Pager($pick) { Text(\"Tea\") for n in rows { Text(\"\\(n)\") } }"),
+    ("Pager", "Pager($pick) { for n in rows key n { if isOn { Text(\"\\(n)\") } } }"),
+    ("Pager", "Pager($pick) { for n in rows key n { Text(\"\\(n)\").hidden(isOn) } }"),
+    ("Pager", "Pager($pick) { for n in rows key n { Text(\"\\(n)\") Text(\"Milk\") } }"),
+    ("Pager", "Pager($pick) { for n in rows key n { for m in rows key m { Text(\"\\(m)\") } } }"),
+    ("Pager", "Pager($pick) { Group { Text(\"Tea\") for n in rows key n { Text(\"\\(n)\") } } }"),
+    ("Pager", "Pager($pick) { Group { if isOn { for n in rows key n { Text(\"\\(n)\") } } } }"),
     ("Option", "Segments($pick) { Option(1) { Text(\"Tea\") } if let one = maybe { Option(one) { Text(\"Milk\") } } }"),
     ("Option", "Segments($pick) { for n in rows { Option(n) { Text(\"Tea\") } Option(n + 9) { Text(\"Milk\") } } }"),
     ("Option", "Segments($pick) { Option(1) { Text(\"Tea\") } if isOn { Option(2) { Text(\"Milk\") } } }"),
@@ -301,10 +307,16 @@ const PARTLY: [Partly; 35] = [
     ),
     partly(
         "Pager",
-        "pages with an `.id`, an `if` among the pages, or a `for` beside another page",
+        "pages with an `.id`, an `if` among the pages, a `for` beside another page or in an `if`, or a `for` without an end whose page is only an `if` without `else`, has `.hidden`, or is several views",
         &[
             ("A Pager whose pages have names", &[".id("]),
-            ("A Pager with these pages", &["{ Text(\"Tea\") for ", "{ Text(\"Tea\") if "]),
+            ("A Pager with these pages", &["Pager($pick) { Text(\"Tea\") for ", "{ Text(\"Tea\") if "]),
+            ("A page that is only an `if` without `else`", &["key n { if isOn { "]),
+            ("A page that can be hidden", &[".hidden(isOn)"]),
+            ("A page of several views", &[" Text(\"Milk\") } }"]),
+            ("A `for` in the `for` of the pages", &["key n { for "]),
+            ("A `for` beside other pages", &["Group { Text(\"Tea\") for "]),
+            ("A `for` in an `if` or a `switch`", &["Group { if isOn { for "]),
         ],
     ),
     partly(

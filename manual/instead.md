@@ -80,6 +80,12 @@ component PhotoPage {
 | `Pager($text) { Text("Tea").id("tea") }` | The number of the page, from 0, in the state |
 | `Pager($part) { Text("Tea"); if isOn { Text("Milk") } }` | A `Pager` with one `for` over a list of pages |
 | `Pager($part) { Text("Tea"); for n in rows { Text("\(n)") } }` | The same |
+| `Pager($page) { for n in rows { if n > 1 { Text("\(n)") } } }` | `for n in rows.filter(n => n > 1)` |
+| `Pager($page) { for n in rows { Text("\(n)").hidden(n > 1) } }` | The same |
+| `Pager($page) { for n in rows { Text("\(n)"); Text("Milk") } }` | A `VStack` around the views of a page |
+| `Pager($page) { for n in rows { for m in rows { Text("\(n + m)") } } }` | One list of all the pages |
+| `Pager($page) { Group { Text("Tea"); for n in rows { Text("\(n)") } } }` | The same |
+| `Pager($page) { Group { if isOn { for n in rows { Text("\(n)") } } } }` | The `if` around the `Pager` |
 | `Text("Tea").align(isOn ? .leading : .trailing)` | A `ZStack` around the text, with the frame and this `.align` |
 | `Text("Tea").frame(height: 40).align(.center)` | A `ZStack` around the text, with the frame and the `.align` |
 | `HStack { Text("Tea").alignSelf(.firstBaseline) }` | `HStack(alignment: .firstBaseline)`, which lines up all its texts |

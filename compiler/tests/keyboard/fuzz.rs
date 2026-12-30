@@ -81,6 +81,8 @@ struct Shape {
 
 const USUAL: Shape = Shape { row: ROW, has_taps_around: false };
 
+const A_PAGER: usize = 4;
+
 fn section(random: &mut Random, shape: Shape, out: &mut String) {
     let n = out.len();
     let ([row, end_of_row], [column, end_of_column]) = (shape.row, COLUMN);
@@ -104,7 +106,9 @@ fn section(random: &mut Random, shape: Shape, out: &mut String) {
                 "{end_of_column}.onTap {{ log.append(\"tap across \\(r)\") }} }} }} }}.frame(width: 200, height: 100)"
             ),
         ),
-        4 => ("Pager($s1) { Button(\"page\").onTap { } Group {".into(), "} }.frame(width: 300, height: 150)".into()),
+        A_PAGER => {
+            ("Pager($s1) { Button(\"page\").onTap { } Group {".into(), "} }.frame(width: 300, height: 150)".into())
+        }
         5 => (
             format!("ViewThatFits {{ {row}"),
             format!("{end_of_row}\nText(\"short\").onTap {{ log.append(\"tap short\") }} }}"),
@@ -157,7 +161,12 @@ fn section(random: &mut Random, shape: Shape, out: &mut String) {
     };
     out.push_str(&open);
     out.push('\n');
+    let start = out.len();
     items(random, 2, shape.row, out);
+    if kind == A_PAGER {
+        let inside = out.split_off(start).replace(" + 1) {", " + 1).slice(0, 5) {");
+        out.push_str(&inside);
+    }
     out.push_str(&close);
     let says = if matches!(kind, 6 | 7) { String::new() } else { says_about(random, n) };
     if matches!(kind, 8 | 10) {

@@ -386,6 +386,13 @@ impl Page {
     }
 }
 
+fn make_the_pages_show_nothing_at_times(document: &mut Document) {
+    let first = document.nodes.iter().find(|node| node.kind == NodeKind::ForEach).unwrap().children[0];
+    let page = &mut document.nodes[first as usize];
+    assert_eq!((page.kind, page.children.len()), (NodeKind::Conditional, 2));
+    page.children.pop();
+}
+
 #[test]
 fn a_pager_does_with_the_pages_near_its_page_what_it_does_with_all_of_them() {
     let mut random = Random(asked_for("LOOM_PAGED_SEED", 0x9e37_79b9_7f4a_7c15));
@@ -430,11 +437,15 @@ component Main {{ state rows: [Row] = [] {states} Part(rows: rows, $at, $turns, 
             }
             format!("component Main {{ state rows: [Row] = [] {states} {tree} }}")
         };
-        let sources = [written(page), written(&format!("if yes {{ {page} }}"))];
+        let sources = [written(page), written(&format!("if yes {{ {page} }} else {{ Text(\"never\") }}"))];
         let is_long = random.below(2) == 0;
         let mut rows: Vec<Value> = (0..5 + random.below(40)).map(|id| row(id, None)).collect();
         let mut pages = sources.each_ref().map(|source| {
-            let mut page = Page::open(converted(source), &[]);
+            let mut document = converted(source);
+            if *source == sources[1] {
+                make_the_pages_show_nothing_at_times(&mut document);
+            }
+            let mut page = Page::open(document, &[]);
             *page.seen.listed.borrow_mut() = Some(rows.clone());
             let given = if is_long { long(rows.len() as u64) } else { Value::list(rows.clone()) };
             page.set("rows", given);

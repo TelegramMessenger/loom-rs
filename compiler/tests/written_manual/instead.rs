@@ -7,6 +7,7 @@ const HOST: &str = "component Page {
     state isOn = false
     state text = \"\"
     state part = 0.5
+    state page = 0
     state rows = [1, 2]
 
     ";
@@ -16,10 +17,10 @@ const REFUSED: [&str; 8] = [
     "in `.alignSelf` doesn't work",
     "can't call `add`, which is an action",
     "builds every row at once",
+    "makes a Pager build every page at once",
     "can show nothing",
     "takes work and shows nothing",
     "scrolls down inside what scrolls down",
-    "needs a height of its own",
 ];
 
 fn written(text: &str) -> impl Iterator<Item = (usize, String)> {

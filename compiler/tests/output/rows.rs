@@ -14,6 +14,8 @@ component Few(parts: [int]) { VStack { for part in parts { Text(\"\\(part)\") } 
 component Rows(all: [Row]) { List { for row in all key row.id { Text(row.title) } } }
 component Along(all: [Row], axis: Axis) { ScrollView(axis) { Rows(all: all) } }
 component Sided { slot side { Text(\"none\") } }
+component Loop(all: [Row]) { for row in all key row.id { Text(row.title) } }
+component Two(row: Row) { Text(row.title) Text(\"b\") }
 ";
 
 fn why(tree: &str) -> Option<String> {
@@ -258,4 +260,106 @@ fn values_handed_on_through_many_places_are_worked_out_soon() {
     };
     assert_eq!((looped("[1, 2]"), looped("range(n)")), (true, false));
     assert!(start.elapsed().as_secs() < 5);
+}
+
+#[test]
+fn a_page_that_would_make_a_pager_build_every_page_is_refused() {
+    let all = |start: &str, end: &str, pages: &[&str]| {
+        let message = format!("{start} makes a Pager build every page at once. {end}");
+        let trees: Vec<_> = pages.iter().map(|pages| format!("Pager($page) {{ {pages} }}")).collect();
+        all_refused(&message, &trees.iter().map(String::as_str).collect::<Vec<_>>());
+    };
+    let leave_out = "Leave such pages out of the list, as `for row in items.filter(row => …)`";
+    all(
+        "A page that is only an `if` without `else`",
+        leave_out,
+        &[
+            "for row in all key row.id { if row.isOld { Text(row.title) } }",
+            "for row in all key row.id { let old = row.isOld if old { Text(row.title) } }",
+            "for row in all key row.id { if row.isOld { Text(\"a\") } else if row.id == 1 { Text(\"b\") } }",
+            "for row in all key row.id { Group { if row.isOld { Text(row.title) } } }",
+            "for row in all key row.id { Maybe(row: row) }",
+            "for row in all key row.id { Panel { Maybe(row: row) } }",
+            "for row in all key row.id { Sided { side: { Maybe(row: row) } } }",
+            "Group { for row in all key row.id { Maybe(row: row) } }",
+            "for row in all.slice(0, 51) key row.id { Maybe(row: row) }",
+        ],
+    );
+    all(
+        "A page that is only a `switch` with an empty case",
+        leave_out,
+        &["for row in all key row.id { switch row.way { case .up: Text(\"up\") else: } }"],
+    );
+    all(
+        "A page that can be hidden",
+        leave_out,
+        &[
+            "for row in all key row.id { Text(row.title).hidden(row.isOld) }",
+            "for row in all key row.id { if row.isOld { Text(\"a\") } else { Text(\"b\").hidden(n == 1) } }",
+        ],
+    );
+    all(
+        "A page of several views",
+        "Put them in a `VStack`",
+        &[
+            "for row in all key row.id { Text(row.title) Text(\"b\") }",
+            "for row in all key row.id { Two(row: row) }",
+            "for row in all key row.id { Group { Text(row.title) Text(\"b\") } }",
+            "for row in all key row.id { if row.isOld { Text(\"a\") } else { Text(\"b\") Text(\"c\") } }",
+        ],
+    );
+    all(
+        "A `for` in the `for` of the pages",
+        "Put it in a `VStack`, or go through one list of all the pages",
+        &[
+            "for row in all key row.id { for part in row.parts key part { Text(\"\\(part)\") } }",
+            "for i in range(3) { for row in all key row.id { Text(row.title) } }",
+            "for i in range(8) { for k in range(8) { Text(\"\\(i + k)\") } }",
+            "for i in range(3) { if i == n { Loop(all: all) } else { Text(\"a\") } }",
+        ],
+    );
+    all(
+        "A `for` beside other pages",
+        "Go through one list of all the pages",
+        &[
+            "Text(\"a\") Loop(all: all)",
+            "Loop(all: all) Loop(all: all)",
+            "Group { Text(\"a\") for row in all key row.id { Text(row.title) } }",
+        ],
+    );
+    all(
+        "A `for` in an `if` or a `switch`",
+        "Put that around the Pager",
+        &[
+            "Group { if n == 1 { for row in all key row.id { Text(row.title) } } }",
+            "Group { if n == 1 { Loop(all: all) } else { Loop(all: all) } }",
+        ],
+    );
+    all(
+        "A `for` with `.onMove`",
+        "Leave the `.onMove` out",
+        &["for row in all key row.id { Text(row.title) }.onMove { move => n = 1 }"],
+    );
+}
+
+#[test]
+fn pages_that_are_built_near_the_screen_or_are_few_compile() {
+    all_compile(&[
+        "Pager($page) { for row in all key row.id { Text(row.title) } }",
+        "Pager($page) { for row in all key row.id { let title = row.title Text(title) } }",
+        "Pager($page) { for row in all key row.id { Always(row: row) } }",
+        "Pager($page) { for row in all key row.id { VStack { Maybe(row: row) Text(\"b\").hidden(row.isOld) } } }",
+        "Pager($page) { for row in all key row.id { VStack { for part in row.parts { Text(\"\\(part)\") } } } }",
+        "Pager($page) { for row in all key row.id { switch row.way { case .up: Text(\"up\") else: Text(\"down\") } } }",
+        "Pager($page) { for row in all key row.id { Rows(all: all) } }",
+        "Pager($page) { Loop(all: all) }",
+        "Pager($page) { Group { Loop(all: all) } }",
+        "Pager($page) { Panel { for row in all key row.id { Text(row.title) } } }",
+        "Pager($page) { Text(\"a\") Text(\"b\").hidden(n == 1) }",
+        "Pager($page) { Text(\"a\") Rows(all: all) VStack { Loop(all: all) } }",
+        "Pager($page) { for row in all.slice(0, 50) key row.id { Maybe(row: row) } }",
+        "Pager($page) { for row in all.slice(0, 50) key row.id { Two(row: row) } }",
+        "Pager($page) { for i in range(5) { for k in range(BY) { Text(\"\\(i + k)\") } } }",
+        "Pager($page) { Text(\"a\") Loop(all: all.slice(0, 9)) }",
+    ]);
 }
