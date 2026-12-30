@@ -530,18 +530,24 @@ fn with_all_inside(items: &Items, top: u32) -> HashSet<u32> {
     out
 }
 
-fn settled_by_history(items: &Items, document: &Document, has_a_height: bool) -> HashSet<u32> {
+const MOST_WITHOUT_A_HEIGHT: f64 = 2000.0;
+
+fn settled_by_history(items: &Items, document: &Document, without_a_height: Option<&Layout>) -> HashSet<u32> {
     let mut out = HashSet::new();
     let mut stack = vec![items.root()];
     while let Some(at) = stack.pop() {
         stack.extend(items.children(at));
         let Some(rows) = items.lazy(at) else { continue };
-        if !has_a_height && (items.children(at).len() as u64) < rows.len {
-            return with_all_inside(items, items.root());
-        }
         let mut top = items.parent(at);
         while top != u32::MAX && !document.nodes[items.node(top) as usize].kind.is_scroll() {
             top = items.parent(top);
+        }
+        let is_estimated = (items.children(at).len() as u64) < rows.len;
+        if is_estimated
+            && without_a_height
+                .is_some_and(|layout| top == u32::MAX || layout.exact_frame(top).height < MOST_WITHOUT_A_HEIGHT)
+        {
+            return with_all_inside(items, items.root());
         }
         let mut inside = vec![if top == u32::MAX { items.root() } else { top }];
         while let Some(i) = inside.pop() {
@@ -891,7 +897,11 @@ fn kept_drawings_equal_drawings_made_again() {
                 if let Err(failure) = settled
                     .and_then(|_| same_drawing(kept, &made))
                     .and_then(|_| {
-                        let history = settled_by_history(view.items(), view.document(), size.1.is_finite());
+                        let history = settled_by_history(
+                            view.items(),
+                            view.document(),
+                            size.1.is_infinite().then_some(kept_layout),
+                        );
                         same_frames(kept, kept_layout, &made, &made_layout, &history)
                     })
                     .and_then(|_| replica.apply(kept, kept_layout))
@@ -5645,7 +5655,7 @@ fn a_reloaded_page_is_one_opened_with_its_values() {
                 let (made, made_layout) = (fresh.drawing().unwrap(), fresh.layout().unwrap());
                 let (drawing, layout) = (view.drawing().unwrap(), view.layout().unwrap());
                 assert!(drawing.entries().iter().all(|e| e.id > last), "an item of the old page came back");
-                let history = settled_by_history(view.items(), view.document(), height.is_finite());
+                let history = settled_by_history(view.items(), view.document(), height.is_infinite().then_some(layout));
                 let was_scrolled = drawing.entries().iter().any(|e| layout.target(e.item).is_some_and(|t| t > 0.5));
                 scrolled += usize::from(was_scrolled);
                 if let Err(failure) = if was_scrolled || view.focused().is_some() {
