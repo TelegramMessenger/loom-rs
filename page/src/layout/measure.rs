@@ -417,7 +417,7 @@ impl Layout {
         }
     }
 
-    fn scrolled_if_lower(&self, e: u32, p: Size) -> Option<bool> {
+    pub(super) fn scrolled_if_lower(&self, e: u32, p: Size) -> Option<bool> {
         let n = &self.nodes[e as usize];
         self.kept(e, p).map(|at| n.cache[at].p.h == INF && n.bits & FIRST_KEPT_SCROLLS << at != 0)
     }

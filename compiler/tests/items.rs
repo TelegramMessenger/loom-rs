@@ -543,10 +543,8 @@ fn settled_by_history(items: &Items, document: &Document, without_a_height: Opti
             top = items.parent(top);
         }
         let is_estimated = (items.children(at).len() as u64) < rows.len;
-        if is_estimated
-            && without_a_height
-                .is_some_and(|layout| top == u32::MAX || layout.exact_frame(top).height < MOST_WITHOUT_A_HEIGHT)
-        {
+        let is_lower_than_it_gets = |layout: &Layout| layout.exact_frame(items.root()).height < MOST_WITHOUT_A_HEIGHT;
+        if is_estimated && without_a_height.is_some_and(|layout| top == u32::MAX || is_lower_than_it_gets(layout)) {
             return with_all_inside(items, items.root());
         }
         let mut inside = vec![if top == u32::MAX { items.root() } else { top }];

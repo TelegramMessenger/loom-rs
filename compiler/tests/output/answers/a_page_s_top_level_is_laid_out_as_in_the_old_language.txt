@@ -452,8 +452,8 @@ on 1500 x 2500
 on 400 x inf
     0 0, 8 x 20
     0 20, 400 x 20 and 99 more, one every 20
-    0 20, 400 x 2000
-    0 0, 400 x 2020
+    0 20, 400 x 1980
+    0 0, 400 x 2000 and 1 more, one every 20
 on inf x 600
     0 0, 8 x 20
     0 20, 24 x 20 and 87 more, one every 20
@@ -463,8 +463,8 @@ on inf x 600
 on inf x inf
     0 0, 8 x 20
     0 20, 24 x 20 and 99 more, one every 20
-    0 20, 24 x 2000
-    0 0, 24 x 2020
+    0 20, 24 x 1980
+    0 0, 24 x 2000 and 1 more, one every 20
 
 == Text("a") List { for n in range(100) key n { Text("r\(n)") } }.grow() from right to left
 on 400 x 600
@@ -487,8 +487,8 @@ on 1500 x 2500
     1492 0, 8 x 20
 on 400 x inf
     0 20, 400 x 20 and 99 more, one every 20
-    0 20, 400 x 2000
-    0 0, 400 x 2020
+    0 20, 400 x 1980
+    0 0, 400 x 2000 and 1 more, one every 20
     392 0, 8 x 20
 on inf x 600
     0 20, 24 x 20 and 87 more, one every 20
@@ -498,8 +498,8 @@ on inf x 600
     16 0, 8 x 20
 on inf x inf
     0 20, 24 x 20 and 99 more, one every 20
-    0 20, 24 x 2000
-    0 0, 24 x 2020
+    0 20, 24 x 1980
+    0 0, 24 x 2000 and 1 more, one every 20
     16 0, 8 x 20
 
 == for n in range(3) key n { Text("r\(n)") } from left to right

@@ -75,6 +75,17 @@ impl Page {
         page
     }
 
+    fn within(tree: &str, states: &[(&str, Value)], width: f64, largest: f64) -> Page {
+        let mut page = Page::with(tree, states, width, ENDLESS);
+        page.view.set_largest(0.0, largest);
+        page.settle();
+        page
+    }
+
+    fn whole(&self) -> f64 {
+        self.view.layout().unwrap().frame(self.view.items().root()).height
+    }
+
     fn resize(&mut self, width: f64, height: f64) {
         self.view.resize(width, height, 1.0);
         self.settle();
@@ -283,8 +294,8 @@ fn a_list_that_gets_rows_grows_until_the_room_ends() {
 #[test]
 fn a_list_in_a_page_without_a_height_is_at_most_as_high_as_the_app_says() {
     let mut page = Page::of(&format!("VStack {{ Text(\"a\") {MANY} Text(\"b\") }}"), 300.0, ENDLESS);
-    assert_eq!((page.scrolls(), page.heights(NodeKind::Vstack)), (vec![2000.0], vec![2040.0]));
-    for (largest, height) in [(600.0, 600.0), (700.0, 700.0), (0.0, 2000.0), (ENDLESS, 2000.0), (250.0, 250.0)] {
+    assert_eq!((page.scrolls(), page.heights(NodeKind::Vstack)), (vec![1960.0], vec![2000.0]));
+    for (largest, height) in [(600.0, 560.0), (700.0, 660.0), (0.0, 1960.0), (ENDLESS, 1960.0), (250.0, 210.0)] {
         let rows = page.view.work().rows;
         assert_eq!(page.view.set_largest(900.0, largest), largest != ENDLESS, "{largest}");
         page.settle();
@@ -298,7 +309,93 @@ fn a_list_in_a_page_without_a_height_is_at_most_as_high_as_the_app_says() {
     page.set("many", Value::Int(50));
     assert_eq!(page.scrolls(), [160.0]);
     page.resize(300.0, ENDLESS);
-    assert_eq!(page.scrolls(), [90.0]);
+    assert_eq!(page.scrolls(), [50.0]);
+}
+
+fn rows(count: &str) -> String {
+    format!("List {{ for i in range({count}) key i {{ Rectangle().frame(height: 40) }} }}")
+}
+
+#[test]
+fn a_page_without_a_height_stays_within_what_the_app_says_where_its_lists_can_get_lower() {
+    let (few, many) = (&rows("few"), &rows("many"));
+    let box_of = |height: u32| format!("Rectangle().frame(height: {height})");
+    let (search, text) = (&box_of(50), &box_of(60));
+    for (inside, lists, height) in [
+        (format!("{search} {few} {text}"), vec![200.0], 310.0),
+        (format!("{search} {many} {text}"), vec![690.0], 800.0),
+        (format!("{search} {many}"), vec![750.0], 800.0),
+        (format!("{search} {few} {many} {text}"), vec![200.0, 490.0], 800.0),
+        (format!("{search} {many} {many} {text}"), vec![345.0, 345.0], 800.0),
+        (format!("{search} {many}.priority(1) {many} {text}"), vec![690.0, 0.0], 800.0),
+        (format!("{search} VStack {{ {text} {many} }}.padding(10)"), vec![670.0], 800.0),
+        (format!("{search} {many}.grow() {text}"), vec![690.0], 800.0),
+        (format!("{search} {few} Spacer() {text}"), vec![200.0], 310.0),
+        (format!("{search} {many} Spacer() {text}"), vec![690.0], 800.0),
+        (format!("{search} {many} {}", box_of(740)), vec![10.0], 800.0),
+        (format!("{search} {many} {}", box_of(900)), vec![0.0], 950.0),
+        (format!("{search} {many}.frame(minHeight: 100) {}", box_of(900)), vec![100.0], 1050.0),
+        (format!("{} {text}", box_of(900)), vec![], 960.0),
+        (format!("{search} Grid(columns: 1) {{ {many} }} {text}"), vec![800.0], 910.0),
+        (format!("{search} Wrap {{ {many} }} {text}"), vec![800.0], 910.0),
+        (format!("{search} ScrollView {{ {many} }} {text}"), vec![690.0], 800.0),
+    ] {
+        let page = Page::within(&format!("VStack {{ {inside} }}"), &[], 300.0, 800.0);
+        assert_eq!((page.scrolls(), page.whole()), (lists, height), "{inside}\n{}", page.picture());
+        assert!(page.view.work().rows <= 2 * MOST_BUILT, "{} rows of\n{inside}", page.view.work().rows);
+    }
+}
+
+#[test]
+fn a_page_without_a_height_goes_past_what_the_app_says_and_back_without_a_jump() {
+    let tree = format!("VStack {{ Rectangle().frame(height: 50) {} Rectangle().frame(height: 60) }}", rows("few"));
+    let mut page = Page::within(&tree, &[], 300.0, 800.0);
+    for count in [5, 17, 18, 100, 50_000, 18, 17, 0, 50_000, 3] {
+        let before = page.view.work().rows;
+        page.set("few", Value::Int(count));
+        let list = (count as f64 * 40.0).min(690.0);
+        assert_eq!((page.scrolls(), page.whole()), (vec![list], list + 110.0), "{count} rows");
+        assert!(page.view.work().rows - before <= MOST_BUILT, "{} rows", page.view.work().rows - before);
+    }
+}
+
+#[test]
+fn the_last_row_of_a_lowered_list_scrolls_into_view() {
+    let tree = format!("VStack {{ Rectangle().frame(height: 50) {} Rectangle().frame(height: 60) }}", rows("few"));
+    let mut page = Page::within(&tree, &[("few", Value::Int(100))], 300.0, 800.0);
+    let list = page.items(NodeKind::Scroll)[0];
+    page.view.scrolled(page.view.items().id(list), 3310.0, 3310.0);
+    page.settle();
+    let layout = page.view.layout().unwrap();
+    let ends = page.items(NodeKind::Rect).into_iter().filter(|&row| layout.scroll_around(row).is_some());
+    let last = ends.map(|row| layout.from_start(row, list).y + 40.0).fold(0.0, f64::max);
+    assert_eq!((last, layout.offset(list), layout.frame(list).height), (4000.0, Some(3310.0), 690.0));
+}
+
+#[test]
+fn what_counts_from_the_height_of_a_page_without_one_goes_on_evenly_past_what_the_app_says() {
+    let list = "List { for i in range(1) key i { Rectangle().frame(height: tall) } }";
+    for (inside, kind) in [
+        (format!("{list} Rectangle().frame(height: 25%)"), NodeKind::Rect),
+        (format!("Rectangle().frame(height: 50) {list} Spacer() Text(\"b\")"), NodeKind::Text),
+        (format!("{list} Text(\"b\").grow()"), NodeKind::Text),
+        (format!("Text(\"b\") {list}.grow() Rectangle().grow()"), NodeKind::Rect),
+        (format!("HStack {{ {list} Text(\"b\").fillHeight() }} Text(\"b\")"), NodeKind::Text),
+        (format!("ZStack {{ {list}.padding(9) Text(\"b\").fillHeight() }} Text(\"b\")"), NodeKind::Text),
+        (format!("{list} Pager($at) {{ Text(\"b\") }}.grow()"), NodeKind::Hscroll),
+        (format!("{list} Pager($at) {{ Text(\"b\") }}"), NodeKind::Hscroll),
+        (format!("VStack {{ {list} Text(\"b\") }}.frame(height: 50%)"), NodeKind::Text),
+    ] {
+        let mut page = Page::within(&format!("VStack {{ {inside} }}"), &[], 300.0, 400.0);
+        let mut last = None;
+        for tall in (200..600).step_by(2) {
+            page.set("tall", Value::Int(tall));
+            let now = [page.heights(kind), page.scrolls(), vec![page.whole()]].concat();
+            let jumped = |last: &Vec<f64>| last.iter().zip(&now).any(|(a, b)| (a - b).abs() > 3.0);
+            assert!(!last.as_ref().is_some_and(jumped), "{last:?} {now:?} at {tall}\n{inside}");
+            last = Some(now);
+        }
+    }
 }
 
 #[test]
@@ -312,7 +409,7 @@ fn a_reloaded_page_keeps_how_high_the_app_lets_its_lists_get() {
     let document = next::compile(&source, &options).unwrap().document;
     page.view.reload(Arc::new(Logic::prepare(&document)), document, Box::new(App));
     page.settle();
-    assert_eq!(page.scrolls(), [250.0]);
+    assert_eq!(page.scrolls(), [230.0]);
 }
 
 #[test]
@@ -523,7 +620,7 @@ fn a_page_with_lists_that_changes_looks_as_a_new_one_and_builds_only_what_shows(
     let rounds = setting("LOOM_HEIGHTS_ROUNDS", 300);
     let pictures = std::env::var("LOOM_HEIGHTS_WRITE").ok();
     let mut written = String::new();
-    let mut looked_at = 0;
+    let (mut looked_at, mut filled) = (0, 0);
     for seed in first..first + rounds {
         let mut random = Random::of(seed);
         let tree = tree(&mut random, 3);
@@ -538,16 +635,29 @@ fn a_page_with_lists_that_changes_looks_as_a_new_one_and_builds_only_what_shows(
         states.push(("at", Value::Int(0)));
         let has_pages = tree.contains("Pager");
         let (mut width, mut height) = (300.0, 300.0);
-        let mut page = Page::with(&tree, &states, width, height);
+        let largest = [2000.0, 400.0, 250.0][seed as usize % 3];
+        let opened = |states: &[(&str, Value)], width: f64, height: f64| {
+            let mut page = Page::with(&tree, states, width, height);
+            page.view.set_largest(0.0, largest);
+            page.settle();
+            page
+        };
+        let mut page = opened(&states, width, height);
         for step in 0..6 {
             if pictures.is_some() {
                 writeln!(written, "== {seed} {step} {tree}\n{}", page.picture()).unwrap();
             } else {
-                let new = Page::with(&tree, &states, width, height);
+                let new = opened(&states, width, height);
                 let shows_what_it_measured = new.widths(NodeKind::Fits).iter().all(|&fits| fits <= width);
                 let differs = first_difference(&page.picture(), &new.picture()).filter(|_| shows_what_it_measured);
                 assert_eq!(differs, None, "seed {seed}, step {step}, {states:?}, {width} {height}\n{tree}");
                 assert!(new.view.work().rows <= most, "seed {seed}: {} rows\n{tree}", new.view.work().rows);
+                if height == ENDLESS && new.whole() == largest {
+                    let given = opened(&states, width, largest);
+                    let differs = first_difference(&new.picture(), &given.picture());
+                    assert_eq!(differs, None, "seed {seed}, step {step}, {states:?}, {width} {largest}\n{tree}");
+                    filled += 1;
+                }
             }
             let value = match random.below(6) {
                 0 => {
@@ -566,7 +676,7 @@ fn a_page_with_lists_that_changes_looks_as_a_new_one_and_builds_only_what_shows(
             *states.iter_mut().find(|(name, _)| *name == value.0).unwrap() = value.clone();
         }
     }
-    println!("{looked_at} pages of {rounds}");
+    println!("{looked_at} pages of {rounds}, {filled} times as high as they get");
     if let Some(path) = pictures {
         std::fs::write(path, written).unwrap();
     }
@@ -716,16 +826,16 @@ fn a_pager_that_fills_builds_the_same_pages() {
 #[test]
 fn a_pager_is_at_most_as_high_as_the_space_that_is_left() {
     let high = "Rectangle().frame(width: 40, height: 5000) Text(\"b\")";
-    for (around, height, most) in [
-        ("VStack { Text(\"a\") @.frame(maxHeight: 90) Text(\"b\") }", 300.0, 90.0),
-        ("VStack { Text(\"a\") @ Text(\"b\") }", ENDLESS, 2000.0),
-        ("ScrollView { VStack { Text(\"a\") @ Text(\"b\") } }", 300.0, 5000.0),
-        ("ZStack { @ }", 300.0, 300.0),
+    for (around, height, most, halfway) in [
+        ("VStack { Text(\"a\") @.frame(maxHeight: 90) Text(\"b\") }", 300.0, 90.0, 55.0),
+        ("VStack { Text(\"a\") @ Text(\"b\") }", ENDLESS, 1960.0, 1010.0),
+        ("ScrollView { VStack { Text(\"a\") @ Text(\"b\") } }", 300.0, 5000.0, 2510.0),
+        ("ZStack { @ }", 300.0, 300.0, 160.0),
     ] {
         let mut page = paged(around, high, 300.0, height);
         assert_eq!(page.high(), most, "{around}\n{}", page.picture());
         page.turn(0.5, 1.0);
-        assert_eq!(page.high(), (most + 20.0) / 2.0, "{around}\n{}", page.picture());
+        assert_eq!(page.high(), halfway, "{around}\n{}", page.picture());
         page.turn(1.0, 1.0);
         assert_eq!(page.high(), 20.0, "{around}\n{}", page.picture());
     }
@@ -845,7 +955,12 @@ fn a_random_turn_leaves_the_page_as_a_new_one_and_never_jumps() {
         let around = around.replace('@', &format!("@{size}"));
         let height = [300.0, 300.0, 640.0, ENDLESS][random.below(4)];
         let pages = format!("for i in range(many) key i {{ {page} }}");
-        let mut turned = paged(&around, &pages, 300.0, height);
+        let within = |mut page: Page| {
+            page.view.set_largest(0.0, [2000.0, 300.0][seed as usize % 2]);
+            page.settle();
+            page
+        };
+        let mut turned = within(paged(&around, &pages, 300.0, height));
         let mut at = 0.0f64;
         let mut told = Vec::new();
         for _ in 0..6 {
@@ -881,7 +996,7 @@ fn a_random_turn_leaves_the_page_as_a_new_one_and_never_jumps() {
         turned.settle();
         let new = {
             let tree = around.replace('@', &format!("Pager($at) {{ {pages} }}"));
-            Page::with(&tree, &[("many", Value::Int(50_000)), ("at", Value::Int(rest as i64))], 300.0, height)
+            within(Page::with(&tree, &[("many", Value::Int(50_000)), ("at", Value::Int(rest as i64))], 300.0, height))
         };
         let differs = first_difference(&turned.picture(), &new.picture());
         assert_eq!(differs, None, "seed {seed}: page {rest} after {told:?}\n{around}\n{page}");

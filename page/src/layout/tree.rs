@@ -1,6 +1,6 @@
 use std::mem;
 
-use super::shape::{Shape, shape_of, template_of};
+use super::shape::{Shape, down, shape_of, template_of};
 use super::{
     Env, FRESH, INF, KEPT_SCROLLS, Layout, MARKED, NO_ROW, NONE, Node, RIGHT_TO_LEFT, Rect, Region, SEEN, Saved, Size,
     TRANSPARENT, Task,
@@ -142,12 +142,9 @@ impl Layout {
         self.settle(env);
         let view = Size { w: self.width, h: self.height };
         let a = self.size_now(env, root, view);
-        let frame = Rect {
-            x: 0.0,
-            y: 0.0,
-            width: if view.w.is_finite() { view.w } else { a.w },
-            height: if view.h.is_finite() { view.h } else { a.h },
-        };
+        let width = if view.w.is_finite() { view.w } else { a.w };
+        let height = if view.h.is_finite() { view.h } else { self.lowered_to_the_largest(env, view, width, a.h) };
+        let frame = Rect { x: 0.0, y: 0.0, width, height };
         let n = &mut self.nodes[root as usize];
         let resized = !n.placed || n.laid.w != frame.width || n.laid.h != frame.height;
         if n.frame != frame || !n.placed {
@@ -173,6 +170,14 @@ impl Layout {
             self.shifts = Some(shifts);
         }
         self.follow(env);
+    }
+
+    fn lowered_to_the_largest(&mut self, env: &mut Env, view: Size, width: f64, height: f64) -> f64 {
+        let most = down(self.highest(), self.pixels());
+        if height <= most || self.scrolled_if_lower(self.root, view) != Some(true) {
+            return height;
+        }
+        self.size_now(env, self.root, Size { w: width, h: most }).h.max(most).min(height)
     }
 
     fn enlist(&mut self, i: u32, shape: &Shape) {

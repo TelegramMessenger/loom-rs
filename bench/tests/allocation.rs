@@ -189,6 +189,41 @@ component Page {
     }
 }"#;
 
+fn allocations_with_a_long_list(height: f64) -> (usize, usize) {
+    let page = r#"component Page {
+    state tall = 50
+    VStack {
+        Rectangle().frame(height: tall)
+        List { for n in range(50000) key n { Rectangle().frame(height: 40) } }
+        Rectangle().frame(height: 60)
+    }
+}"#;
+    let document = compiled(page);
+    let mut view = View::with_host(Arc::new(Logic::prepare(&document)), document, Box::new(NoHost));
+    view.set_theme(Theme::default());
+    view.resize(400.0, height, 1.0);
+    view.set_largest(0.0, 600.0);
+    let tall = view.slot("tall").unwrap();
+    let mut changing = 0;
+    for k in 0..12 {
+        view.give(tall, Value::Int(50 + k % 2));
+        let before = ALLOCATIONS.with(Cell::get);
+        view.update(1.0 + k as f64);
+        changing = ALLOCATIONS.with(Cell::get) - before;
+        while view.next_event().is_some() {}
+    }
+    assert_eq!(view.layout().unwrap().frame(view.items().root()).height, 600.0);
+    let before = ALLOCATIONS.with(Cell::get);
+    view.update(20.0);
+    (changing, ALLOCATIONS.with(Cell::get) - before)
+}
+
+#[test]
+fn a_page_whose_list_gets_lower_allocates_as_little_as_one_with_a_height() {
+    let (changing, idle) = allocations_with_a_long_list(f64::INFINITY);
+    assert_eq!((changing, idle), (allocations_with_a_long_list(600.0).0, 0));
+}
+
 fn compiling_allocations(view: &str) -> usize {
     let source = format!("component Page {{\n    VStack {{\n{} }}\n}}", format!("{view}\n").repeat(100));
     compiled(&source);

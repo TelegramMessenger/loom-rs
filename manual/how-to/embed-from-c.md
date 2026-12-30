@@ -285,7 +285,7 @@ static bool open_page(App* app, const LoomPage* page, double width, double heigh
 - `scale` is how many pixels a point is: 1.5 at 150%. Everything else is in points.
 - The `1` is the port's `tag`, a number of the app's own. It comes back with every question and event of that port.
 - **A page waits for each parameter that has no default.** Until the app has set them all, the port shows nothing. `why` in its `LoomPortFrame` names what is missing.
-- **`INFINITY` for a height or a width** means that the port takes the size of its content. The frame says what it became. An app that has to know at once asks `loom_port_measure`. A list or a `ScrollView` in it grows only up to `largest` in [the window's settings](#colors-fonts-and-the-users-settings), and then scrolls. A `Pager` ends there too.
+- **`INFINITY` for a height or a width** means that the port takes the size of its content. The frame says what it became. An app that has to know at once asks `loom_port_measure`. A list or a `ScrollView` in it grows only up to `largest` in [the window's settings](#colors-fonts-and-the-users-settings), and then scrolls. A `Pager` ends there too. A long list leaves room for the views around it, so that the whole page fits.
 
 ## 5. Update on each frame
 

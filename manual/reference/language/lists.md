@@ -97,7 +97,7 @@ VStack {
 }
 ```
 
-A list that stands in a `ScrollView` scrolls with it, and still builds only what is near. Where the app leaves the page's height open, as in a popup, a list is at most as high as the window in an app that shows its pages in XAML, and 2,000 high in others, unless the app gives another limit.
+A list that stands in a `ScrollView` scrolls with it, and still builds only what is near. Where the app leaves the page's height open, as in a popup, the page is as high as what is in it, but its lists make it at most as high as the window in an app that shows its pages in XAML, and 2,000 high in others, unless the app gives another limit. So a long list leaves room for what stands above and below it, and scrolls. In a `Grid` or a `Wrap` it doesn't: there the list alone can be as high as the window.
 
 **What would build every row doesn't compile**, and the message says what to write:
 
