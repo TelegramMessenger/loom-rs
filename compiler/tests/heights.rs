@@ -142,7 +142,8 @@ impl Page {
             let is_page = entries
                 .get(entry.parent as usize)
                 .is_some_and(|parent| nodes[items.node(parent.item) as usize].prop(PropKey::Pager).is_some());
-            let is_beside = is_page && x.abs() >= f.width / 2.0;
+            let padding = (around.width - f.width) / 2.0;
+            let is_beside = is_page && (x - padding).abs() >= f.width / 2.0;
             let has_gone_by = is_beside || around.width != ENDLESS && (f.width == 0.0 || x + f.width <= 0.0);
             if x >= around.width || y >= around.height || has_gone_by {
                 seen.push(None);
