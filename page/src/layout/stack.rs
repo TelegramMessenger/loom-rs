@@ -335,17 +335,22 @@ impl Layout {
         let mut count = total;
         let mut group_end = 0;
         for position in 0..total {
-            let i = shrink[position];
-            let p = priority(self, i);
             if position == group_end {
+                let p = priority(self, shrink[position]);
                 group_end += 1;
                 while group_end < total && priority(self, shrink[group_end]) == p {
                     group_end += 1;
                 }
             }
             let lower = total - group_end;
-            let share = if lower > 0 && lower == count - 1 { remaining } else { down(remaining / count as f64, scale) };
-            let (share, wanted) = (share.max(0.0), main_of(&sizes[i]));
+            let among = if vertical { group_end - position } else { count };
+            let is_last = lower > 0 && lower == count - 1;
+            let share = if is_last { remaining } else { down(remaining / among as f64, scale) }.max(0.0);
+            if vertical && main_of(&sizes[shrink[position]]) > share {
+                shrink[position..group_end].sort_unstable();
+            }
+            let i = shrink[position];
+            let wanted = main_of(&sizes[i]);
             if !vertical || wanted > share {
                 sizes[i] = self.ask(env, self.kid(e, i), proposal(wanted.min(share)))?;
             }

@@ -198,6 +198,10 @@ fn what_scrolls_shares_the_height_that_the_others_leave() {
         (format!("{MANY}.frame(height: 50%) {MANY}"), vec![150.0, 150.0]),
         (format!("Rectangle().frame(height: 250) {MANY}.frame(maxHeight: 200) Text(\"b\")"), vec![30.0]),
         (format!("Rectangle().frame(height: 250) VStack {{ {MANY} }}.frame(maxHeight: 200) Text(\"b\")"), vec![30.0]),
+        (format!("{MANY}.priority(1) {MANY}.priority(1) {MANY}"), vec![150.0, 150.0, 0.0]),
+        (format!("{MANY}.priority(1) {FEW}.priority(2) {MANY}.priority(1)"), vec![100.0, 100.0, 100.0]),
+        (format!("{MANY} {FEW}.priority(1) {MANY}"), vec![100.0, 100.0, 100.0]),
+        (format!("{MANY} {MANY}.priority(1)"), vec![0.0, 300.0]),
         (format!("Text(\"a\") VStack {{ Text(\"b\") {MANY} }}"), vec![260.0]),
         (format!("Text(\"a\") HStack {{ Text(\"b\") {MANY} }}"), vec![280.0]),
         (format!("Text(\"a\") ZStack {{ Text(\"b\") {MANY} }}"), vec![280.0]),
@@ -207,6 +211,25 @@ fn what_scrolls_shares_the_height_that_the_others_leave() {
         let page = Page::of(&format!("VStack {{ {inside} }}"), 300.0, 300.0);
         assert_eq!(page.scrolls(), heights, "{inside}\n{}", page.picture());
         assert!(page.view.work().rows <= 2 * MOST_BUILT, "{} rows of\n{inside}", page.view.work().rows);
+    }
+}
+
+#[test]
+fn lists_share_an_odd_height_in_their_order_and_not_by_how_high_they_seem() {
+    let list = |n: &str, height: u32| {
+        format!("List {{ for i in range({n}) key i {{ Rectangle().frame(height: {height}) }} }}")
+    };
+    for priority in ["", ".priority(1)"] {
+        let tree = format!("VStack {{ {}{priority} {}{priority} {MANY} }}", list("many", 9), list("tall", 70));
+        let tree = if priority.is_empty() { tree.replace(MANY, "") } else { tree };
+        let shared = |page: &Page| page.scrolls()[..2].to_vec();
+        let mut page = Page::of(&tree, 300.0, 301.0);
+        assert_eq!(shared(&page), [150.0, 151.0], "{tree}");
+        for (many, tall) in [(20, 4), (30, 3), (5000, 3), (20, 5000)] {
+            page.set("many", Value::Int(many));
+            page.set("tall", Value::Int(tall));
+            assert_eq!(shared(&page), [150.0, 151.0], "{many} {tall} {tree}");
+        }
     }
 }
 
@@ -412,7 +435,7 @@ const AROUND: [&str; 17] = [
     "Pager($at) { for i in range(few) key i { VStack { Text(\"\\(i)\") @ } } }",
     "Pager($at) { for i in range(many) key i { VStack { Rectangle().frame(height: i % 4 * 30) @ } } }",
 ];
-const SIZES: [&str; 15] = [
+const SIZES: [&str; 16] = [
     "",
     "",
     "",
@@ -427,6 +450,7 @@ const SIZES: [&str; 15] = [
     ".frame(minHeight: tall)",
     ".aspect(2)",
     ".fillWidth().aspect(1)",
+    ".priority(1)",
     ".frame(width: 90).aspect(1.5)",
 ];
 
