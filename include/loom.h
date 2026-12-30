@@ -1172,7 +1172,8 @@ LoomStatus loom_port_free(LoomContext* context, LoomPort port);
 // size may change with each loom_port_scrolled.
 LoomStatus loom_port_resize(LoomContext* context, LoomPort port, double width, double height);
 // A `largest` of the port's own, instead of the one in its root's settings. 0 for the root's in that direction. It may come
-// before the port has a size, and has no effect in a direction with one.
+// before the port has a size, and has no effect in a direction with one. Another `largest`, here or in the settings, stops
+// the animations of the next update in a port with INFINITY in that direction, also when no list is in it.
 LoomStatus loom_port_largest(LoomContext* context, LoomPort port, double width, double height);
 // How large the port is with its last loom_port_resize, for an app whose layout needs to know before the next update. It
 // lays out this port and no other, with all that the app has set, and runs no timer. What changed is shown, and animates, in

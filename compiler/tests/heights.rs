@@ -315,6 +315,21 @@ fn a_reloaded_page_keeps_how_high_the_app_lets_its_lists_get() {
 }
 
 #[test]
+fn another_limit_stops_the_animations_of_the_next_update_where_the_page_has_no_height() {
+    let moving = "Rectangle().frame(height: tall).animation(.linear(9), for: .all)";
+    for inside in [moving.to_string(), format!("{moving} {MANY}")] {
+        for (height, largest, moves) in [(ENDLESS, 0.0, true), (ENDLESS, 500.0, false), (300.0, 500.0, true)] {
+            let mut page = Page::of(&format!("VStack {{ {inside} }}"), 300.0, height);
+            page.view.give(page.view.slot("tall").unwrap(), Value::Int(120));
+            page.view.set_largest(0.0, largest);
+            let now = page.now + 1.0;
+            page.view.update(now);
+            assert_eq!(page.view.animations().moving_until() > now, moves, "{height} {largest} {inside}");
+        }
+    }
+}
+
+#[test]
 fn a_horizontal_list_in_a_page_without_a_width_is_at_most_as_wide_as_the_app_says() {
     let tree = MANY.replace("List", "List(.horizontal)");
     let mut page = Page::of(&format!("VStack {{ {tree} }}"), ENDLESS, 100.0);
