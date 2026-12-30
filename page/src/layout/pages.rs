@@ -103,11 +103,6 @@ impl Layout {
         parent == NONE || grows || s.height_part.is_some() || [s.height, s.max_height].contains(&Some(INF))
     }
 
-    fn has_a_height_of_its_own(&self, e: u32, width: f64) -> bool {
-        let s = self.shape(e);
-        s.height.is_some_and(f64::is_finite) || s.has_the_height_of_its_width(width)
-    }
-
     fn is_asked_without_a_height(&self, mut e: u32) -> bool {
         loop {
             let parent = self.nodes[e as usize].parent;
@@ -135,7 +130,7 @@ impl Layout {
         let has_a_width = n.cache[..n.cached as usize].iter().any(|kept| kept.p.w.is_finite());
         let is_full = self.fills_the_height(e)
             && (self.shape(e).max_height.is_some_and(f64::is_finite) || !self.is_asked_without_a_height(e));
-        !is_full && !self.has_a_height_of_its_own(e, if has_a_width { width } else { INF })
+        !is_full && !self.shape(e).gives_its_height(if has_a_width { width } else { INF })
     }
 
     fn least_height_of_a_page(&self, e: u32) -> f64 {
@@ -295,7 +290,7 @@ impl Layout {
             let count = self.page_count(e);
             let pad = self.shape(e).padding;
             self.record(e, count as f64 * w + pad.h(), h + pad.v(), w);
-        } else if !self.has_a_height_of_its_own(e, inner.w) && (h == INF || !self.fills_the_height(e)) {
+        } else if !self.shape(e).gives_its_height(inner.w) && (h == INF || !self.fills_the_height(e)) {
             self.has_scrolls_without_height = true;
             let room = self.room_for_pages(e);
             h = h.min(self.height_among_pages(e, room, |layout, i| Some(layout.ask(env, layout.kid(e, i), p)?.h))?);

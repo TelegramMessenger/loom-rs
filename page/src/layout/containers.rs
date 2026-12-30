@@ -414,12 +414,8 @@ impl Layout {
         if place {
             self.record(e, w, y + own.padding.v(), 0.0);
         }
-        let h = if inner.h.is_finite() {
-            inner.h
-        } else {
-            self.has_scrolls_without_height = true;
-            self.at_most_the_room(e, y, self.highest(), Shape::tallest)
-        };
+        self.has_scrolls_without_height |= inner.h == INF || own.max_height.is_some_and(f64::is_finite);
+        let h = if inner.h.is_finite() { inner.h } else { self.at_most_the_room(e, y, self.highest(), Shape::tallest) };
         Some(Answer::of(if inner.w.is_finite() { inner.w } else { w }, h))
     }
 

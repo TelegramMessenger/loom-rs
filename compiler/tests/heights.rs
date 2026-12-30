@@ -196,6 +196,8 @@ fn what_scrolls_shares_the_height_that_the_others_leave() {
         (format!("{MANY}.frame(height: 90) {MANY}"), vec![90.0, 210.0]),
         (format!("{MANY}.frame(maxHeight: 90) {MANY}"), vec![90.0, 210.0]),
         (format!("{MANY}.frame(height: 50%) {MANY}"), vec![150.0, 150.0]),
+        (format!("Rectangle().frame(height: 250) {MANY}.frame(maxHeight: 200) Text(\"b\")"), vec![30.0]),
+        (format!("Rectangle().frame(height: 250) VStack {{ {MANY} }}.frame(maxHeight: 200) Text(\"b\")"), vec![30.0]),
         (format!("Text(\"a\") VStack {{ Text(\"b\") {MANY} }}"), vec![260.0]),
         (format!("Text(\"a\") HStack {{ Text(\"b\") {MANY} }}"), vec![280.0]),
         (format!("Text(\"a\") ZStack {{ Text(\"b\") {MANY} }}"), vec![280.0]),
