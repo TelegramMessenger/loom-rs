@@ -6,6 +6,7 @@ type Row { id: int, title: string, isOld: bool, parts: [int], way: Way }
 extern func rows() -> [Row]
 extern func next(row: Row) -> Row?
 component Maybe(row: Row) { if row.isOld { Text(row.title) } }
+component Nothing(row: Row) { let old = row.isOld }
 component Always(row: Row) { if row.isOld { Text(\"old\") } else { Text(row.title) } }
 component Panel { content }
 component Framed { VStack { content } }
@@ -200,6 +201,17 @@ fn a_row_that_can_show_nothing_belongs_out_of_the_list() {
             ),
         ],
     );
+    all_refused(
+        "A row of a List that has no view takes work and shows nothing. Leave such rows out",
+        &[
+            "List { for row in all key row.id { let old = row.isOld } }",
+            "List { for row in all key row.id { Group { let old = row.isOld } } }",
+            "List { for row in all key row.id { Nothing(row: row) } }",
+            "List { for row in all key row.id { if row.isOld { Text(row.title) } else { Nothing(row: row) } } }",
+            "List { for row in all key row.id { if row.isOld { let title = row.title } else { Text(row.title) } } }",
+            "List { for row in all key row.id { Panel { let old = row.isOld } } }",
+        ],
+    );
     all_compile(&[
         &format!("List {{ for row in all.filter(r => r.isOld) key row.id {{ {row} }} }}"),
         &format!("List {{ for row in all key row.id {{ if row.isOld {{ {row} }} else {{ Text(\"new\") }} }} }}"),
@@ -289,6 +301,16 @@ fn a_page_that_would_make_a_pager_build_every_page_is_refused() {
         "A page that is only a `switch` with an empty case",
         leave_out,
         &["for row in all key row.id { switch row.way { case .up: Text(\"up\") else: } }"],
+    );
+    all(
+        "A page without a view",
+        leave_out,
+        &[
+            "for row in all key row.id { let old = row.isOld }",
+            "for row in all key row.id { Nothing(row: row) }",
+            "for row in all key row.id { if row.isOld { Text(row.title) } else { Nothing(row: row) } }",
+            "for row in all key row.id { Panel { let old = row.isOld } }",
+        ],
     );
     all(
         "A page that can be hidden",

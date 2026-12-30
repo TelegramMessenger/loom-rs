@@ -42,6 +42,7 @@ struct Around {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Flaw {
+    Empty,
     IfWithoutElse,
     EmptyCase,
     Hidden,
@@ -264,8 +265,9 @@ impl<'a> Rows<'a, '_> {
     }
 
     fn shows_something(&mut self, each: &'a For<View>, frame: usize) {
-        let Some((flaw, place)) = self.flaw(&each.body, frame, One::Row) else { return };
+        let Some((flaw, place)) = self.flaw(&each.body, each.place, frame, One::Row) else { return };
         let what = match flaw {
+            Flaw::Empty => "A row of a List that has no view takes work and shows nothing",
             Flaw::EmptyCase => "A row of a List that is only a `switch` with an empty case can show nothing",
             Flaw::Hidden => "A row of a List that can be hidden takes work and shows nothing",
             _ => "A row of a List that is only an `if` without `else` can show nothing",
@@ -287,7 +289,7 @@ impl<'a> Rows<'a, '_> {
                 View::For { each, on_move } => {
                     let flaw = match looped {
                         Looped::Alone if on_move.is_some() => Some((Flaw::Movable, each.place)),
-                        Looped::Alone => self.flaw(&each.body, frame, One::Page),
+                        Looped::Alone => self.flaw(&each.body, each.place, frame, One::Page),
                         Looped::Beside => Some((Flaw::LoopBeside, each.place)),
                         Looped::InBranch => Some((Flaw::LoopInBranch, each.place)),
                         Looped::InLoop => Some((Flaw::LoopInside, each.place)),
@@ -333,6 +335,7 @@ impl<'a> Rows<'a, '_> {
         let item = &self.page.local(each.item).name;
         let left_out = format!("Leave such pages out of the list, as `for {item} in items.filter({item} => …)`");
         let (what, help) = match flaw {
+            Flaw::Empty => ("A page without a view", &*left_out),
             Flaw::IfWithoutElse => ("A page that is only an `if` without `else`", &*left_out),
             Flaw::EmptyCase => ("A page that is only a `switch` with an empty case", &*left_out),
             Flaw::Hidden => ("A page that can be hidden", &*left_out),
@@ -348,9 +351,9 @@ impl<'a> Rows<'a, '_> {
         self.tell(mistake.note(pager, "This is the Pager"));
     }
 
-    fn flaw(&mut self, views: &'a [View], frame: usize, one: One) -> Option<(Flaw, Place)> {
+    fn flaw(&mut self, views: &'a [View], at: Place, frame: usize, one: One) -> Option<(Flaw, Place)> {
         let mut views = views.iter().filter(|view| !matches!(view, View::Let(_)));
-        let only = views.next()?;
+        let Some(only) = views.next() else { return Some((Flaw::Empty, at)) };
         if let Some(second) = views.next() {
             return (one == One::Page).then(|| (Flaw::Several, place(second)));
         }
@@ -365,35 +368,36 @@ impl<'a> Rows<'a, '_> {
                 if then.is_empty() || otherwise.is_empty() {
                     return Some((Flaw::IfWithoutElse, *place));
                 }
-                self.flaw(then, frame, one).or_else(|| self.flaw(otherwise, frame, one))
+                self.flaw(then, *place, frame, one).or_else(|| self.flaw(otherwise, *place, frame, one))
             }
             View::Switch(Switch { cases, otherwise, place, .. }) => {
                 let mut bodies = cases.iter().map(|case| &case.body).chain(otherwise);
                 if bodies.clone().any(Vec::is_empty) {
                     return Some((Flaw::EmptyCase, *place));
                 }
-                bodies.find_map(|body| self.flaw(body, frame, one))
+                bodies.find_map(|body| self.flaw(body, *place, frame, one))
             }
             View::BuiltIn(view) => hidden(&view.modifiers).or_else(|| {
                 let block = view.block.as_ref().filter(|_| view.name == "Group")?;
-                self.flaw(&block.views, frame, one)
+                self.flaw(&block.views, view.place, frame, one)
             }),
             View::Component(used) => hidden(&used.modifiers).or_else(|| {
                 let inside = self.frame(used, frame);
-                if let Some(known) = self.flaws.get(&(used.component, inside, one)) {
-                    return *known;
-                }
-                let found = self.flaw(&self.page.component(used.component).views, inside, one);
-                self.flaws.insert((used.component, inside, one), found);
-                found
+                let known = self.flaws.get(&(used.component, inside, one)).copied();
+                let found = known.unwrap_or_else(|| {
+                    let found = self.flaw(&self.page.component(used.component).views, used.place, inside, one);
+                    self.flaws.insert((used.component, inside, one), found);
+                    found
+                });
+                found.map(|(flaw, place)| (flaw, if flaw == Flaw::Empty { used.place } else { place }))
             }),
             View::Slot { slot, otherwise, .. } => {
                 let (views, of) = self.in_slot(*slot, frame).unwrap_or((otherwise, frame));
-                self.flaw(views, of, one)
+                self.flaw(views, at, of, one)
             }
             View::Content(_) => {
-                let (views, of) = self.content(frame)?;
-                self.flaw(views, of, one)
+                let (views, of) = self.content(frame).unwrap_or((&[], frame));
+                self.flaw(views, at, of, one)
             }
             View::For { each, .. } => (one == One::Page).then_some((Flaw::LoopInside, each.place)),
             View::Let(_) => None,
