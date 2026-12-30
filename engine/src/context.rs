@@ -188,7 +188,7 @@ impl Context {
 
     fn largest(&self, port: &Port) -> LoomPoint {
         let root = self.roots.iter().find(|r| r.number == port.root);
-        root.map_or(LoomPoint { x: 0.0, y: 0.0 }, |root| root.largest(port.number))
+        root.map_or(port.largest, |root| root.largest(port.largest))
     }
 
     fn theme(&self, root: LoomRoot, port: Option<&Level>) -> Option<Theme> {
@@ -235,7 +235,6 @@ impl Context {
         self.leaving.extend(closed.map(|port| *port));
         self.queue.drop_port(port);
         let at = self.root_at(root)?;
-        self.roots[at].set_largest(port, None);
         self.roots[at].close(&mut self.frames);
         self.wake(root, true);
         Ok(())
@@ -1015,14 +1014,7 @@ pub unsafe extern "C" fn loom_port_largest(
             return Err(fail("the size is not a size"));
         }
         let limit = |s: &Shell| {
-            s.try_with(|c| {
-                let root = c.change(port, |port| port.root)?;
-                let at = c.root_at(root)?;
-                let largest = LoomPoint { x: width, y: height };
-                let is_given = width > 0.0 || height > 0.0;
-                c.roots[at].set_largest(port, is_given.then_some(largest));
-                Ok(())
-            })?;
+            s.try_with(|c| c.change(port, |port| port.largest = LoomPoint { x: width, y: height }))?;
             s.limit(|p| p.number == port);
             Ok(())
         };
@@ -1045,11 +1037,11 @@ pub unsafe extern "C" fn loom_port_resize(
             let (scale, largest) = s.try_with(|c| {
                 let set = |port: &mut Port| {
                     port.set_size(LoomPoint { x: width, y: height });
-                    (port.root, port.takes_its_content_s_size())
+                    (port.root, port.takes_its_content_s_size().then_some(port.largest))
                 };
-                let (root, is_limited) = c.change(port, set)?;
+                let (root, own) = c.change(port, set)?;
                 let root = &c.roots[c.root_at(root)?];
-                Ok((root.settings.scale, is_limited.then(|| root.largest(port))))
+                Ok((root.settings.scale, own.map(|own| root.largest(own))))
             })?;
             s.run(port, None, |handle| {
                 handle.resize(width, height, scale);
