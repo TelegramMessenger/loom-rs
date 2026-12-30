@@ -301,6 +301,20 @@ fn a_list_in_a_page_without_a_height_is_at_most_as_high_as_the_app_says() {
 }
 
 #[test]
+fn a_reloaded_page_keeps_how_high_the_app_lets_its_lists_get() {
+    let tree = format!("VStack {{ Text(\"a\") {MANY} }}");
+    let mut page = Page::of(&tree, 300.0, ENDLESS);
+    page.view.set_largest(300.0, 250.0);
+    page.settle();
+    let source = format!("component Main {{ {STATES} {tree} }}");
+    let options = next::Options { component: Some("Main"), ..next::Options::default() };
+    let document = next::compile(&source, &options).unwrap().document;
+    page.view.reload(Arc::new(Logic::prepare(&document)), document, Box::new(App));
+    page.settle();
+    assert_eq!(page.scrolls(), [250.0]);
+}
+
+#[test]
 fn a_horizontal_list_in_a_page_without_a_width_is_at_most_as_wide_as_the_app_says() {
     let tree = MANY.replace("List", "List(.horizontal)");
     let mut page = Page::of(&format!("VStack {{ {tree} }}"), ENDLESS, 100.0);
@@ -567,6 +581,13 @@ impl Page {
         let is_page = |parent: u32| entries.get(parent as usize).is_some_and(|around| around.item == pager);
         let page = entries.iter().find(|entry| is_page(entry.parent)).unwrap();
         self.view.layout().unwrap().frame(page.item).width
+    }
+
+    fn highs_of_pages(&self) -> Vec<f64> {
+        let (pager, entries) = (self.pager().0, self.view.drawing().unwrap().entries());
+        let is_page = |parent: u32| entries.get(parent as usize).is_some_and(|around| around.item == pager);
+        let pages = entries.iter().filter(|entry| is_page(entry.parent));
+        pages.map(|page| self.view.layout().unwrap().frame(page.item).height).collect()
     }
 
     fn turn(&mut self, at: f64, rest: f64) -> (u64, u64, u64) {
@@ -939,13 +960,60 @@ fn a_pager_with_a_max_height_in_a_page_that_gets_lower() {
 
 #[test]
 fn a_pager_in_a_box_that_gets_wider() {
-    let around = "VStack { VStack { HStack { Text(\"abc\") @ } }.frame(width: tall) }";
-    let tree = around.replace('@', &format!("Pager($at) {{ {PAGES} }}"));
-    let states = |tall: i64| [("many", Value::Int(50_000)), ("tall", Value::Int(tall))];
-    let mut page = Page::with(&tree, &states(400), 300.0, 300.0);
-    page.set("tall", Value::Int(900));
-    let new = Page::with(&tree, &states(900), 300.0, 300.0);
-    assert_eq!(page.wide(), new.wide());
+    for size in ["", ".frame(height: 90)"] {
+        let around = "VStack { VStack { HStack { Text(\"abc\") @ } }.frame(width: tall) }";
+        let tree = around.replace('@', &format!("Pager($at) {{ {PAGES} }}{size}"));
+        let states = |tall: i64| [("many", Value::Int(50_000)), ("tall", Value::Int(tall))];
+        let mut page = Page::with(&tree, &states(400), 300.0, 300.0);
+        page.set("tall", Value::Int(900));
+        let new = Page::with(&tree, &states(900), 300.0, 300.0);
+        assert_eq!(page.wide(), new.wide(), "{size}");
+    }
+}
+
+#[test]
+fn a_page_that_turns_in_after_a_resize_is_as_high_as_in_a_new_page() {
+    let high = format!("{MANY} Text(\"b\")");
+    let low = "Text(\"b\") Rectangle().frame(width: 40, height: 160)";
+    let beside = "VStack { HStack { Rectangle().frame(width: 10, height: shows ? 120 : 60) @.fillHeight() } }";
+    for (around, pages, from, at) in [("VStack { @ Text(\"c\") }", high.as_str(), 90.0, 0.9), (beside, low, 200.0, 0.8)]
+    {
+        let mut page = paged(around, pages, 300.0, from);
+        page.turn(1.0, 1.0);
+        page.set("shows", Value::Bool(false));
+        page.resize(300.0, 300.0);
+        let tree = around.replace('@', &format!("Pager($at) {{ {pages} }}"));
+        let states = [("at", Value::Int(1)), ("shows", Value::Bool(false))];
+        let mut new = Page::with(&tree, &states, 300.0, 300.0);
+        page.turn(at, 0.0);
+        new.turn(at, 0.0);
+        assert_eq!(page.highs_of_pages(), new.highs_of_pages(), "{around}");
+    }
+}
+
+#[test]
+fn a_pager_of_any_height_gets_as_wide_as_a_page_that_grows() {
+    let around = "Button { VStack { Text(\"abc\") @.frame(height: 90) } }.margin(5)";
+    let mut page = paged(around, PAGES, 300.0, 300.0);
+    page.resize(420.0, 300.0);
+    let new = paged(around, PAGES, 420.0, 300.0);
+    assert_eq!(first_difference(&page.picture(), &new.picture()), None);
+}
+
+#[test]
+fn a_caught_turn_is_over_at_a_page_whose_place_is_no_whole_number() {
+    let pages = "for i in range(many) key i { Rectangle().frame(width: 40, height: tall) }";
+    let mut page = paged("VStack { Text(\"a\") @ Text(\"b\") }", pages, 300.0, 300.0);
+    page.view.resize(243.2, 300.0, 1.25);
+    page.settle();
+    assert!(24.0 * page.page_width() / page.page_width() < 24.0);
+    page.goes_to(44);
+    for (at, rest) in [(23.5, 44.0), (23.52, 23.52), (24.0, 24.0)] {
+        page.turn(at, rest);
+    }
+    page.set("tall", Value::Int(200));
+    page.turn(23.9, 23.9);
+    assert_eq!(page.high(), 200.0, "every page is 200 high");
 }
 
 #[test]

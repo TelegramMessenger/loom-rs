@@ -269,7 +269,6 @@ impl Layout {
                 n.live = false;
             }
         }
-        self.forget_turnings_of_what_went();
     }
 
     fn region(&mut self, item: u32, items: &Items, list: LongList, host: u32, parent: (u32, u64)) -> u32 {

@@ -81,12 +81,6 @@ impl Layout {
         &mut turning[at]
     }
 
-    pub(super) fn forget_turnings_of_what_went(&mut self) {
-        if let Some(extra) = self.extra.as_deref_mut() {
-            extra.turning.retain(|turning| self.nodes[turning.item as usize].live);
-        }
-    }
-
     fn forget_turning(&mut self, e: u32) {
         if let Some(Ok(at)) = self.turning_at(e)
             && let Some(extra) = self.extra.as_deref_mut()
